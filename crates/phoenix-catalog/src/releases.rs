@@ -10,9 +10,9 @@
 //! 1. An exact day in the full details, whether earlier or later than others.
 //! 2. The latest exact day any list gives: films are put off far more often
 //!    than brought forward.
-//! 3. The day the user's library had from an earlier run. If that was the one
-//!    of its details, it counts like a list's: the later of the two, until the
-//!    details are here again.
+//! 3. The day the user's library had from an earlier run. If its details said
+//!    so, or a list within the last day, it counts like a list's: the later of
+//!    the two, until the details are here again or a newer list knows better.
 //! 4. The latest of what status and year say.
 //!
 //! An answer that says less never takes back one that says more.
@@ -22,20 +22,27 @@
 //! an older one never has to be compared with a newer one by what it says.
 
 use crate::Title;
-use phoenix_core::{Day, Movie, Release};
+use phoenix_core::{Day, Movie, Release, ReleaseSource};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
 
-/// How long a list's word holds against an earlier day in a newer list.
-const LIST_WORD: Duration = Duration::from_secs(24 * 3600);
+/// Seconds a list's word holds against an earlier day in a newer list, also
+/// over a restart.
+const LIST_WORD: i64 = 24 * 3600;
 /// Days longer past than this change nothing: no list calls such a movie
 /// upcoming without its year giving it away as a rerun.
 const RECENT_DAYS: i32 = 2 * 366;
 
 fn is_recent(day: Day, today: Day) -> bool {
     day.number() > today.number() - RECENT_DAYS
+}
+
+fn now_unix() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0))
 }
 
 /// How a catalog names a movie.
@@ -75,8 +82,8 @@ pub struct Verdict {
     /// The higher, the newer: it goes up with every piece of news about this
     /// movie. Never 0.
     pub revision: u32,
-    /// Its day is the one of its details, not of some list.
-    pub confirmed: bool,
+    /// Who gave its day.
+    pub from: ReleaseSource,
 }
 
 /// The strongest evidence for one movie.
@@ -86,31 +93,41 @@ struct Known {
     details: Option<Day>,
     /// What its details say without a day, if that is still ahead.
     vague: Option<Day>,
-    /// The latest exact day of the lists, noted at.
-    listed: Option<(Day, Instant)>,
+    /// The latest exact day of the lists, noted at (Unix seconds).
+    listed: Option<(Day, i64)>,
     /// The latest start of a year to come that a list gives, noted at.
-    year: Option<(Day, Instant)>,
+    year: Option<(Day, i64)>,
     /// What the user's library had.
     saved: Saved,
     /// [`Verdict::revision`] of the last change.
     revision: u32,
 }
 
-/// What a movie was saved with. Nobody knows how old that is.
+/// What a movie was saved with.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct Saved {
     /// Its exact day.
     day: Option<Day>,
-    /// The day of its details then.
-    confirmed: bool,
+    /// Who gave that; a list only as long as its word holds.
+    from: ReleaseSource,
     /// Without one, the start of its year if that was still ahead.
     year: Option<Day>,
 }
 
 /// Keeps the later of two days, or the newer once the old one is out of date.
-fn keep_latest(slot: &mut Option<(Day, Instant)>, day: Day, now: Instant) {
-    if slot.is_none_or(|(old, at)| day >= old || now.duration_since(at) > LIST_WORD) {
+fn keep_latest(slot: &mut Option<(Day, i64)>, day: Day, now: i64) {
+    if slot.is_none_or(|(old, at)| day >= old || now - at > LIST_WORD) {
         *slot = Some((day, now));
+    }
+}
+
+/// `from` as it counts `now`: a list's word is good for [`LIST_WORD`].
+fn still_said(from: ReleaseSource, now: i64) -> ReleaseSource {
+    match from {
+        ReleaseSource::List(at) if now - at > LIST_WORD => ReleaseSource::Unknown,
+        // The clock was put back: don't wait for that time to come again.
+        ReleaseSource::List(at) => ReleaseSource::List(at.min(now)),
+        from => from,
     }
 }
 
@@ -121,7 +138,7 @@ impl Known {
         let fits = |day: &Day| Release::fits(*day, year);
         let listed = self.listed.map(|(day, _)| day).filter(fits);
         let saved = self.saved.day.filter(fits);
-        let listed = listed.max(saved.filter(|_| self.saved.confirmed));
+        let listed = listed.max(saved.filter(|_| self.saved.from != ReleaseSource::Unknown));
         self.details.or(listed).or(own.day(year)).or(saved)
     }
 
@@ -151,20 +168,35 @@ impl Known {
 
     fn verdict(&self, own: Release, year: Option<u16>) -> Verdict {
         let (release, later) = self.agreed(own, year);
-        let saved = self.saved.day.filter(|_| self.saved.confirmed);
         Verdict {
             release,
             year: later,
             revision: self.revision,
-            confirmed: release.date.is_some() && release.date == self.details.or(saved),
+            from: release.date.map(|day| self.source(day)).unwrap_or_default(),
         }
+    }
+
+    /// Who gave the day this goes by.
+    fn source(&self, day: Day) -> ReleaseSource {
+        if self.details.is_some() {
+            return ReleaseSource::Details;
+        }
+        let listed = self.listed.filter(|(listed, _)| *listed == day);
+        let listed = listed.map(|(_, at)| ReleaseSource::List(at));
+        let saved = (self.saved.day == Some(day)).then_some(self.saved.from);
+        listed.max(saved).unwrap_or_default()
     }
 
     /// Everything that can change a verdict.
     fn evidence(&self) -> ([Option<Day>; 4], Saved) {
-        let day = |slot: Option<(Day, Instant)>| slot.map(|(day, _)| day);
+        let day = |slot: Option<(Day, i64)>| slot.map(|(day, _)| day);
         let (listed, year) = (day(self.listed), day(self.year));
-        ([self.details, self.vague, listed, year], self.saved)
+        let mut saved = self.saved;
+        // Said once more is no news.
+        if let ReleaseSource::List(at) = &mut saved.from {
+            *at = 0;
+        }
+        ([self.details, self.vague, listed, year], saved)
     }
 
     /// The first day it counts as out.
@@ -279,7 +311,7 @@ impl KnownReleases {
         year: Option<u16>,
         today: Day,
     ) {
-        self.note_list_at(id, release, year, today, Instant::now());
+        self.note_list_at(id, release, year, today, now_unix());
     }
 
     fn note_list_at(
@@ -288,7 +320,7 @@ impl KnownReleases {
         release: Release,
         year: Option<u16>,
         today: Day,
-        now: Instant,
+        now: i64,
     ) {
         let day = release.day(year);
         let ahead = release.out_from(year);
@@ -308,6 +340,7 @@ impl KnownReleases {
         movies.update(key, |known| {
             if let Some(day) = day {
                 keep_latest(&mut known.listed, day, now);
+                known.saved.from = still_said(known.saved.from, now);
             } else if let Some(start) = ahead {
                 keep_latest(&mut known.year, start, now);
             }
@@ -315,22 +348,34 @@ impl KnownReleases {
     }
 
     /// Takes note of when a movie in the user's library was last said to come
-    /// out, and whether by its details ([`Verdict::confirmed`]): that is still
-    /// known after a restart, when nothing else is.
+    /// out, and by whom ([`Verdict::from`]): that is still known after a
+    /// restart, when nothing else is.
     pub fn note_saved(
         &self,
         imdb_id: &str,
         (release, year): (Release, Option<u16>),
-        confirmed: bool,
+        from: ReleaseSource,
         today: Day,
+    ) {
+        self.note_saved_at(imdb_id, (release, year), from, today, now_unix());
+    }
+
+    fn note_saved_at(
+        &self,
+        imdb_id: &str,
+        (release, year): (Release, Option<u16>),
+        from: ReleaseSource,
+        today: Day,
+        now: i64,
     ) {
         let day = release.day(year);
         let ahead = release.out_from(year);
         let ahead = ahead.filter(|start| *start > today && *start < Day::UNKNOWN);
+        let day = day.filter(|day| is_recent(*day, today));
         let saved = Saved {
-            day: day.filter(|day| is_recent(*day, today)),
-            confirmed: confirmed && day.is_some(),
-            year: ahead.filter(|_| day.is_none()),
+            day,
+            from: day.map(|_| still_said(from, now)).unwrap_or_default(),
+            year: ahead.filter(|_| release.day(year).is_none()),
         };
         if saved == Saved::default() {
             return;
@@ -730,11 +775,11 @@ mod tests {
 
     #[test]
     fn an_old_word_of_a_list_gives_way_to_a_newer_one() {
-        let now = Instant::now();
+        let now = now_unix();
         let mut slot = Some((day("2027-03-05"), now));
         keep_latest(&mut slot, day("2026-12-26"), now);
         assert_eq!(slot.unwrap().0, day("2027-03-05"), "both are new");
-        let tomorrow = now + LIST_WORD + Duration::from_secs(1);
+        let tomorrow = now + LIST_WORD + 1;
         keep_latest(&mut slot, day("2026-12-29"), tomorrow);
         assert_eq!(slot.unwrap().0, day("2026-12-29"));
         keep_latest(&mut slot, day("2026-12-26"), tomorrow);
@@ -751,12 +796,14 @@ mod tests {
         Library(&'static str),
         /// The library, which had it from the movie's own page.
         SavedPage(&'static str),
+        /// The library, which had it from a list just before the restart.
+        SavedList(&'static str),
     }
 
     /// What is heard one after another, and when the movie comes out by that:
     /// a day, or "2027" for its first day without the day being known.
     const NEWS: &[(&str, &[Heard], &str)] = {
-        use Heard::{Details, Library, List, NextDay, SavedPage};
+        use Heard::{Details, Library, List, NextDay, SavedList, SavedPage};
         &[
             (
                 "a page without a day takes the list's, and the next list's after that",
@@ -870,6 +917,34 @@ mod tests {
                 "2027-03-05",
             ),
             (
+                "or a list's from today: the lists hold to that over a restart",
+                &[SavedList("2027-03-05"), List("2026-12-18"), Details("")],
+                "2027-03-05",
+            ),
+            (
+                "for a day",
+                &[
+                    SavedList("2027-03-05"),
+                    List("2026-12-18"),
+                    NextDay("2026-12-18"),
+                ],
+                "2026-12-18",
+            ),
+            (
+                "or until the page says so",
+                &[
+                    SavedList("2027-03-05"),
+                    List("2026-12-18"),
+                    Details("2026-12-18"),
+                ],
+                "2026-12-18",
+            ),
+            (
+                "and a later list puts it off once more",
+                &[SavedList("2027-03-05"), List("2027-06-04")],
+                "2027-06-04",
+            ),
+            (
                 "a year in the library says less than any day",
                 &[Library("2027"), List("2026-12-18")],
                 "2026-12-18",
@@ -886,7 +961,7 @@ mod tests {
     /// says about the movie, as whoever asked then is given it.
     fn answers(heard: &[Heard]) -> Vec<Verdict> {
         let today = day("2026-12-24");
-        let mut now = Instant::now();
+        let mut now = now_unix();
         let releases = KnownReleases::default();
         let MovieId::Imdb(id) = ID else {
             unreachable!()
@@ -897,17 +972,20 @@ mod tests {
             | Heard::NextDay(says)
             | Heard::Details(says)
             | Heard::Library(says)
-            | Heard::SavedPage(says)) = *heard;
+            | Heard::SavedPage(says)
+            | Heard::SavedList(says)) = *heard;
             let (release, year) = Says(says).read();
+            let saved = |from| releases.note_saved_at(id, (release, year), from, today, now);
             match heard {
                 Heard::List(_) => releases.note_list_at(ID, release, year, today, now),
                 Heard::NextDay(_) => {
-                    now += LIST_WORD + Duration::from_secs(1);
+                    now += LIST_WORD + 1;
                     releases.note_list_at(ID, release, year, today, now);
                 }
                 Heard::Details(_) => releases.note_details(ID, release, year, today),
-                Heard::Library(_) => releases.note_saved(id, (release, year), false, today),
-                Heard::SavedPage(_) => releases.note_saved(id, (release, year), true, today),
+                Heard::Library(_) => saved(ReleaseSource::Unknown),
+                Heard::SavedPage(_) => saved(ReleaseSource::Details),
+                Heard::SavedList(_) => saved(ReleaseSource::List(now)),
             }
             given.push(releases.verdict(id, release, year));
         }
@@ -973,7 +1051,7 @@ mod tests {
         changed(false, "known already");
         // Another catalog: its answers are newer than any of the last one, and
         // the library is still the same.
-        releases.note_saved("tt0000002", (told, year), false, today);
+        releases.note_saved("tt0000002", (told, year), ReleaseSource::Unknown, today);
         let other = KnownReleases::default();
         other.take_saved(&releases);
         releases.clear();
@@ -982,13 +1060,71 @@ mod tests {
         let kept = releases.verdict("tt0000002", own, Some(2026));
         assert_eq!(kept.release.date, None, "it went by TMDB's number");
         for record in [&releases, &other] {
-            record.note_saved("tt0000002", (told, year), false, today);
+            record.note_saved("tt0000002", (told, year), ReleaseSource::Unknown, today);
             let known = record.verdict("tt0000002", own, Some(2026));
             assert_eq!(known.release.date, told.date);
         }
         other.clear();
         let known = other.verdict("tt0000002", own, Some(2026));
         assert_eq!(known.release.date, told.date, "the library keeps its day");
+    }
+
+    /// What is saved says who said so and when, and is read like that.
+    #[test]
+    fn a_saved_day_counts_as_long_as_whoever_gave_it() {
+        let today = day("2026-12-24");
+        let ((later, next), (earlier, this)) =
+            (Says("2027-03-05").read(), Says("2026-12-18").read());
+        let own = Release::default();
+        let now = now_unix();
+        let from = |r: &KnownReleases| r.verdict("tt0000002", own, Some(2026)).from;
+
+        let releases = KnownReleases::default();
+        assert_eq!(from(&releases), ReleaseSource::Unknown);
+        releases.note_list_at(ID, later, next, today, now - 100);
+        assert_eq!(from(&releases), ReleaseSource::List(now - 100));
+        releases.note_list_at(ID, later, next, today, now);
+        assert_eq!(from(&releases), ReleaseSource::List(now), "said again");
+        releases.note_details(ID, Release::default(), Some(2026), today);
+        assert_eq!(from(&releases), ReleaseSource::List(now), "borrowed");
+
+        // After a restart. The time of the first word counts, however often the
+        // library is read again.
+        let after = |hours: i64| now + hours * 3600;
+        let releases = KnownReleases::default();
+        let save = |hours| {
+            let said = ReleaseSource::List(now);
+            releases.note_saved_at("tt0000002", (later, next), said, today, after(hours));
+        };
+        for (hours, expected) in [
+            (1, later),
+            (20, later),
+            (23, later),
+            (25, earlier),
+            (30, earlier),
+        ] {
+            save(hours);
+            releases.note_list_at(ID, earlier, this, today, after(hours));
+            let known = releases.verdict("tt0000002", own, Some(2026));
+            assert_eq!(known.release.date, expected.date, "{hours} hours later");
+            save(hours);
+            let known = releases.verdict("tt0000002", own, Some(2026));
+            assert_eq!(known.release.date, expected.date, "read again, {hours}");
+            assert!(matches!(known.from, ReleaseSource::List(_)));
+        }
+        // The library read again after a list said the same: no news.
+        let releases = KnownReleases::default();
+        let revision = |at| {
+            let said = ReleaseSource::List(at);
+            releases.note_saved_at("tt0000002", (later, next), said, today, now);
+            releases.verdict("tt0000002", own, Some(2026)).revision
+        };
+        assert_eq!(revision(now - 100), revision(now));
+        // Said tomorrow, by a clock that was put back since.
+        let releases = KnownReleases::default();
+        let said = ReleaseSource::List(after(1000));
+        releases.note_saved_at("tt0000002", (later, next), said, today, now);
+        assert_eq!(from(&releases), ReleaseSource::List(now));
     }
 
     #[test]
@@ -1023,7 +1159,7 @@ mod tests {
             news[0].1,
             releases.verdict("tt0000002", nothing, Some(2026))
         );
-        assert!(!news[0].1.confirmed);
+        assert!(matches!(news[0].1.from, ReleaseSource::List(_)));
         assert!(releases.retold().is_empty(), "once");
 
         // The page agrees, which is no news, then puts it off once more.
@@ -1033,7 +1169,7 @@ mod tests {
         releases.note_details(ID, put_off, year, today);
         let news = releases.retold();
         assert_eq!(ids(&news), ["tt0000002"]);
-        assert!(news[0].1.confirmed, "by its own page");
+        assert_eq!(news[0].1.from, ReleaseSource::Details, "its own page");
         // By TMDB's number, once it is known which movie that is.
         releases.note_list(MovieId::Tmdb(3), later, year, today);
         assert!(releases.retold().is_empty());

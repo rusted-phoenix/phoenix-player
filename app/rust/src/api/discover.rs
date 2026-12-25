@@ -770,7 +770,7 @@ mod tests {
             fanart: None,
             added_at: 0,
             release: phoenix_core::Release::default(),
-            release_confirmed: false,
+            release_from: phoenix_core::ReleaseSource::default(),
         }
     }
 
@@ -995,7 +995,7 @@ mod tests {
             fanart: None,
             added_at: at,
             release: phoenix_core::Release::default(),
-            release_confirmed: false,
+            release_from: phoenix_core::ReleaseSource::default(),
         }
     }
 

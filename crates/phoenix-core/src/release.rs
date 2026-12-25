@@ -185,6 +185,19 @@ fn from_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Day>, D::Error> {
     Ok(Option::<String>::deserialize(d)?.and_then(|t| Day::parse(&t)))
 }
 
+/// Who said when a movie comes out, from the least to the most reliable.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReleaseSource {
+    /// Nobody knows any more.
+    #[default]
+    Unknown,
+    /// A list, last at this time (Unix seconds).
+    List(i64),
+    /// The movie's full details.
+    Details,
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {

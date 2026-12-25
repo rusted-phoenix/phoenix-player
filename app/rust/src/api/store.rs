@@ -118,7 +118,7 @@ pub(crate) fn settle(media: &mut StoredMedia, releases: &KnownReleases) {
     if media.kind == MediaKind::Movie {
         let verdict = releases.verdict(&media.imdb_id, media.release, media.year);
         (media.release, media.year) = (verdict.release, verdict.year);
-        media.release_confirmed = verdict.confirmed;
+        media.release_from = verdict.from;
     }
 }
 
@@ -248,7 +248,7 @@ pub async fn sync_show_watched(show_imdb_id: String) -> Result<bool> {
             fanart: s.images.fanart,
             added_at: 0,
             release: phoenix_core::Release::default(),
-            release_confirmed: false,
+            release_from: phoenix_core::ReleaseSource::default(),
         };
         Ok(store.sync_show_watched(media, &aired)?.is_some())
     })
@@ -270,7 +270,7 @@ pub(crate) fn note_saved_releases(
     saved.extend(store.list_watched());
     saved.extend(playing.map(|p| p.media));
     for m in saved.iter().filter(|m| m.kind == MediaKind::Movie) {
-        catalog.note_saved(&m.imdb_id, (m.release, m.year), m.release_confirmed);
+        catalog.note_saved(&m.imdb_id, (m.release, m.year), m.release_from);
     }
     saved
 }
@@ -301,7 +301,7 @@ pub async fn refresh_saved_releases() -> Result<bool> {
                     imdb_id: id,
                     year: verdict.year,
                     release: verdict.release,
-                    confirmed: verdict.confirmed,
+                    from: verdict.from,
                 })
             });
         }

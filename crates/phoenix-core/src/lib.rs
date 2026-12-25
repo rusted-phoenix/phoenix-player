@@ -19,4 +19,4 @@ pub use model::{
     best_source,
 };
 pub use quality::Quality;
-pub use release::{Day, Release};
+pub use release::{Day, Release, ReleaseSource};

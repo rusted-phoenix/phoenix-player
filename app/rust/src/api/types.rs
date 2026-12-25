@@ -639,7 +639,7 @@ impl From<StoredMediaItem> for phoenix_store::StoredMedia {
         Self {
             release: m.release.map(ReleaseItem::facts).unwrap_or_default(),
             // Only the record of all answers knows: see `store::settle`.
-            release_confirmed: false,
+            release_from: phoenix_core::ReleaseSource::default(),
             imdb_id: m.imdb_id,
             kind: if m.is_movie {
                 phoenix_store::MediaKind::Movie

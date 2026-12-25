@@ -1595,8 +1595,9 @@ mod tests {
             in_the_making: false,
         };
         let today = p.clock.today();
+        let from = phoenix_core::ReleaseSource::Unknown;
         p.releases
-            .note_saved("tt0037382", (release, Some(2026)), false, today);
+            .note_saved("tt0037382", (release, Some(2026)), from, today);
         assert_eq!(row().await, [3]);
         p.releases.link("tt0037382", 22584);
         assert_eq!(row().await, [22584, 3]);

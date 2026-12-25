@@ -624,12 +624,12 @@ impl CatalogClient {
         &self,
         imdb_id: &str,
         release: (phoenix_core::Release, Option<u16>),
-        confirmed: bool,
+        from: phoenix_core::ReleaseSource,
     ) {
         let today = self.clock.today();
         let tmdb = self.current_tmdb();
         for record in tmdb.iter().map(|t| &t.releases).chain([&self.releases]) {
-            record.note_saved(imdb_id, release, confirmed, today);
+            record.note_saved(imdb_id, release, from, today);
         }
     }
 

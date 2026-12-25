@@ -553,7 +553,8 @@ mod tests {
         assert_eq!(item.release, Some(next));
         super::super::store::settle(&mut saved, &catalog.releases());
         assert_eq!(saved.release.date, phoenix_core::Day::parse("2027-03-05"));
-        assert!(!saved.release_confirmed, "no page said so");
+        let list = matches!(saved.release_from, phoenix_core::ReleaseSource::List(_));
+        assert!(list, "no page said so");
     }
 
     /// A poster on screen hears what a search nobody sees has found out.
@@ -600,7 +601,7 @@ mod tests {
             fanart: None,
             added_at: 0,
             release: phoenix_core::Release::default(),
-            release_confirmed: false,
+            release_from: phoenix_core::ReleaseSource::default(),
         }
     }
 

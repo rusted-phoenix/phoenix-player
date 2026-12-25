@@ -1040,7 +1040,8 @@ async fn a_day_only_the_library_has_counts_in_every_row() {
         for known in [false, true] {
             if known {
                 let releases = rows.catalog.releases();
-                releases.note_saved(SECOND, (release, Some(2026)), false, today);
+                let from = phoenix_core::ReleaseSource::Unknown;
+                releases.note_saved(SECOND, (release, Some(2026)), from, today);
             }
             for (i, row) in rows.kept().await.into_iter().enumerate() {
                 assert_eq!(row.len(), 10);
@@ -1137,7 +1138,8 @@ async fn a_day_puts_right_the_year_a_kept_row_waits_for() {
                     in_the_making: false,
                 };
                 let year = told[..4].parse().ok();
-                rows.catalog.note_saved(SECOND, (release, year), false);
+                let from = phoenix_core::ReleaseSource::Unknown;
+                rows.catalog.note_saved(SECOND, (release, year), from);
             } else {
                 rows.search().await;
             }

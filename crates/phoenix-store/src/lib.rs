@@ -11,7 +11,7 @@ pub use recommendations::{
     RECOMMENDATION_SCHEMA, RecommendationPreferences, Shift, Weights,
 };
 
-use phoenix_core::{Day, Release};
+use phoenix_core::{Day, Release, ReleaseSource};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -246,9 +246,9 @@ pub struct StoredMedia {
     /// older version have none.
     #[serde(default, skip_serializing_if = "is_unknown")]
     pub release: Release,
-    /// The day in `release` is the one of the movie's details, not of a list.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub release_confirmed: bool,
+    /// Who gave the day in `release`.
+    #[serde(default, skip_serializing_if = "has_no_source")]
+    pub release_from: ReleaseSource,
 }
 
 /// When a saved movie comes out, by what is known now.
@@ -260,8 +260,8 @@ pub struct ReleaseNews {
     pub year: Option<u16>,
     /// Its day and status.
     pub release: Release,
-    /// See [`StoredMedia::release_confirmed`].
-    pub confirmed: bool,
+    /// See [`StoredMedia::release_from`].
+    pub from: ReleaseSource,
 }
 
 /// The saved movies to ask the catalog about next, at most `limit`: the ones
@@ -287,6 +287,10 @@ pub fn next_unsettled_releases(
 
 fn is_unknown(release: &Release) -> bool {
     *release == Release::default()
+}
+
+fn has_no_source(from: &ReleaseSource) -> bool {
+    *from == ReleaseSource::Unknown
 }
 
 /// How long after its release day a saved movie may still turn out to have
@@ -566,7 +570,8 @@ pub trait AppStore: Send + Sync {
     /// Removes these watched-episode keys; returns how many were there.
     fn remove_watched_episodes(&self, keys: &[String]) -> Result<usize, StoreError>;
     /// Updates when saved movies come out (missing ids skipped); returns how
-    /// many changed.
+    /// many changed. That a list said the same once more is saved, too, but
+    /// isn't a change.
     fn set_releases(&self, news: &[ReleaseNews]) -> Result<usize, StoreError>;
     /// The saved movie whose release was asked for last
     /// ([`next_unsettled_releases`]).
@@ -1616,7 +1621,7 @@ impl AppStore for JsonFileStore {
             return Ok(0);
         }
         self.write_and_persist(|g| {
-            let mut changed = 0;
+            let (mut changed, mut touched) = (0, false);
             for new in news {
                 let id = &new.imdb_id;
                 let saved = [g.favorites.get_mut(id), g.watched.get_mut(id)];
@@ -1626,17 +1631,22 @@ impl AppStore for JsonFileStore {
                     let (release, year) =
                         Release::updated((m.release, m.year), (new.release, new.year));
                     // Without a day in the news, the one it had stays what it was.
-                    let confirmed = match new.release.day(new.year) {
-                        Some(_) => new.confirmed,
-                        None => m.release_confirmed && release == m.release,
+                    let from = match new.release.day(new.year) {
+                        Some(_) => new.from,
+                        None if release == m.release => m.release_from,
+                        None => ReleaseSource::Unknown,
                     };
-                    if (m.release, m.year, m.release_confirmed) != (release, year, confirmed) {
-                        (m.release, m.year, m.release_confirmed) = (release, year, confirmed);
-                        changed += 1;
+                    let old = (m.release, m.year, m.release_from);
+                    if old != (release, year, from) {
+                        (m.release, m.year, m.release_from) = (release, year, from);
+                        let list = |from| matches!(from, ReleaseSource::List(_));
+                        let again = (old.0, old.1) == (release, year) && list(old.2) && list(from);
+                        changed += usize::from(!again);
+                        touched = true;
                     }
                 }
             }
-            (changed, changed > 0)
+            (changed, touched)
         })
     }
 
@@ -1863,7 +1873,7 @@ mod tests {
             fanart: None,
             added_at: 100,
             release: Release::default(),
-            release_confirmed: false,
+            release_from: ReleaseSource::default(),
         }
     }
 
@@ -3253,7 +3263,7 @@ mod tests {
                 fanart: None,
                 added_at: 0,
                 release: Release::default(),
-                release_confirmed: false,
+                release_from: ReleaseSource::default(),
             },
             season: None,
             episode: None,
@@ -3309,25 +3319,38 @@ mod tests {
             in_the_making: false,
         };
         let revision = store.history_revision();
-        let news = |id: &str, year, release, confirmed| ReleaseNews {
+        let news = |id: &str, year, release, from| ReleaseNews {
             imdb_id: id.to_owned(),
             year,
             release,
-            confirmed,
+            from,
         };
+        let list = ReleaseSource::List;
         let lists = [
-            news("tt0000001", Some(2027), release, false),
-            news("tt0000009", None, release, false),
+            news("tt0000001", Some(2027), release, list(100)),
+            news("tt0000009", None, release, list(100)),
         ];
         assert_eq!(store.set_releases(&lists).unwrap(), 1);
         assert_eq!(store.set_releases(&lists).unwrap(), 0, "nothing new");
-        let confirmed = || store.list_favorites().remove(0).release_confirmed;
-        assert!(!confirmed(), "that was only a list");
-        let page = [news("tt0000001", Some(2027), release, true)];
+        let from = || {
+            let saved = JsonFileStore::open(&path).unwrap();
+            saved.list_favorites().remove(0).release_from
+        };
+        assert_eq!(from(), list(100), "that was only a list");
+        let again = [news("tt0000001", Some(2027), release, list(200))];
+        assert_eq!(store.set_releases(&again).unwrap(), 0, "nothing new");
+        assert_eq!(from(), list(200), "but said again");
+        let page = [news(
+            "tt0000001",
+            Some(2027),
+            release,
+            ReleaseSource::Details,
+        )];
         assert_eq!(store.set_releases(&page).unwrap(), 1, "now the page agrees");
-        let nothing = [news("tt0000001", Some(2026), Release::default(), false)];
+        let unknown = ReleaseSource::Unknown;
+        let nothing = [news("tt0000001", Some(2026), Release::default(), unknown)];
         assert_eq!(store.set_releases(&nothing).unwrap(), 0, "it stays known");
-        assert!(confirmed(), "and where from");
+        assert_eq!(from(), ReleaseSource::Details, "and where from");
         // No reason to work out the recommendations again.
         assert_eq!(store.history_revision(), revision);
         let saved = JsonFileStore::open(&path)
@@ -3335,7 +3358,6 @@ mod tests {
             .list_favorites()
             .remove(0);
         assert_eq!((saved.year, saved.release), (Some(2027), release));
-        assert!(saved.release_confirmed);
         assert_eq!(saved.added_at, 5);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -3399,7 +3421,7 @@ mod tests {
                     imdb_id: id.to_owned(),
                     year: answer.1,
                     release: answer.0,
-                    confirmed: true,
+                    from: ReleaseSource::Details,
                 }])
                 .unwrap();
             let m = JsonFileStore::open(&path)

@@ -410,6 +410,92 @@
     {
       "answers": [
         {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        }
+      ],
+      "case": "or a list's from today: the lists hold to that over a restart"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 3
+        }
+      ],
+      "case": "for a day"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 2
+        },
+        {
+          "date": "2026-12-18",
+          "in_the_making": false,
+          "out_from": 20805,
+          "revision": 3
+        }
+      ],
+      "case": "or until the page says so"
+    },
+    {
+      "answers": [
+        {
+          "date": "2027-03-05",
+          "in_the_making": false,
+          "out_from": 20882,
+          "revision": 1
+        },
+        {
+          "date": "2027-06-04",
+          "in_the_making": false,
+          "out_from": 20973,
+          "revision": 2
+        }
+      ],
+      "case": "and a later list puts it off once more"
+    },
+    {
+      "answers": [
+        {
           "date": null,
           "in_the_making": false,
           "out_from": 20819,

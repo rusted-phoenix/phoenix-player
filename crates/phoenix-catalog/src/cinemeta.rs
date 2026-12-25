@@ -2516,7 +2516,10 @@ mod tests {
                     match from {
                         0 => releases.note_list(id, release, year, today),
                         1 => releases.note_details(id, release, year, today),
-                        _ => releases.note_saved("tt0000002", (release, year), false, today),
+                        _ => {
+                            let from = phoenix_core::ReleaseSource::Unknown;
+                            releases.note_saved("tt0000002", (release, year), from, today);
+                        }
                     }
                 }
                 assert!(waiting.still(&releases, day(eve)), "{own:?}, {news:?}");
