@@ -5,7 +5,7 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-25
 
 ### Added
 
