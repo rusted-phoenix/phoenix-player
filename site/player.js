@@ -82,8 +82,8 @@
     subs: 'Switch between English and German scene captions, or try a different subtitle style.',
     sync: 'Adjust the audio delay by up to two seconds, or shift the captions in half-second steps.',
     speed: 'Change speed to see how quickly the playhead catches up with the available pieces.',
-    mini: 'The window shrinks to a small player that stays on top of your other apps. Select it to go back.',
-    keys: 'Close the shortcuts list, then try Space to pause, arrows to seek or change volume, J / K / L for speed and V for captions.',
+    mini: 'On Windows and macOS, the window shrinks to a small player that stays on top of your other apps. Select it to go back.',
+    keys: 'Shortcuts work on Windows and macOS. Close the list, then try Space to pause, arrows to seek or change volume, J / K / L for speed and V for captions.',
   };
 
   const box = document.getElementById('player');
