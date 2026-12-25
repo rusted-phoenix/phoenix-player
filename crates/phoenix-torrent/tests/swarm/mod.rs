@@ -35,6 +35,10 @@ pub struct Habits {
     pub corrupt_every: Option<u64>,
     /// Request queue length it announces.
     pub reqq: Option<u32>,
+    /// Hangs up after this many blocks (and dials again a little later).
+    pub leaves_after: Option<u64>,
+    /// Sends one block out of this many twice.
+    pub twice_every: Option<u64>,
 }
 
 impl Habits {
@@ -49,6 +53,8 @@ impl Habits {
             every_nth: 1,
             corrupt_every: None,
             reqq: Some(500),
+            leaves_after: None,
+            twice_every: None,
         }
     }
 }
@@ -347,7 +353,13 @@ async fn serve(
         }
         served.bytes.fetch_add(u64::from(l), Ordering::Relaxed);
         link_free += Duration::from_secs_f64(l as f64 / (h.kib_s * KIB) as f64);
+        if h.twice_every.is_some_and(|n| sent % n == 0) {
+            let _ = out.send((link_free + h.delay, msg.clone()));
+        }
         if out.send((link_free + h.delay, msg)).is_err() {
+            break;
+        }
+        if h.leaves_after.is_some_and(|n| sent >= n) {
             break;
         }
         tokio::time::sleep_until(link_free).await;

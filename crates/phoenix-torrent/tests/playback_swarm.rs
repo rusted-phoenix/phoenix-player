@@ -450,6 +450,112 @@ async fn bad_and_late_blocks_never_reach_the_player() {
     rig.close().await;
 }
 
+/// Reads `len` bytes from `at` and compares them with the film. Hangs up early if `patience`
+/// runs out; what came until then has to be right all the same. Returns whether all came.
+async fn compare(rig: &Rig, film: &[u8], at: usize, len: usize, patience: Duration) -> bool {
+    let end = (at + len).min(film.len());
+    let mut got = at;
+    let read = async {
+        let mut r = reqwest::Client::new()
+            .get(&rig.stream.url)
+            .header("Range", format!("bytes={at}-"))
+            .send()
+            .await
+            .unwrap();
+        while got < end {
+            // An error: the torrent was paused under the reader.
+            let Ok(Some(c)) = r.chunk().await else { return };
+            let same = c[..] == film[got..got + c.len()];
+            assert!(same, "wrong bytes between {got} and {}", got + c.len());
+            got += c.len();
+        }
+    };
+    let _ = tokio::time::timeout(patience, read).await;
+    got >= end
+}
+
+/// Liars, peers that fall silent, choke, hang up, send blocks twice or ignore cancels, while
+/// the viewer jumps around with three readers and pauses: every byte is right and the film
+/// arrives in full. `P_SECS` makes it longer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hostile_swarm_never_breaks_the_film() {
+    let good = Habits::good;
+    let ms = Duration::from_millis;
+    let liar = |every| Habits {
+        corrupt_every: Some(every),
+        ..good(1500)
+    };
+    let silent = Habits {
+        silent_after: Some(70),
+        ..good(1500)
+    };
+    let choking = Habits {
+        choke_every: Some((ms(700), ms(900))),
+        ..good(1500)
+    };
+    let leaving = Habits {
+        leaves_after: Some(90),
+        ..good(1500)
+    };
+    let twice = Habits {
+        twice_every: Some(25),
+        cancels: false,
+        ..good(1500)
+    };
+    let some = Habits {
+        every_nth: 3,
+        ..good(1500)
+    };
+    let peers = [
+        many(3, good(1200)),
+        vec![liar(2), liar(9), liar(40), liar(150)],
+        many(3, silent),
+        many(3, choking),
+        many(3, leaving),
+        many(2, twice),
+        many(3, some),
+    ]
+    .concat();
+    let rig = Rig::new(&small("hostile", 96, 1, peers)).await;
+    let film = std::fs::read(&rig.film.path).unwrap();
+    let secs = std::env::var("P_SECS").map_or(8.0, |v| v.parse().unwrap());
+    let torrent = rig.engine.list_managed()[0].torrent_id;
+    let began = Instant::now();
+    let jumping = |seed: u64| {
+        let (rig, film) = (&rig, &film);
+        async move {
+            let (mut dice, mut full) = (seed * 7919 + 1, 0);
+            while began.elapsed().as_secs_f64() < secs {
+                dice = dice.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+                let at = (dice >> 20) as usize % (film.len() - 1);
+                let len = 1 + (dice >> 40) as usize % (6 * MIB as usize);
+                let patience = ms(30 + (dice >> 50) % 2500);
+                full += usize::from(compare(rig, film, at, len, patience).await);
+            }
+            full
+        }
+    };
+    let pausing = async {
+        while began.elapsed().as_secs_f64() + 3.0 < secs {
+            tokio::time::sleep(ms(5000)).await;
+            rig.engine.pause_torrent(torrent).await.unwrap();
+            tokio::time::sleep(ms(150)).await;
+            rig.engine.resume_torrent(torrent).await.unwrap();
+        }
+    };
+    let (a, b, c, ()) = tokio::join!(jumping(1), jumping(2), jumping(3), pausing);
+    println!("{} of the jumps got all they wanted", a + b + c);
+    assert!(a + b + c > 0);
+    let all = compare(&rig, &film, 0, film.len(), Duration::from_secs(90)).await;
+    let have = rig.have();
+    assert!(
+        all,
+        "stuck, missing: {:?}",
+        (0..have.len()).filter(|p| !have[*p]).collect::<Vec<_>>()
+    );
+    rig.close().await;
+}
+
 /// With a speed limit the little that comes goes to the place the player waits for.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_speed_limit_is_kept_and_spent_where_the_player_is() {

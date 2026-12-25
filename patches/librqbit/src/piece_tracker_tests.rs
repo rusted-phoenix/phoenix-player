@@ -647,6 +647,12 @@ impl PieceTracker {
             assert_eq!(open, s.free > 0, "piece {piece}");
             let missing = s.blocks.iter().filter(|b| b.state == BlockState::Missing);
             known += missing.map(|b| b.peers.len()).sum::<usize>();
+            for (chunk, b) in (0u32..).zip(&s.blocks) {
+                if b.state == BlockState::Landed {
+                    let landing = |p| self.peers.get(p).is_some_and(|p| p.landing == Some((piece, chunk)));
+                    assert!(b.peers.len() == 1 && landing(&b.peers[0]), "nobody writes {piece}/{chunk}");
+                }
+            }
         }
         assert_eq!(asked, known, "requests and blocks disagree");
     }
@@ -933,12 +939,15 @@ fn ignored_cancels_are_noticed() {
         if ignores {
             assert!(!pace.arrived(piece, 5, CHUNK_SIZE, now));
             assert!(pace.ignores_cancels);
-            assert_eq!(pace.queued(), 1 + 14);
+            assert_eq!(pace.queued(now), 1 + 14);
             assert!(pace.eta(now).unwrap() > 5.0 * hoped);
+            // The others don't come after all: it may be asked for something else.
+            now += Duration::from_secs(5);
+            assert_eq!(pace.queued(now), 1);
         } else {
             assert!(pace.arrived(piece, 30, CHUNK_SIZE, now));
             assert!(!pace.ignores_cancels);
-            assert_eq!(pace.queued(), 0);
+            assert_eq!(pace.queued(now), 0);
         }
     }
 }
@@ -1140,4 +1149,551 @@ fn cost_of_asking() {
         println!("  a block asked for: {}", show(&mut useful));
         println!("  a peer with nothing: {}", show(&mut idle));
     }
+}
+
+/// A tracker with peers that are ready to send, and one of its pieces.
+fn with_peers(peers: &[PeerHandle], now: Instant) -> (PieceTracker, ValidPieceIndex) {
+    let (mut t, _) = tracker(8 * MIB, MIB, None);
+    for peer in peers {
+        t.add_peer(*peer, 100);
+        t.set_choked(*peer, false);
+        // It has sent something before.
+        if let Some(pace) = t.peers.get_mut(peer) {
+            let piece = t.lengths.validate_piece_index(7).unwrap();
+            for chunk in 0..5 {
+                pace.ask(piece, chunk, now - Duration::from_millis(200));
+                let at = now - Duration::from_millis(100 - 20 * u64::from(chunk));
+                pace.arrived(piece, chunk, CHUNK_SIZE, at);
+            }
+        }
+    }
+    let piece = t.lengths.validate_piece_index(3).unwrap();
+    (t, piece)
+}
+
+/// Asks the peer for the block.
+fn ask(t: &mut PieceTracker, peer: PeerHandle, chunk: u32, now: Instant) -> ChunkInfo {
+    let piece = t.lengths.validate_piece_index(3).unwrap();
+    let mut out = Acquired::default();
+    assert!(t.claim(peer, piece, chunk, now, &mut out));
+    out.request[0]
+}
+
+/// Blocks the peer is asked for while somebody plays piece 3.
+fn asked_from(t: &mut PieceTracker, peer: PeerHandle, now: Instant) -> Vec<u32> {
+    let focus = Focus {
+        urgent: vec![3..4],
+        lanes: vec![3..4],
+        near: 1,
+        starving: false,
+    };
+    let got = t.acquire(&AcquireRequest {
+        peer,
+        now,
+        max: 64,
+        focus: &focus,
+        file_priorities: &vec![0],
+        file_infos: &one_file(&t.lengths.clone()),
+        peer_has_piece: |p| p.get() == 3,
+    });
+    t.assert_consistent();
+    got.request.iter().map(|c| c.chunk_index).collect()
+}
+
+/// A ban covers an address: what its other connections were asked for goes to others.
+#[test]
+fn a_ban_frees_the_blocks_of_every_connection_of_the_address() {
+    let now = Instant::now();
+    let (one, two, honest) = (shared_addr(0), shared_addr(1), shared_addr(2));
+    let (mut t, piece) = with_peers(&[one, two, honest], now);
+    let late = ask(&mut t, two, 4, now);
+    t.ban(one, now);
+    t.assert_consistent();
+    assert!(!t.started.contains_key(&piece), "nobody is asked");
+    assert_ne!(t.received(two, &late, now), Received::Write { cancel: vec![] });
+    t.assert_consistent();
+    assert!(!t.started.contains_key(&piece), "nobody was asked");
+    assert!(asked_from(&mut t, honest, now).contains(&4));
+}
+
+/// The block a peer is writing while it is banned comes from someone else only after that.
+#[test]
+fn a_block_being_written_is_not_given_away() {
+    let now = Instant::now();
+    let (liar, honest) = (shared_addr(0), shared_addr(2));
+    let (mut t, _) = with_peers(&[liar, honest], now);
+    let block = ask(&mut t, liar, 4, now);
+    ask(&mut t, honest, 5, now);
+    assert_eq!(t.received(liar, &block, now), Received::Write { cancel: vec![] });
+    t.ban(liar, now);
+    t.assert_consistent();
+    assert!(!asked_from(&mut t, honest, now).contains(&4));
+    assert!(t.written(liar, &block, now).is_none());
+    assert!(asked_from(&mut t, honest, now).contains(&4));
+}
+
+/// What was overwritten since a failed try doesn't count as sent by who sent it then.
+#[test]
+fn a_ban_restores_only_what_is_still_on_disk() {
+    let now = Instant::now();
+    let peers: Vec<_> = (0..6).map(shared_addr).collect();
+    let (mut t, piece) = with_peers(&peers, now);
+    let (mut filled, blocks) = (None, t.lengths.chunks_per_piece(piece));
+    let (honest, liar, second) = (peers[0], peers[2], peers[4]);
+    for chunk in 0..blocks {
+        let from = if chunk == 9 { liar } else { honest };
+        let info = ask(&mut t, from, chunk, now);
+        t.received(from, &info, now);
+        filled = t.written(from, &info, now);
+    }
+    let senders = filled.unwrap().senders;
+    let prints = vec![0; senders.len()];
+    t.hash_failed(piece, Attempt { senders, prints }, now);
+    // Block 5 comes again before the liar is found out.
+    let again = ask(&mut t, second, 5, now);
+    t.received(second, &again, now);
+    t.written(second, &again, now);
+    t.ban(second, now);
+    t.ban(liar, now);
+    t.assert_consistent();
+    let missing: Vec<u32> = t.started[&piece].free_blocks().collect();
+    assert_eq!(missing, [5, 9]);
+}
+
+/// The blocks in doubt all come from one peer. When it says nothing, another one gets them.
+#[test]
+fn a_silent_peer_does_not_keep_a_failed_piece() {
+    let now = Instant::now();
+    let peers: Vec<_> = (0..8).map(shared_addr).collect();
+    let (mut t, piece) = with_peers(&peers, now);
+    let attempt = |f: Filled, bad: u32| Attempt {
+        prints: (0..64).map(|c| if c == bad { 666 } else { 1 }).collect(),
+        senders: f.senders,
+    };
+    for (round, bad) in [(0, 6), (1, 9)] {
+        let mut filled = None;
+        for chunk in 0..64 {
+            let from = peers[(chunk as usize + round) % 2 * 2];
+            let info = ask(&mut t, from, chunk, now);
+            t.received(from, &info, now);
+            filled = t.written(from, &info, now);
+        }
+        t.hash_failed(piece, attempt(filled.unwrap(), bad), now);
+    }
+    // Blocks that were fine have to come again as well if their sender lied elsewhere.
+    t.ban(peers[2], now);
+    let missing: Vec<u32> = t.started[&piece].free_blocks().collect();
+    assert!(missing.len() > 30 && missing.contains(&6) && missing.contains(&9));
+    for chunk in &missing {
+        ask(&mut t, peers[4], *chunk, now);
+    }
+    assert!(asked_from(&mut t, peers[6], now).is_empty(), "give it a chance");
+    let later = now + Duration::from_secs(5);
+    let mut got = asked_from(&mut t, peers[6], later);
+    got.sort();
+    assert_eq!(got, missing);
+}
+
+/// A piece that can't be read back is fetched again.
+#[test]
+fn a_piece_that_cannot_be_read_is_fetched_again() {
+    let now = Instant::now();
+    let (mut t, piece) = with_peers(&[addr(0), addr(1)], now);
+    whole(&mut t, 3, |_| 0, now);
+    assert!(asked_from(&mut t, addr(1), now).is_empty(), "it is being hashed");
+    t.check_aborted(piece);
+    t.assert_consistent();
+    assert!(!asked_from(&mut t, addr(1), now).is_empty());
+}
+
+/// The last blocks were asked from a peer that says nothing; the only other one is new.
+#[test]
+fn a_new_peer_gets_what_is_lost() {
+    for reader in [false, true] {
+        let mut now = Instant::now();
+        let (mut t, _) = with_peers(&[addr(0)], now);
+        for chunk in 0..64 {
+            ask(&mut t, addr(0), chunk, now);
+        }
+        t.add_peer(addr(1), 100);
+        t.set_choked(addr(1), false);
+        now += Duration::from_secs(20);
+        let focus = Focus {
+            urgent: vec![3..4],
+            lanes: vec![3..4, 4..8],
+            near: 1,
+            starving: false,
+        };
+        let focus = if reader { focus } else { Focus::default() };
+        let got = t.acquire(&AcquireRequest {
+            peer: addr(1),
+            now,
+            max: 8,
+            focus: &focus,
+            file_priorities: &vec![0],
+            file_infos: &one_file(&t.lengths.clone()),
+            // For a reader it goes before what nobody was asked for yet.
+            peer_has_piece: |p| p.get() == 3 || reader,
+        });
+        let got = got.request.iter().filter(|c| c.piece_index.get() == 3);
+        assert!(got.count() > 0, "reader: {reader}");
+    }
+}
+
+/// One of the addresses of [`Rough`]: two share an IP address each.
+fn shared_addr(id: usize) -> PeerHandle {
+    let ip = u8::try_from(id / 2 + 1).unwrap();
+    let port = 6881 + u16::try_from(id % 2).unwrap();
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, ip)), port)
+}
+
+/// What a peer of [`Rough`] does with a block that arrived from it.
+#[derive(Clone, Copy)]
+enum Busy {
+    /// Waits for its turn to write.
+    Write(ChunkInfo, bool),
+    /// Hashes a piece.
+    Check(ValidPieceIndex),
+}
+
+struct RoughPeer {
+    connection: Option<u64>,
+    choked: bool,
+    /// Sends this share of its blocks broken.
+    bad: f64,
+    silent: bool,
+    queue: VecDeque<ChunkInfo>,
+    busy: Option<(Busy, Vec<PeerHandle>)>,
+}
+
+/// Everything that can happen to a torrent, in any order. Unlike [`Sim`] it takes writing and
+/// hashing apart, knows what is on disk and who wrote it, and isn't interested in speed.
+struct Rough {
+    dice: Dice,
+    now: Instant,
+    tracker: PieceTracker,
+    files: FileInfos,
+    peers: Vec<RoughPeer>,
+    focus: Focus,
+    /// Who wrote each block last and whether it is good.
+    disk: HashMap<(u32, u32), (PeerHandle, bool)>,
+    /// Reading back from the disk fails now and then.
+    disk_errors: bool,
+}
+
+impl Rough {
+    fn new(seed: u64) -> Self {
+        // The last piece is shorter, and so is its last block.
+        let file = |first: u32, pieces: u32, len: u64| FileInfo {
+            relative_filename: format!("{first}.mkv").into(),
+            offset_in_torrent: u64::from(first) * 128 * 1024,
+            len,
+            piece_range: first..first + pieces,
+            attrs: Default::default(),
+        };
+        let files = vec![
+            file(0, 9, 9 * 128 * 1024),
+            file(9, 5, 4 * 128 * 1024 + 40_000),
+        ];
+        let size = files.iter().map(|f| f.len).sum();
+        let (tracker, files) = tracker(size, 128 * 1024, Some(files));
+        let mut dice = Dice(seed * 7919 + 1);
+        for _ in 0..5 {
+            dice.roll();
+        }
+        let peers = (0..10)
+            .map(|_| RoughPeer {
+                connection: None,
+                choked: true,
+                bad: if dice.roll() < 0.25 { dice.roll() } else { 0.0 },
+                silent: false,
+                queue: VecDeque::new(),
+                busy: None,
+            })
+            .collect();
+        Self {
+            dice,
+            now: Instant::now(),
+            tracker,
+            files,
+            peers,
+            focus: Focus::default(),
+            disk: HashMap::new(),
+            disk_errors: true,
+        }
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.dice.roll() * n as f64) as usize
+    }
+
+    fn cancel(&mut self, cancels: Vec<(PeerHandle, ChunkInfo)>) {
+        for (peer, c) in cancels {
+            // Some are on their way already.
+            if self.dice.roll() < 0.7 {
+                let i = (0..10).find(|i| shared_addr(*i) == peer).unwrap();
+                self.peers[i].queue.retain(|q| *q != c);
+            }
+        }
+    }
+
+    fn look(&mut self, i: usize) {
+        if self.peers[i].connection.is_none() {
+            return;
+        }
+        // Peers 4 and up don't have everything.
+        let has = |p: ValidPieceIndex| i < 4 || !(p.get() as usize + i).is_multiple_of(3);
+        let peer = shared_addr(i);
+        self.tracker.look_ahead(peer, &self.focus, has);
+        let max = self.tracker.room(peer, self.focus.streaming(), self.now);
+        if max == 0 {
+            return;
+        }
+        let got = self.tracker.acquire(&AcquireRequest {
+            peer,
+            now: self.now,
+            max,
+            focus: &self.focus,
+            file_priorities: &vec![0, 1],
+            file_infos: &self.files,
+            peer_has_piece: has,
+        });
+        self.cancel(got.cancel);
+        self.peers[i].queue.extend(got.request);
+    }
+
+    fn arrives(&mut self, i: usize) {
+        let peer = shared_addr(i);
+        if self.peers[i].busy.is_some() || self.peers[i].silent {
+            return;
+        }
+        let Some(info) = self.peers[i].queue.pop_front() else {
+            return;
+        };
+        let good = self.dice.roll() >= self.peers[i].bad;
+        match self.tracker.received(peer, &info, self.now) {
+            Received::Write { cancel } => {
+                self.cancel(cancel.into_iter().map(|p| (p, info)).collect());
+                self.peers[i].busy = Some((Busy::Write(info, good), Vec::new()));
+            }
+            Received::Useless => {}
+            Received::NotAsked => assert!(self.tracker.is_banned(peer), "{peer} was asked"),
+        }
+    }
+
+    /// The next step of what the peer is busy with.
+    fn work(&mut self, i: usize) {
+        let peer = shared_addr(i);
+        match self.peers[i].busy.take() {
+            None => {}
+            Some((Busy::Write(info, good), _)) => {
+                let piece = info.piece_index;
+                assert!(!self.tracker.chunks.is_piece_have(piece), "wrote over {piece}");
+                assert!(!self.tracker.checking.contains(&piece), "wrote over {piece}");
+                assert!(!self.is_here(&info), "wrote over a block that is here");
+                self.disk.insert((piece.get(), info.chunk_index), (peer, good));
+                if let Some(filled) = self.tracker.written(peer, &info, self.now) {
+                    self.peers[i].busy = Some((Busy::Check(piece), filled.senders));
+                }
+            }
+            Some((Busy::Check(piece), senders)) => self.check(piece, senders),
+        }
+    }
+
+    fn is_here(&self, info: &ChunkInfo) -> bool {
+        self.tracker.is_here(info.piece_index, info.chunk_index)
+    }
+
+    fn check(&mut self, piece: ValidPieceIndex, senders: Vec<PeerHandle>) {
+        let blocks: Vec<(PeerHandle, bool)> = (0..self.tracker.lengths.chunks_per_piece(piece))
+            .map(|chunk| self.disk[&(piece.get(), chunk)])
+            .collect();
+        let wrote: Vec<PeerHandle> = blocks.iter().map(|b| b.0).collect();
+        assert_eq!(senders, wrote, "who sent piece {piece}");
+        if self.disk_errors && self.dice.roll() < 0.05 {
+            self.tracker.check_aborted(piece);
+            return;
+        }
+        // Every bad copy is bad in its own way.
+        let print = |b: &(PeerHandle, bool)| if b.1 { 0 } else { 1 + u64::from(b.0.port()) };
+        let prints: Vec<u64> = blocks.iter().map(print).collect();
+        let guilty: HashSet<PeerHandle> = if blocks.iter().all(|b| b.1) {
+            let failed = self.tracker.hash_ok(piece);
+            let copies = failed.iter().flat_map(|a| a.senders.iter().zip(&a.prints));
+            copies.filter(|(_, p)| **p != 0).map(|(s, _)| *s).collect()
+        } else {
+            let attempt = Attempt { senders, prints };
+            self.tracker
+                .hash_failed(piece, attempt, self.now)
+                .into_iter()
+                .collect()
+        };
+        for peer in guilty {
+            let i = (0..10).find(|i| shared_addr(*i) == peer).unwrap();
+            assert!(self.peers[i].bad > 0.0, "{peer} never sent a bad block");
+            let cancels = self.tracker.ban(peer, self.now);
+            self.cancel(cancels);
+        }
+    }
+
+    fn leave(&mut self, i: usize) {
+        if matches!(self.peers[i].busy, Some((Busy::Check(_), _))) {
+            return; // Hashing isn't interrupted.
+        }
+        let peer = &mut self.peers[i];
+        (peer.busy, peer.choked, peer.silent) = (None, true, false);
+        peer.queue.clear();
+        if let Some(connection) = peer.connection.take() {
+            self.tracker.peer_gone(shared_addr(i), connection);
+        }
+    }
+
+    fn join(&mut self, i: usize) {
+        let peer = shared_addr(i);
+        if self.peers[i].connection.is_none() && !self.tracker.is_banned(peer) {
+            let window = 1 + self.below(40);
+            self.peers[i].connection = Some(self.tracker.add_peer(peer, window));
+        }
+    }
+
+    fn choke(&mut self, i: usize, choked: bool) {
+        let peer = &mut self.peers[i];
+        // One message after the other.
+        if peer.connection.is_none() || peer.busy.is_some() {
+            return;
+        }
+        if choked {
+            peer.queue.clear();
+        }
+        peer.choked = choked;
+        self.tracker.set_choked(shared_addr(i), choked);
+    }
+
+    fn seek(&mut self) {
+        let pieces = self.tracker.lengths.total_pieces();
+        let at = self.below(pieces as usize) as u32;
+        let urgent = at..(at + 2).min(pieces);
+        self.focus = Focus {
+            urgent: vec![urgent.clone()],
+            lanes: vec![urgent.clone(), urgent.end..pieces, 0..at],
+            near: 1,
+            starving: self.dice.roll() < 0.3,
+        };
+        let cancels = self.tracker.refocus(&self.focus, self.now);
+        self.cancel(cancels);
+    }
+
+    fn pause(&mut self) {
+        if self.peers.iter().any(|p| matches!(p.busy, Some((Busy::Check(_), _)))) {
+            return;
+        }
+        let (empty, _) = tracker(1, 1, None);
+        let old = std::mem::replace(&mut self.tracker, empty);
+        self.tracker = PieceTracker::new(old.into_chunks());
+        for peer in &mut self.peers {
+            (peer.connection, peer.busy, peer.choked) = (None, None, true);
+            peer.queue.clear();
+        }
+    }
+
+    fn anything(&mut self) {
+        let i = self.below(10);
+        match (self.dice.roll() * 1000.0) as u32 {
+            0..300 => self.look(i),
+            300..600 => self.arrives(i),
+            600..850 => self.work(i),
+            850..880 => self.choke(i, self.dice.0 % 3 == 0),
+            880..895 => self.leave(i),
+            895..930 => self.join(i),
+            930..938 => self.peers[i].silent = !self.peers[i].silent,
+            938..950 => self.seek(),
+            950..953 => self.focus = Focus::default(),
+            953..955 => {
+                let only = [vec![0], vec![1], vec![0, 1]][self.below(3)].clone();
+                let only = only.into_iter().collect();
+                self.tracker.update_only_files(&self.files, &only).unwrap();
+            }
+            955 => self.pause(),
+            956..960 => self.now += Duration::from_secs(3),
+            _ => self.now += Duration::from_millis(1 + self.dice.0 % 80),
+        }
+        self.tracker.assert_consistent();
+    }
+
+    fn situation(&self) -> String {
+        let t = &self.tracker;
+        let peers = (0..10).filter_map(|i| {
+            let p = t.peers.get(&shared_addr(i))?;
+            let (rate, room) = (p.rate(self.now), t.room(shared_addr(i), false, self.now));
+            let (bad, silent) = (self.peers[i].bad, self.peers[i].silent);
+            Some(format!(
+                "\n{i}: bad {bad:.2} silent {silent} choked {} rate {rate:?} room {room} asked {:?}",
+                p.choked, p.asked
+            ))
+        });
+        let peers: String = peers.collect();
+        let (started, failed) = (&t.started, &t.failed);
+        format!("{started:?}\nfailed {failed:?}{peers}\nbanned {:?}", t.banned)
+    }
+
+    /// Nothing special happens any more: whatever came before, the torrent has to finish.
+    fn finish(&mut self) {
+        self.disk_errors = false;
+        let all = HashSet::from([0, 1]);
+        self.tracker.update_only_files(&self.files, &all).unwrap();
+        for round in 0..3000 {
+            if self.tracker.chunks.is_finished() {
+                return;
+            }
+            self.now += Duration::from_millis(50);
+            for i in 0..10 {
+                // One that was silent stays connected and says nothing.
+                if self.tracker.is_banned(shared_addr(i)) {
+                    self.leave(i);
+                }
+                // The first four have everything; one IP address of theirs is good.
+                if i < 2 {
+                    (self.peers[i].bad, self.peers[i].silent) = (0.0, false);
+                }
+                self.join(i);
+                self.choke(i, false);
+                self.look(i);
+                self.arrives(i);
+                self.work(i);
+                self.work(i);
+            }
+            self.tracker.assert_consistent();
+            assert!(round < 2999, "stuck: {}", self.situation());
+        }
+    }
+}
+
+/// Peers come, go, choke, fall silent and lie, the user jumps around, pauses and picks other
+/// files, the disk fails, all in random order: nobody honest is banned, nothing good is
+/// written over, no block is forgotten.
+#[test]
+fn whatever_happens_the_torrent_finishes() {
+    let runs: u64 = std::env::var("ROUGH").map_or(400, |v| v.parse().unwrap());
+    let first: u64 = std::env::var("ROUGH_FROM").map_or(0, |v| v.parse().unwrap());
+    let running: Vec<_> = (0..8)
+        .map(|part| {
+            std::thread::spawn(move || {
+                for seed in (first + part..first + runs).step_by(8) {
+                    let played = std::panic::catch_unwind(|| {
+                        let mut rough = Rough::new(seed);
+                        // The first two peers are honest, so that it can be finished.
+                        rough.peers[0].bad = 0.0;
+                        rough.peers[1].bad = 0.0;
+                        for _ in 0..1500 {
+                            rough.anything();
+                        }
+                        rough.finish();
+                    });
+                    assert!(played.is_ok(), "seed {seed}");
+                }
+            })
+        })
+        .collect();
+    let failed = running.into_iter().filter_map(|r| r.join().err()).count();
+    assert_eq!(failed, 0, "see the seeds above");
 }

@@ -215,15 +215,19 @@ impl TorrentStreams {
         }
     }
 
-    fn drop_stream(&self, stream_id: StreamId) {
+    /// Returns whether others are still open, so that only what they need counts now.
+    fn drop_stream(&self, stream_id: StreamId) -> bool {
         debug!(stream_id, "dropping stream");
         let mut r = self.readers.lock();
-        if let Some(mut last) = r.active.remove(&stream_id)
-            && r.active.is_empty()
-        {
+        let Some(mut last) = r.active.remove(&stream_id) else {
+            return false;
+        };
+        if r.active.is_empty() {
             last.waker = None;
             r.gone = Some((Instant::now(), last));
+            return false;
         }
+        true
     }
 
     pub(crate) fn streamed_file_ids(&self) -> Vec<usize> {
@@ -384,7 +388,10 @@ impl AsyncSeek for FileStream {
 
 impl Drop for FileStream {
     fn drop(&mut self) {
-        self.streams.drop_stream(self.stream_id);
+        // PHOENIX PATCH: a player that jumps may open the new place before it closes the old one.
+        if self.streams.drop_stream(self.stream_id) {
+            self.torrent.readers_changed();
+        }
     }
 }
 
@@ -623,6 +630,24 @@ mod tests {
         assert_eq!(near, 4);
         assert_eq!(order[5..8], [54, 55, 56]);
         assert_eq!(order[order.len() - 50..][..2], [0, 1]);
+    }
+
+    /// The place a player left counts until it opens another one, and not beside others.
+    #[test]
+    fn a_closed_reader_counts_only_while_there_is_no_other() {
+        let lengths = Lengths::new(100 * MIB, MIB as u32).unwrap();
+        let streams = TorrentStreams::default();
+        let first = |s: &TorrentStreams| s.focus(&lengths, Instant::now()).lanes[0].start;
+        let old = streams.add(reader(20 * MIB));
+        let new = streams.add(reader(50 * MIB));
+        assert!(streams.drop_stream(old));
+        assert_eq!(first(&streams), 50);
+        assert_eq!(streams.focus(&lengths, Instant::now()).urgent.len(), 1);
+        assert!(!streams.drop_stream(new));
+        assert!(!streams.drop_stream(new));
+        assert_eq!(first(&streams), 50);
+        let later = Instant::now() + LINGER;
+        assert!(streams.focus(&lengths, later).lanes.is_empty());
     }
 
     /// What each needs at once comes before what any of them needs later.

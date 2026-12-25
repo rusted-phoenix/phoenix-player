@@ -328,11 +328,17 @@ impl TorrentStateLive {
         let mut g = self.lock_write("ban_peers");
         for peer in peers {
             warn!(id = self.shared.id, info_hash = ?self.shared.info_hash, addr = ?peer, "peer sent bad data, dropping it");
-            if let Ok(pieces) = g.get_pieces_mut() {
-                let cancels = pieces.ban(*peer, Instant::now());
-                g.send_cancels(cancels);
-            }
-            if let Some(link) = g.links.get(peer) {
+            // None: the torrent was paused.
+            let Ok(pieces) = g.get_pieces_mut() else {
+                return;
+            };
+            let cancels = pieces.ban(*peer, Instant::now());
+            g.send_cancels(cancels);
+        }
+        let locked = &**g;
+        if let Some(pieces) = &locked.pieces {
+            // An address may have more than one connection.
+            for (_, link) in locked.links.iter().filter(|(p, _)| pieces.is_banned(**p)) {
                 let bad = anyhow::anyhow!("sent bad data");
                 let _ = link.tx.send(WriterRequest::Disconnect(Err(bad)));
             }
@@ -1997,10 +2003,20 @@ impl PeerHandler {
             };
             trace!("piece={} done, will checksum", piece.index);
 
+            // PHOENIX PATCH: when the piece can't be read back it is fetched again; it would be
+            // left out for good otherwise.
+            let unread = |e: anyhow::Error| {
+                let mut g = state.lock_write("check_aborted");
+                if let Ok(pieces) = g.get_pieces_mut() {
+                    pieces.check_aborted(chunk_info.piece_index);
+                }
+                g.wake_requesters();
+                e.context(format!("error checking piece={index}"))
+            };
             match state
                 .file_ops()
                 .check_piece(chunk_info.piece_index)
-                .with_context(|| format!("error checking piece={index}"))?
+                .map_err(unread)?
             {
                 true => {
                     let failed_before = state
@@ -2063,7 +2079,9 @@ impl PeerHandler {
                         "checksum for piece={} did not validate", index
                     );
                     let attempt = Attempt {
-                        prints: state.block_fingerprints(chunk_info.piece_index, addr)?,
+                        prints: state
+                            .block_fingerprints(chunk_info.piece_index, addr)
+                            .map_err(unread)?,
                         senders: filled.senders,
                     };
                     let guilty = state

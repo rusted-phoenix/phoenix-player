@@ -146,19 +146,30 @@ impl Pace {
     }
 
     /// Blocks it still has to send.
-    pub fn queued(&self) -> usize {
-        self.asked.len() + self.cancelled_before(None)
+    pub fn queued(&self, now: Instant) -> usize {
+        self.asked.len() + self.cancelled_before(None, now)
     }
 
     /// Cancelled blocks that come anyway before one asked for at `at` (or now).
-    fn cancelled_before(&self, at: Option<Instant>) -> usize {
-        if !self.ignores_cancels {
+    fn cancelled_before(&self, at: Option<Instant>, now: Instant) -> usize {
+        if !self.ignores_cancels || self.went_quiet(now) {
             return 0;
         }
         self.cancelled
             .iter()
             .filter(|c| at.is_none_or(|at| c.asked.at <= at))
             .count()
+    }
+
+    /// Whether nothing came for so long that the cancelled blocks won't come any more: a peer
+    /// may ignore some cancels only.
+    fn went_quiet(&self, now: Instant) -> bool {
+        let last = self.cancelled.back().map(|c| c.at).max(self.last_arrival);
+        let block = self.rate(now).map_or(UNKNOWN_DUE_SECS, |rate| BLOCK / rate);
+        let latency = self.latency.unwrap_or(UNKNOWN_LATENCY_SECS);
+        last.is_some_and(|last| {
+            now.saturating_duration_since(last).as_secs_f64() > latency + 2.0 * block + LOST_AFTER_SECS
+        })
     }
 
     /// Seconds until a block asked for now would be here. `None` while the speed is unknown.
@@ -169,7 +180,7 @@ impl Pace {
     /// [`Self::eta`] if only `asked` blocks were asked for before it.
     pub fn eta_after(&self, asked: usize, now: Instant) -> Option<f64> {
         let block = BLOCK / self.rate(now)?;
-        let queued = (asked + self.cancelled_before(None)) as f64 * block;
+        let queued = (asked + self.cancelled_before(None, now)) as f64 * block;
         Some(queued.max(self.latency.unwrap_or(UNKNOWN_LATENCY_SECS)) + block)
     }
 
@@ -194,7 +205,7 @@ impl Pace {
                 Expected::In(UNKNOWN_DUE_SECS - waited)
             };
         };
-        let before = index + self.cancelled_before(Some(a.at));
+        let before = index + self.cancelled_before(Some(a.at), now);
         let in_line = (before + 1) as f64 * BLOCK / rate;
         let on_its_way = self.latency.unwrap_or(UNKNOWN_LATENCY_SECS) - waited;
         Expected::In(in_line.max(on_its_way))

@@ -38,6 +38,8 @@ use crate::{
 
 /// How old the list of late blocks may get before it is made anew.
 const LATE_LIST_AGE: Duration = Duration::from_millis(50);
+/// The same for the list of all late blocks, near a reader or not.
+const ALL_LATE_LIST_AGE: Duration = Duration::from_millis(250);
 /// A block has to come this much sooner from another peer to be asked for twice.
 const RESCUE_GAIN_SECS: f64 = 0.05;
 /// The same for the last blocks of a download, that nobody waits for.
@@ -217,6 +219,8 @@ struct Failed {
     owner: Option<PeerHandle>,
     /// Peers that did so in vain.
     owners: Vec<PeerHandle>,
+    /// Blocks that came again since the last try: that copy is no longer on disk.
+    replaced: HashSet<u32>,
 }
 
 impl Failed {
@@ -262,7 +266,6 @@ struct Late {
 #[derive(Default)]
 struct LateList {
     made: Option<Instant>,
-    everything: bool,
     blocks: Vec<Late>,
 }
 
@@ -271,6 +274,21 @@ impl LateList {
     fn age(&self, now: Instant) -> f64 {
         self.made
             .map_or(0.0, |m| now.saturating_duration_since(m).as_secs_f64())
+    }
+
+    /// Whether it has to be made anew.
+    fn is_old(&self, limit: Duration, now: Instant) -> bool {
+        self.made
+            .is_none_or(|m| now.saturating_duration_since(m) >= limit)
+    }
+
+    /// Another peer sends the block at `index` in `eta` seconds.
+    fn take_over(&mut self, index: usize, eta: f64, now: Instant) -> Late {
+        let age = self.age(now);
+        let late = &mut self.blocks[index];
+        late.secs = eta + age;
+        late.copies += 1;
+        *late
     }
 }
 
@@ -318,7 +336,10 @@ pub struct PieceTracker {
     open: PieceSet,
     peers: HashMap<PeerHandle, Pace>,
     connections: u64,
+    /// Late blocks a reader needs next.
     late: LateList,
+    /// All late blocks.
+    all_late: LateList,
     failed: HashMap<ValidPieceIndex, Failed>,
     banned: HashSet<SocketAddr>,
     /// The first block in play order nobody was asked for, and since when that is so.
@@ -357,6 +378,7 @@ impl PieceTracker {
             peers: HashMap::new(),
             connections: 0,
             late: LateList::default(),
+            all_late: LateList::default(),
             failed: HashMap::new(),
             banned: HashSet::new(),
             front: None,
@@ -380,7 +402,9 @@ impl PieceTracker {
 
     /// A peer connected. Returns the number of this connection, for [`Self::peer_gone`].
     pub fn add_peer(&mut self, peer: PeerHandle, window: usize) -> u64 {
-        self.release_all(peer);
+        if let Some(old) = self.peers.get(&peer).map(|p| p.connection) {
+            self.peer_gone(peer, old);
+        }
         self.connections += 1;
         self.peers
             .insert(peer, Pace::new(window.max(1), self.connections));
@@ -397,8 +421,12 @@ impl PieceTracker {
         {
             return false;
         }
-        let released = self.release_all(peer);
-        self.peers.remove(&peer);
+        let mut released = self.release_all(peer);
+        // Nothing is being written: that happens on the connection.
+        if let Some((piece, chunk)) = self.peers.remove(&peer).and_then(|p| p.landing) {
+            self.release(peer, piece, chunk);
+            released = true;
+        }
         released
     }
 
@@ -427,15 +455,21 @@ impl PieceTracker {
         self.banned.contains(&ban_key(peer))
     }
 
-    /// The peer sent a bad block: it is never asked again, and what it sent of unfinished
-    /// pieces is thrown away. What others sent of pieces that failed because of it counts
-    /// again. Returns the requests that aren't needed any more.
+    /// The peer sent a bad block: its address is never asked again, and what came from there
+    /// of unfinished pieces is thrown away. What others sent of pieces that failed because of
+    /// it counts again. Returns the requests that aren't needed any more.
     pub fn ban(&mut self, peer: PeerHandle, now: Instant) -> Vec<(PeerHandle, ChunkInfo)> {
-        self.banned.insert(ban_key(peer));
-        self.release_all(peer);
+        let banned = ban_key(peer);
+        self.banned.insert(banned);
+        let theirs = |p: &PeerHandle| ban_key(*p) == banned;
+        // It may have more than one connection.
+        let connected: Vec<PeerHandle> = self.peers.keys().copied().filter(theirs).collect();
+        for peer in connected {
+            self.release_all(peer);
+        }
         for (piece, started) in &mut self.started {
             for block in &mut started.blocks {
-                if block.state == BlockState::Here && block.peers.contains(&peer) {
+                if block.state == BlockState::Here && block.peers.iter().any(theirs) {
                     block.state = BlockState::Missing;
                     block.peers.clear();
                     started.free += 1;
@@ -450,7 +484,7 @@ impl PieceTracker {
             .iter()
             .filter(|(_, f)| !f.from_one())
             .filter_map(|(piece, f)| Some((*piece, f.attempts.last()?.clone())))
-            .filter(|(_, a)| a.senders.contains(&peer))
+            .filter(|(_, a)| a.senders.iter().any(theirs))
             .collect();
         for (piece, attempt) in blamed {
             self.restore(piece, &attempt, now, &mut out);
@@ -477,7 +511,8 @@ impl PieceTracker {
             Started::new(blocks, now)
         });
         for (chunk, sender) in (0u32..).zip(&attempt.senders) {
-            if self.is_banned(*sender) {
+            let replaced = |f: &Failed| f.replaced.contains(&chunk);
+            if self.is_banned(*sender) || self.failed.get(&piece).is_some_and(replaced) {
                 continue;
             }
             let Some(started) = self.started.get(&piece) else {
@@ -531,7 +566,7 @@ impl PieceTracker {
         } else {
             pace.bulk_target(now)
         };
-        let room = target.saturating_sub(pace.queued());
+        let room = target.saturating_sub(pace.queued(now));
         // In handfuls, so that a fast peer isn't refilled for every single block.
         if room >= (target / 8).max(1) { room } else { 0 }
     }
@@ -569,13 +604,14 @@ impl PieceTracker {
         }
     }
 
+    /// Frees everything the peer was asked for. The block it is writing isn't: it must not
+    /// come from someone else, and maybe pass the check, before that is done.
     fn release_all(&mut self, peer: PeerHandle) -> bool {
         let Some(pace) = self.peers.get_mut(&peer) else {
             return false;
         };
         let asked = std::mem::take(&mut pace.asked);
         pace.forget_cancelled();
-        let landing = pace.landing.take();
         if let Some(piece) = pace.bulk.take()
             && let Some(started) = self.started.get_mut(&piece)
         {
@@ -584,15 +620,12 @@ impl PieceTracker {
         for a in &asked {
             self.release(peer, a.piece, a.chunk);
         }
-        if let Some((piece, chunk)) = landing {
-            self.release(peer, piece, chunk);
-        }
         for f in self.failed.values_mut() {
             if f.owner == Some(peer) {
                 f.owner = None;
             }
         }
-        !asked.is_empty() || landing.is_some()
+        !asked.is_empty()
     }
 
     /// `peer` won't send the block (any more).
@@ -655,6 +688,9 @@ impl PieceTracker {
             Vec::new()
         };
         let mut max = req.max;
+        if max > 0 && !self.failed.is_empty() {
+            self.replace_owner(req, &mut out);
+        }
         while out.request.len() < max {
             let Some(pace) = self.peers.get(&req.peer) else {
                 break;
@@ -674,7 +710,7 @@ impl PieceTracker {
                 if !self.claim(req.peer, piece, chunk, req.now, &mut out) {
                     break;
                 }
-            } else if !self.rescue_any(req, eta, &mut out) {
+            } else if !self.rescue_any(req, eta, careful, &mut out) {
                 break;
             }
         }
@@ -883,7 +919,7 @@ impl PieceTracker {
         max: &mut usize,
         out: &mut Acquired,
     ) -> bool {
-        self.refresh_late(req.focus, false, req.now);
+        self.refresh_late(req.focus, req.now);
         let Some(pace) = self.peers.get(&req.peer) else {
             return false;
         };
@@ -908,12 +944,14 @@ impl PieceTracker {
         };
         let most = if req.focus.starving { 3 } else { 2 };
         let found = self
-            .rescuable(req, most)
+            .rescuable(&self.late, req, most)
             .take(RESCUE_LOOK)
             .find_map(|(at, secs)| {
                 let (before, can_wait) = kept(self.late.blocks[at].piece);
-                // A peer nothing is known about rescues nobody.
-                let eta = pace.eta_after(before, req.now)?;
+                // A peer nothing is known about only gets what is lost otherwise.
+                let lost = self.late.blocks[at].copies == 0;
+                let guess = || lost.then(|| pace.eta_or_guess(req.now));
+                let eta = pace.eta_after(before, req.now).or_else(guess)?;
                 (secs > eta * 1.25 + RESCUE_GAIN_SECS).then_some((at, eta, can_wait))
             });
         let Some((at, eta, can_wait)) = found else {
@@ -928,7 +966,8 @@ impl PieceTracker {
                 pace.jumped = Some(req.now);
             }
         }
-        self.take_over(req, at, eta, out)
+        let late = self.late.take_over(at, eta, req.now);
+        self.rescue(req, late, out)
     }
 
     /// Asks the peer for any block that would come later from the peers it was asked from,
@@ -937,15 +976,20 @@ impl PieceTracker {
         &mut self,
         req: &AcquireRequest<'_, H>,
         eta: Option<f64>,
+        careful: f64,
         out: &mut Acquired,
     ) -> bool {
-        let Some(eta) = eta else { return false };
-        self.refresh_late(req.focus, true, req.now);
-        let found = self
-            .rescuable(req, 2)
-            .find(|(_, secs)| *secs > eta * 2.0 + LAST_BLOCKS_GAIN_SECS);
+        self.refresh_all_late(req.now);
+        let found = self.rescuable(&self.all_late, req, 2).find(|(at, secs)| {
+            // As above.
+            let known = eta.is_some() || self.all_late.blocks[*at].copies == 0;
+            known && *secs > careful * 2.0 + LAST_BLOCKS_GAIN_SECS
+        });
         match found.map(|(at, _)| at) {
-            Some(at) => self.take_over(req, at, eta, out),
+            Some(at) => {
+                let late = self.all_late.take_over(at, careful, req.now);
+                self.rescue(req, late, out)
+            }
             None => false,
         }
     }
@@ -953,12 +997,12 @@ impl PieceTracker {
     /// The late blocks this peer could be asked for, with the seconds until they come.
     fn rescuable<'a, H: Fn(ValidPieceIndex) -> bool>(
         &'a self,
+        list: &'a LateList,
         req: &'a AcquireRequest<'_, H>,
         most: usize,
     ) -> impl Iterator<Item = (usize, f64)> + 'a {
-        let age = self.late.age(req.now);
-        self.late
-            .blocks
+        let age = list.age(req.now);
+        list.blocks
             .iter()
             .enumerate()
             .filter(move |(_, l)| {
@@ -980,18 +1024,12 @@ impl PieceTracker {
             .map(move |(at, l)| (at, l.secs - age))
     }
 
-    fn take_over<H: Fn(ValidPieceIndex) -> bool>(
+    fn rescue<H: Fn(ValidPieceIndex) -> bool>(
         &mut self,
         req: &AcquireRequest<'_, H>,
-        at: usize,
-        eta: f64,
+        late: Late,
         out: &mut Acquired,
     ) -> bool {
-        let age = self.late.age(req.now);
-        let late = &mut self.late.blocks[at];
-        late.secs = eta + age;
-        late.copies += 1;
-        let late = *late;
         if !self.claim(req.peer, late.piece, late.chunk, req.now, out) {
             return false;
         }
@@ -1002,18 +1040,45 @@ impl PieceTracker {
         true
     }
 
-    fn refresh_late(&mut self, focus: &Focus, everything: bool, now: Instant) {
-        if self.late.everything == everything
-            && self
-                .late
-                .made
-                .is_some_and(|m| now.saturating_duration_since(m) < LATE_LIST_AGE)
-        {
+    fn refresh_late(&mut self, focus: &Focus, now: Instant) {
+        if !self.late.is_old(LATE_LIST_AGE, now) {
             return;
         }
-        let wanted = |piece: ValidPieceIndex| {
-            everything || focus.urgent.iter().any(|r| r.contains(&piece.get()))
+        let urgent = |piece: ValidPieceIndex| focus.urgent.iter().any(|r| r.contains(&piece.get()));
+        let mut blocks = self.late_blocks(urgent, now);
+        // The piece needed first, and in it the block that would come last.
+        blocks.sort_by(|a, b| {
+            focus
+                .rank(a.piece)
+                .cmp(&focus.rank(b.piece))
+                .then(b.secs.total_cmp(&a.secs))
+                .then(a.chunk.cmp(&b.chunk))
+        });
+        self.late = LateList {
+            made: Some(now),
+            blocks,
         };
+    }
+
+    fn refresh_all_late(&mut self, now: Instant) {
+        if !self.all_late.is_old(ALL_LATE_LIST_AGE, now) {
+            return;
+        }
+        let mut blocks = self.late_blocks(|_| true, now);
+        // The others are never asked for twice.
+        blocks.retain(|l| l.secs > LAST_BLOCKS_GAIN_SECS);
+        blocks.sort_by(|a, b| {
+            let first = (a.piece.get(), a.chunk).cmp(&(b.piece.get(), b.chunk));
+            b.secs.total_cmp(&a.secs).then(first)
+        });
+        self.all_late = LateList {
+            made: Some(now),
+            blocks,
+        };
+    }
+
+    /// Blocks on their way that are `wanted`, and when they come.
+    fn late_blocks(&self, wanted: impl Fn(ValidPieceIndex) -> bool, now: Instant) -> Vec<Late> {
         let mut found: HashMap<(ValidPieceIndex, u32), Late> = HashMap::new();
         for (peer, pace) in &self.peers {
             let on_the_wire = pace.on_the_wire(now);
@@ -1041,20 +1106,7 @@ impl PieceTracker {
                 }
             }
         }
-        let mut blocks: Vec<Late> = found.into_values().collect();
-        // The piece needed first, and in it the block that would come last.
-        blocks.sort_by(|a, b| {
-            focus
-                .rank(a.piece)
-                .cmp(&focus.rank(b.piece))
-                .then(b.secs.total_cmp(&a.secs))
-                .then(a.chunk.cmp(&b.chunk))
-        });
-        self.late = LateList {
-            made: Some(now),
-            everything,
-            blocks,
-        };
+        found.into_values().collect()
     }
 
     /// Whether the peer may be asked for blocks of a piece that failed its check.
@@ -1077,12 +1129,11 @@ impl PieceTracker {
         match failed.owner {
             Some(owner) if owner == peer => true,
             Some(owner) => {
-                new(&peer)
-                    && rate(&peer) > TAKE_OVER * rate(&owner)
-                    && self
-                        .started
-                        .get(&piece)
-                        .is_none_or(|s| s.blocks.iter().all(|b| b.state != BlockState::Landed))
+                let silent = self.is_overdue(owner, piece, now);
+                let faster = rate(&peer) > TAKE_OVER * rate(&owner);
+                let writing = |s: &Started| s.blocks.iter().any(|b| b.state == BlockState::Landed);
+                (new(&peer) && (silent || faster) || silent && waited > failed.wait + ANYONE_AFTER)
+                    && !self.started.get(&piece).is_some_and(writing)
             }
             None if waited > failed.wait + ANYONE_AFTER => true,
             None => {
@@ -1092,6 +1143,45 @@ impl PieceTracker {
                         || others.all(|(p, _)| rate(p) <= 2.0 * rate(&peer)))
             }
         }
+    }
+
+    /// Whether blocks of the piece should have come from the peer long ago.
+    fn is_overdue(&self, peer: PeerHandle, piece: ValidPieceIndex, now: Instant) -> bool {
+        self.peers.get(&peer).is_none_or(|pace| {
+            let of_it = |(index, a): (usize, &Asked)| (a.piece == piece).then_some(index);
+            let first = pace.asked.iter().enumerate().find_map(of_it);
+            first.is_some_and(|index| pace.expected(index, now) == Expected::Lost)
+        })
+    }
+
+    /// The blocks in doubt of a failed piece are all asked from one peer, so none of them is
+    /// free and nobody else comes across the piece. If that peer is silent or slow, this one
+    /// takes them over.
+    fn replace_owner<H: Fn(ValidPieceIndex) -> bool>(
+        &mut self,
+        req: &AcquireRequest<'_, H>,
+        out: &mut Acquired,
+    ) -> bool {
+        let selected = self.chunks.get_selected_pieces();
+        let found = self.failed.iter().find_map(|(piece, f)| {
+            let index = piece.get();
+            let wanted = selected[piece.get_usize()]
+                || req.focus.lanes.iter().any(|lane| lane.contains(&index));
+            let started = self.started.get(piece)?;
+            (f.owner.is_some_and(|owner| owner != req.peer)
+                && started.free == 0
+                && wanted
+                && (req.peer_has_piece)(*piece)
+                && self.may_ask(f, req.peer, *piece, req.now))
+            .then_some(())?;
+            let missing = |(_, b): &(u32, &Block)| b.state == BlockState::Missing;
+            let (chunk, _) = (0u32..).zip(&started.blocks).find(missing)?;
+            Some((*piece, chunk))
+        });
+        let Some((piece, chunk)) = found else {
+            return false;
+        };
+        self.claim(req.peer, piece, chunk, req.now, out)
     }
 
     /// Notes that the peer is asked for the block.
@@ -1111,7 +1201,7 @@ impl PieceTracker {
             // From here on this peer alone: what others sent of the rest doesn't count.
             self.reset_doubted(piece, now, out);
             if let Some(f) = self.failed.get_mut(&piece) {
-                f.owner = Some(peer);
+                f.owners.extend(f.owner.replace(peer));
             }
         }
         let (Some(info), Some(pace)) = (self.chunk_info(piece, chunk), self.peers.get_mut(&peer))
@@ -1173,7 +1263,8 @@ impl PieceTracker {
         }
     }
 
-    /// Forgets the blocks of a failed piece that aren't confirmed, here or on their way.
+    /// Forgets the blocks of a failed piece that aren't confirmed, and all that are on their
+    /// way from others.
     fn reset_doubted(&mut self, piece: ValidPieceIndex, now: Instant, out: &mut Acquired) {
         let (Some(started), Some(failed)) = (self.started.get(&piece), self.failed.get(&piece))
         else {
@@ -1181,7 +1272,9 @@ impl PieceTracker {
         };
         let doubted: Vec<u32> = (0u32..)
             .zip(&started.blocks)
-            .filter(|(chunk, _)| !failed.is_confirmed(*chunk as usize))
+            .filter(|(chunk, b)| {
+                b.state == BlockState::Missing || !failed.is_confirmed(*chunk as usize)
+            })
             .map(|(chunk, _)| chunk)
             .collect();
         for chunk in doubted {
@@ -1275,6 +1368,15 @@ impl PieceTracker {
 
     /// A block arrived from the peer.
     pub fn received(&mut self, peer: PeerHandle, chunk: &ChunkInfo, now: Instant) -> Received {
+        let received = self.take_in(peer, chunk, now);
+        if received == Received::Useless {
+            // It is no longer waited for from this peer.
+            self.release(peer, chunk.piece_index, chunk.chunk_index);
+        }
+        received
+    }
+
+    fn take_in(&mut self, peer: PeerHandle, chunk: &ChunkInfo, now: Instant) -> Received {
         let piece = chunk.piece_index;
         let Some(pace) = self.peers.get_mut(&peer) else {
             return Received::NotAsked;
@@ -1330,6 +1432,9 @@ impl PieceTracker {
         if let Some(pace) = self.peers.get_mut(&peer) {
             pace.landing = Some((piece, chunk.chunk_index));
         }
+        if let Some(failed) = self.failed.get_mut(&piece) {
+            failed.replaced.insert(chunk.chunk_index);
+        }
         Received::Write { cancel }
     }
 
@@ -1341,6 +1446,11 @@ impl PieceTracker {
             pace.landing = None;
         }
         let piece = chunk.piece_index;
+        if self.is_banned(peer) {
+            // Found out in the meantime.
+            self.release(peer, piece, chunk.chunk_index);
+            return None;
+        }
         let started = self.started.get_mut(&piece)?;
         let block = started.blocks.get_mut(chunk.chunk_index as usize)?;
         if block.state != BlockState::Landed || !block.peers.contains(&peer) {
@@ -1404,8 +1514,10 @@ impl PieceTracker {
             hopeless: 0,
             owner: None,
             owners: Vec::new(),
+            replaced: HashSet::new(),
         });
         failed.since = now;
+        failed.replaced.clear();
         failed.wait = Duration::ZERO;
         failed.owners.extend(failed.owner.take());
         if known_bad {
@@ -1435,6 +1547,17 @@ impl PieceTracker {
             }
         }
         None
+    }
+
+    /// The piece couldn't be checked, as reading it back failed: it is fetched again.
+    pub fn check_aborted(&mut self, piece: ValidPieceIndex) {
+        if self.checking.remove(&piece) {
+            self.open.set(piece, true);
+            self.chunks.requeue(piece);
+            if let Some(failed) = self.failed.get_mut(&piece) {
+                failed.owner = None;
+            }
+        }
     }
 
     // === FILES ===

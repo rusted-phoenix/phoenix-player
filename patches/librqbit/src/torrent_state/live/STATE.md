@@ -64,11 +64,14 @@ asked for, `acquire()` picks them:
 Without a reader a peer fills whole pieces alone.
 
 **A block arrives**: `received()` → written to disk → `written()`. The last one returns
-`Filled`, the piece is hashed, then `hash_ok()` or `hash_failed()`.
+`Filled`, the piece is hashed, then `hash_ok()` or `hash_failed()`, or `check_aborted()` if
+it couldn't be read back. A block that is being written (`Landed`) is given to nobody else
+before `written()`, whatever happens to its peer: a late write would spoil a verified piece.
 
 **A bad piece**: every block is fetched again from another peer. Blocks that agree are
 good; those that differ come once more from a third peer. The good piece tells who sent the
-bad blocks: `ban()`.
+bad blocks: `ban()`. If the third peer is silent, another one takes over (`replace_owner()`).
+A ban covers every connection of the address.
 
 **A reader opens or jumps** (`on_readers_changed`): `refocus()` takes back what peers can't
 send soon and requests for places nobody watches, and everybody looks for work again.
