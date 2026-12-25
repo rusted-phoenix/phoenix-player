@@ -587,8 +587,8 @@ class _TvAccountRows extends ConsumerStatefulWidget {
 }
 
 class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
-  /// Result of the last Sync now: its first line on the Trakt row, all of it
-  /// in the row's panel.
+  /// Result of the last Sync now, all of it below the Trakt row: the row has
+  /// room for one line only.
   String? _traktNotice;
   bool _syncing = false;
 
@@ -596,7 +596,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
     final l = context.l10n;
     setState(() {
       _syncing = true;
-      _traktNotice = l.tvTraktSyncing;
+      _traktNotice = null;
     });
     String notice;
     try {
@@ -618,7 +618,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
       width: 400,
       builder: (panelContext) => TvPanelBody(
         title: 'Trakt',
-        body: [l.connectedAs(username), ?_traktNotice].join('\n\n'),
+        body: l.connectedAs(username),
         rows: [
           TvPanelRow(
             title: l.syncNow,
@@ -677,6 +677,10 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
     final os = ref.watch(openSubtitlesStatusProvider).value;
     final traktConnected = trakt?.connected ?? false;
     final osSignedIn = os?.signedIn ?? false;
+    // Connected again (from the phone): an old "sign-in expired" is over.
+    ref.listen(traktStatusProvider, (before, now) {
+      if (before?.value?.connected == false && now.value?.connected == true) setState(() => _traktNotice = null);
+    });
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -688,7 +692,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
           subtitle: Text(
             switch (trakt) {
               null => '…',
-              final t when t.connected && _traktNotice != null => _traktNotice!,
+              final t when t.connected && _syncing => l.tvTraktSyncing,
               final t when t.connected => l.connectedAs(t.username ?? ''),
               final t when t.configured => l.phoneSetupClientIdSaved,
               _ => l.phoneSetupNotSetUp,
@@ -699,6 +703,14 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
           onPressed: () =>
               unawaited(traktConnected ? _traktConnected(trakt?.username ?? '') : showTvPhoneSetup(context, ref, card: PhoneSetupCard.trakt)),
         ),
+        if (_traktNotice case final notice?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+            child: Text(
+              notice,
+              style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
+            ),
+          ),
         const SizedBox(height: 8),
         TvPanelRow(
           title: 'OpenSubtitles.com',

@@ -32,11 +32,10 @@ import 'package:phoenix/ui/tv/tv_home_screen.dart';
 import 'package:phoenix/ui/tv/tv_keyboard.dart';
 import 'package:phoenix/ui/tv/tv_movie_screen.dart';
 import 'package:phoenix/ui/tv/tv_search_screen.dart';
-import 'package:phoenix/ui/tv/tv_settings_rows.dart' show TvPanelBody;
 import 'package:phoenix/ui/tv/tv_settings_screen.dart';
 import 'package:phoenix/ui/tv/tv_shell.dart';
 import 'package:phoenix/ui/tv/tv_title_page.dart';
-import 'package:phoenix/ui/tv/tv_widgets.dart' show TvCardFrame, TvPanelRow, showTvSidePanel;
+import 'package:phoenix/ui/tv/tv_widgets.dart' show TvCardFrame, TvPanelRow;
 
 MovieItem _movie(int i, String title) => MovieItem(
   imdbId: 'tt900000$i',
@@ -634,82 +633,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Disconnect Trakt?'), findsNothing);
 
-      // Sync now runs and its result shows on the Trakt row (no Rust here: it fails).
+      // Sync now runs and its result shows below the Trakt row (no Rust here:
+      // it fails), which keeps saying whose account it is.
       await _press(tester, LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
       await _press(tester, LogicalKeyboardKey.select); // Sync now
       await tester.pumpAndSettle();
       expect(find.textContaining('Sync failed'), findsOneWidget);
-
-      // The row has room for one line; its panel shows the whole result.
-      await _press(tester, LogicalKeyboardKey.select);
-      await tester.pumpAndSettle();
-      expect(
-        find.descendant(of: find.byType(TvPanelBody), matching: find.textContaining('Sync failed')),
-        findsOneWidget,
-      );
+      expect(find.text('Connected as sintel'), findsOneWidget);
       await _finish(tester);
     });
-
-    for (final locale in AppLocalizations.supportedLocales) {
-      testWidgets('the longest Trakt sync result fits the panel ($locale)', (tester) async {
-        final l = lookupAppLocalizations(locale);
-        currentL10n = l;
-        addTearDown(() => currentL10n = lookupAppLocalizations(const Locale('en')));
-        final result = describeTraktSync(
-          accounts_api.TraktSyncReportItem(
-            importedBookmarks: 120,
-            importedWatched: 555,
-            importedEpisodes: 5299,
-            importedShows: 67,
-            pushedBookmarks: 12,
-            pushedWatched: 34,
-            pushedEpisodes: 560,
-            pushedShows: 7,
-            removedHere: 0,
-            removedOnTrakt: 0,
-            notFound: [
-              for (var i = 1; i <= 9; i++)
-                accounts_api.TraktNotFoundItem(title: 'A Series With a Rather Long Name $i', episodes: 100 * i),
-            ],
-          ),
-        );
-        tester.view
-          ..physicalSize = const Size(1920, 1080)
-          ..devicePixelRatio = 2;
-        addTearDown(tester.view.reset);
-        await tester.pumpWidget(
-          MaterialApp(
-            locale: locale,
-            localizationsDelegates: phoenixLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            theme: phoenixTheme(),
-            home: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => showTvSidePanel<void>(
-                  context,
-                  width: 400,
-                  builder: (_) => TvPanelBody(
-                    title: 'Trakt',
-                    body: '${l.connectedAs('sintel')}\n\n$result',
-                    rows: [
-                      TvPanelRow(title: l.syncNow, autofocus: true, onPressed: () {}),
-                      TvPanelRow(title: l.disconnect, onPressed: () {}),
-                      TvPanelRow(title: l.cancel, onPressed: () {}),
-                    ],
-                  ),
-                ),
-                child: const Text('open'),
-              ),
-            ),
-          ),
-        );
-        await tester.tap(find.text('open'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: 'no overflow');
-        expect(tester.getRect(find.widgetWithText(TvPanelRow, l.cancel)).bottom, lessThanOrEqualTo(540));
-      });
-    }
 
     testWidgets('a choice opens a side panel on the current value; Back goes rows, sections, out', (tester) async {
       await openSettings(tester);

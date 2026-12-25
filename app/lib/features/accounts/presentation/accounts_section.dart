@@ -135,6 +135,20 @@ class _AccountHeader extends StatelessWidget {
   }
 }
 
+/// What the last action of an account card did. It has a line of its own below
+/// the buttons and wraps: next to them there is no room for it on a phone.
+class _AccountNotice extends StatelessWidget {
+  const _AccountNotice(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: Text(text, style: _bodyStyle),
+  );
+}
+
 class _SmallButton extends StatelessWidget {
   const _SmallButton({
     required this.label,
@@ -359,41 +373,25 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
           ),
           if (connected) ...[
             const SizedBox(height: 14),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 _SmallButton(label: l.syncNow, primary: true, busy: _busy, onPressed: _sync),
-                const SizedBox(width: 8),
                 _SmallButton(label: l.disconnect, onPressed: _busy ? null : _disconnect),
-                const SizedBox(width: 12),
-                if (_notice != null)
-                  Expanded(
-                    child: Text(
-                      _notice!,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                    ),
-                  ),
               ],
             ),
           ] else if (configured && !showKeySetup) ...[
             const SizedBox(height: 14),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 _SmallButton(label: l.connectTrakt, primary: true, busy: _busy, onPressed: _connect),
-                const SizedBox(width: 8),
                 _SmallButton(
                   label: l.editClientId,
                   onPressed: _busy ? null : () => setState(() => _editingKeys = true),
                 ),
-                const SizedBox(width: 12),
-                if (_notice != null)
-                  Expanded(
-                    child: Text(
-                      _notice!,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                    ),
-                  ),
               ],
             ),
           ] else if (showKeySetup) ...[
@@ -453,11 +451,8 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                 ],
               ),
             ),
-            if (_notice != null) ...[
-              const SizedBox(height: 8),
-              Text(_notice!, style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small)),
-            ],
           ],
+          if (_notice case final notice?) _AccountNotice(notice),
         ],
       ),
     );
@@ -971,10 +966,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
                   _SmallButton(label: l.signOut, busy: _busy, onPressed: _logout),
                 ],
               ),
-            if (_notice != null) ...[
-              const SizedBox(height: 8),
-              Text(_notice!, style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small)),
-            ],
+            if (_notice case final notice?) _AccountNotice(notice),
           ],
         ],
       ),

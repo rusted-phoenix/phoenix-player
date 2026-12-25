@@ -310,10 +310,11 @@ class _TvPhoneSetupScreenState extends ConsumerState<TvPhoneSetupScreen> {
         ),
         child: Row(
           children: [
-            SizedBox(
-              width: 300,
-              height: 300,
+            // The QR code's size; a step with a lot to say may grow taller.
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 300, maxWidth: 300, minHeight: 300),
               child: Center(
+                heightFactor: 1,
                 child: _square(l),
               ),
             ),
@@ -442,13 +443,20 @@ class _Step extends StatelessWidget {
       ),
       if (text case final text?) ...[
         const SizedBox(height: 10),
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          // What the square has room for; a Trakt sync can have a lot to say.
-          maxLines: 7,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: TvColors.textSoft, fontSize: PhoenixType.lead, height: 1.4),
+        // A Trakt sync can have a lot to say: too long for the screen, it gets
+        // smaller instead of being cut off.
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: SizedBox(
+              width: 300,
+              child: Text(
+                text,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: TvColors.textSoft, fontSize: PhoenixType.lead, height: 1.4),
+              ),
+            ),
+          ),
         ),
       ],
     ],
