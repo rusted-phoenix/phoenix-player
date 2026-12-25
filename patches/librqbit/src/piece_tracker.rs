@@ -206,7 +206,8 @@ impl Started {
 ///
 /// To find the bad blocks without asking anyone for the whole piece, each block is fetched
 /// again from another peer: where both copies are the same, the block is good. The few that
-/// differ then come from one more peer.
+/// differ then come from one more peer. Peers at one address count as one: they may be the
+/// same liar.
 #[derive(Debug)]
 struct Failed {
     attempts: Vec<Attempt>,
@@ -229,23 +230,28 @@ impl Failed {
         self.attempts.len() > 1
     }
 
-    /// Whether two peers sent the block as it is on disk.
+    /// Whether two addresses sent the block as it is on disk.
     fn is_confirmed(&self, chunk: usize) -> bool {
         let copies = || {
             let copy = |a: &Attempt| Some((*a.senders.get(chunk)?, *a.prints.get(chunk)?));
             self.attempts.iter().rev().filter_map(copy)
         };
         copies().next().is_some_and(|(sender, print)| {
-            copies().any(|(other, same)| other != sender && same == print)
+            copies().any(|(other, same)| ban_key(other) != ban_key(sender) && same == print)
         })
     }
 
-    /// Whether the peer sent the block in the last try.
+    /// Whether the peer, or another one at its address, sent the block in the last try.
     fn sent_by(&self, peer: PeerHandle, chunk: u32) -> bool {
         self.attempts
             .last()
             .and_then(|a| a.senders.get(chunk as usize))
-            == Some(&peer)
+            .is_some_and(|sender| ban_key(*sender) == ban_key(peer))
+    }
+
+    /// Whether the blocks in doubt came from the peer's address already.
+    fn was_owner(&self, peer: PeerHandle) -> bool {
+        self.owners.iter().any(|o| ban_key(*o) == ban_key(peer))
     }
 }
 
@@ -1125,7 +1131,7 @@ impl PieceTracker {
             return true;
         }
         let rate = |p: &PeerHandle| self.peers.get(p).and_then(|p| p.rate(now)).unwrap_or(0.0);
-        let new = |p: &PeerHandle| !failed.owners.contains(p);
+        let new = |p: &PeerHandle| !failed.was_owner(*p);
         match failed.owner {
             Some(owner) if owner == peer => true,
             Some(owner) => {
@@ -1145,12 +1151,13 @@ impl PieceTracker {
         }
     }
 
-    /// Whether blocks of the piece should have come from the peer long ago.
+    /// Whether blocks of the piece should have come from the peer long ago. If a jump took
+    /// them back, whatever else it was asked for tells whether it is still there.
     fn is_overdue(&self, peer: PeerHandle, piece: ValidPieceIndex, now: Instant) -> bool {
         self.peers.get(&peer).is_none_or(|pace| {
             let of_it = |(index, a): (usize, &Asked)| (a.piece == piece).then_some(index);
-            let first = pace.asked.iter().enumerate().find_map(of_it);
-            first.is_some_and(|index| pace.expected(index, now) == Expected::Lost)
+            let first = pace.asked.iter().enumerate().find_map(of_it).unwrap_or(0);
+            !pace.asked.is_empty() && pace.expected(first, now) == Expected::Lost
         })
     }
 
@@ -1490,7 +1497,7 @@ impl PieceTracker {
     }
 
     /// The piece failed its hash check. Returns the peer to blame if all of it came from
-    /// one; otherwise blocks are fetched again to find out, see [`Failed`].
+    /// one address; otherwise blocks are fetched again to find out, see [`Failed`].
     pub fn hash_failed(
         &mut self,
         piece: ValidPieceIndex,
@@ -1501,7 +1508,8 @@ impl PieceTracker {
         self.open.set(piece, true);
         self.chunks.requeue(piece);
         let first = attempt.senders.first().copied();
-        let alone = first.filter(|p| attempt.senders.iter().all(|s| s == p));
+        let same = |p: &PeerHandle| attempt.senders.iter().all(|s| ban_key(*s) == ban_key(*p));
+        let alone = first.filter(same);
         if alone.is_some() {
             self.failed.remove(&piece);
             return alone;

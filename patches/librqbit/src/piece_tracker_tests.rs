@@ -800,6 +800,16 @@ fn whole(
     by: impl Fn(u32) -> usize,
     now: Instant,
 ) -> Filled {
+    whole_from(tracker, piece, |chunk| addr(by(chunk)), now)
+}
+
+/// The blocks of the piece that aren't here come from the peers named.
+fn whole_from(
+    tracker: &mut PieceTracker,
+    piece: u32,
+    by: impl Fn(u32) -> PeerHandle,
+    now: Instant,
+) -> Filled {
     let piece = tracker.lengths.validate_piece_index(piece).unwrap();
     let mut filled = None;
     for chunk in 0..tracker.lengths.chunks_per_piece(piece) {
@@ -811,11 +821,11 @@ fn whole(
             continue;
         }
         let mut out = Acquired::default();
-        assert!(tracker.claim(addr(by(chunk)), piece, chunk, now, &mut out));
+        assert!(tracker.claim(by(chunk), piece, chunk, now, &mut out));
         let info = out.request[0];
-        let got = tracker.received(addr(by(chunk)), &info, now);
+        let got = tracker.received(by(chunk), &info, now);
         assert!(matches!(got, Received::Write { .. }));
-        filled = tracker.written(addr(by(chunk)), &info, now);
+        filled = tracker.written(by(chunk), &info, now);
         if filled.is_some() {
             break;
         }
@@ -1294,6 +1304,97 @@ fn a_silent_peer_does_not_keep_a_failed_piece() {
     assert_eq!(got, missing);
 }
 
+/// Piece 3 comes from two peers, but for block 5, and fails its check. `print` tells the
+/// copies of block 5 apart.
+fn fails_with(t: &mut PieceTracker, others: [PeerHandle; 2], fifth: PeerHandle, print: u64, now: Instant) {
+    let from = |chunk| if chunk == 5 { fifth } else { others[chunk as usize % 2] };
+    let senders = whole_from(t, 3, from, now).senders;
+    let mut prints = vec![1; senders.len()];
+    prints[5] = print;
+    let piece = t.lengths.validate_piece_index(3).unwrap();
+    assert_eq!(t.hash_failed(piece, Attempt { senders, prints }, now), None);
+    t.assert_consistent();
+}
+
+/// A second connection of an address says nothing new about a block the first one sent.
+#[test]
+fn the_second_copy_of_a_block_comes_from_another_address() {
+    let now = Instant::now();
+    let peers: Vec<_> = (0..6).map(shared_addr).collect();
+    let (mut t, _) = with_peers(&peers, now);
+    fails_with(&mut t, [peers[2], peers[4]], peers[0], 666, now);
+    let asked = asked_from(&mut t, peers[1], now);
+    assert!(asked.len() > 10 && !asked.contains(&5), "{asked:?}");
+    assert!(asked_from(&mut t, peers[3], now).contains(&5));
+}
+
+/// One address sends the same bad block over two connections: that doesn't make it a good one.
+#[test]
+fn an_address_cannot_confirm_its_own_block() {
+    let now = Instant::now();
+    let peers: Vec<_> = (0..8).map(shared_addr).collect();
+    let (mut t, _) = with_peers(&peers, now);
+    fails_with(&mut t, [peers[2], peers[4]], peers[0], 666, now);
+    fails_with(&mut t, [peers[4], peers[2]], peers[1], 666, now);
+    assert_eq!(asked_from(&mut t, peers[6], now), [5]);
+}
+
+/// All of a bad piece came from one address: no need to fetch it again to know who it was.
+#[test]
+fn an_address_that_sent_all_of_a_bad_piece_is_blamed_at_once() {
+    let now = Instant::now();
+    let peers: Vec<_> = (0..4).map(shared_addr).collect();
+    let (mut t, piece) = with_peers(&peers, now);
+    let senders = whole_from(&mut t, 3, |chunk| peers[chunk as usize % 2], now).senders;
+    let prints = vec![1; senders.len()];
+    let guilty = t.hash_failed(piece, Attempt { senders, prints }, now);
+    assert_eq!(guilty.map(|p| p.ip()), Some(peers[0].ip()));
+    t.assert_consistent();
+}
+
+/// Once the blocks in doubt came from an address in vain, its other connection isn't next.
+#[test]
+fn an_address_gets_one_try_at_the_blocks_in_doubt() {
+    let now = Instant::now();
+    let peers: Vec<_> = (0..10).map(shared_addr).collect();
+    let (mut t, _) = with_peers(&peers, now);
+    fails_with(&mut t, [peers[2], peers[4]], peers[6], 666, now);
+    fails_with(&mut t, [peers[4], peers[2]], peers[8], 667, now);
+    fails_with(&mut t, [peers[4], peers[2]], peers[0], 668, now);
+    assert_eq!(asked_from(&mut t, peers[1], now), [0; 0]);
+    assert_eq!(asked_from(&mut t, peers[3], now), [5]);
+}
+
+/// The viewer jumps away and back while one peer is to send the blocks in doubt. If it has
+/// fallen silent meanwhile, another one sends them, also one nothing is known about yet.
+#[test]
+fn a_silent_peer_does_not_keep_a_failed_piece_after_a_jump() {
+    let now = Instant::now();
+    let peers: Vec<_> = (0..10).map(shared_addr).collect();
+    let (mut t, piece) = with_peers(&peers[..9], now);
+    fails_with(&mut t, [peers[2], peers[4]], peers[6], 666, now);
+    fails_with(&mut t, [peers[4], peers[2]], peers[8], 667, now);
+    // It has enough to do before the block in doubt.
+    let elsewhere = t.lengths.validate_piece_index(5).unwrap();
+    for chunk in 0..20 {
+        assert!(t.claim(peers[0], elsewhere, chunk, now, &mut Acquired::default()));
+    }
+    ask(&mut t, peers[0], 5, now);
+    let away = Focus {
+        urgent: vec![4..5],
+        lanes: vec![4..8],
+        near: 1,
+        starving: false,
+    };
+    t.refocus(&away, now);
+    assert!(t.started[&piece].blocks[5].is_free(), "taken back");
+    t.add_peer(peers[9], 100);
+    t.set_choked(peers[9], false);
+    assert_eq!(asked_from(&mut t, peers[9], now), [0; 0], "give it a chance");
+    let later = now + Duration::from_secs(3);
+    assert_eq!(asked_from(&mut t, peers[9], later), [5]);
+}
+
 /// A piece that can't be read back is fetched again.
 #[test]
 fn a_piece_that_cannot_be_read_is_fetched_again() {
@@ -1514,8 +1615,12 @@ impl Rough {
             self.tracker.check_aborted(piece);
             return;
         }
-        // Every bad copy is bad in its own way.
-        let print = |b: &(PeerHandle, bool)| if b.1 { 0 } else { 1 + u64::from(b.0.port()) };
+        // Every address has its own bad copy, the same on both of its connections.
+        let print = |b: &(PeerHandle, bool)| match b.0.ip() {
+            _ if b.1 => 0,
+            IpAddr::V4(ip) => u64::from(ip.octets()[3]),
+            IpAddr::V6(_) => unreachable!(),
+        };
         let prints: Vec<u64> = blocks.iter().map(print).collect();
         let guilty: HashSet<PeerHandle> = if blocks.iter().all(|b| b.1) {
             let failed = self.tracker.hash_ok(piece);
@@ -1529,8 +1634,9 @@ impl Rough {
                 .collect()
         };
         for peer in guilty {
-            let i = (0..10).find(|i| shared_addr(*i) == peer).unwrap();
-            assert!(self.peers[i].bad > 0.0, "{peer} never sent a bad block");
+            let of_it = |i: &usize| shared_addr(*i).ip() == peer.ip();
+            let bad = (0..10).filter(of_it).any(|i| self.peers[i].bad > 0.0);
+            assert!(bad, "{peer} never sent a bad block");
             let cancels = self.tracker.ban(peer, self.now);
             self.cancel(cancels);
         }
