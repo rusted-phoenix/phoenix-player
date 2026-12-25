@@ -53,6 +53,7 @@ import '../application/keep_awake.dart';
 import '../application/next_episode.dart';
 import '../application/player_keys.dart';
 import '../application/player_timing.dart';
+import '../application/resume_point.dart';
 import '../application/series_tracks.dart';
 import '../application/player_volume.dart';
 import '../application/volume_keys.dart';
@@ -276,7 +277,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _tracksRefreshPending = false;
   ListenerId? _windowListenerId;
 
-  bool _didResumeSeek = false;
+  final ResumePoint _resume = ResumePoint();
   final _scrobbles = ScrobbleTracker(); // Trakt scrobbles of the current item
   bool _disposed = false;
   bool _closing = false;
@@ -641,7 +642,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     _chosenFileIndex = null;
     _lastSavedProgress = null;
-    _didResumeSeek = false;
+    _resume.open(null);
     _stall.reset();
     _stallReason = null;
     _recovery.reset();
@@ -834,7 +835,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final state = _player.state;
     var dur = state.duration.inSeconds;
     if (dur <= 0) dur = _active.fallbackDurationSecs ?? 0;
-    var pos = state.position.inSeconds;
+    var pos = _localPosition.inSeconds;
     if (pos < kMinResumeSecs) pos = _active.resumePositionSecs ?? 0;
     return dur > 0 ? (pos / dur).clamp(0.0, 1.0) : 0.0;
   }
@@ -902,7 +903,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     final cur = _active;
     _triedSources.add(sourceKey(cur.source));
-    final pos = _player.state.position.inSeconds;
+    final pos = _localPosition.inSeconds;
     final resume = pos >= kMinResumeSecs ? pos : cur.resumePositionSecs;
     final next = cur.withSource(alt, resumePositionSecs: resume);
     final previous = _info;
@@ -1432,9 +1433,22 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
   }
 
+  /// The stream, opened where playback goes on.
+  Media _mediaToResume(StreamInfo info) {
+    final at = _resume.open(_pendingLocalSeekSecs ?? _active.resumePositionSecs);
+    _pendingLocalSeekSecs = null;
+    return Media(info.url, start: at);
+  }
+
+  /// Where the player here is; zero while it reports a spot outside the file.
+  Duration get _localPosition {
+    final position = _player.state.position;
+    return _resume.trusts(position) ? position : Duration.zero;
+  }
+
   Future<void> _openLocal(StreamInfo info) async {
     _mediaOpened = true;
-    await _player.open(Media(info.url));
+    await _player.open(_mediaToResume(info));
     if (!_disposed && !_closing && _playbackRate != 1.0) {
       unawaited(_player.setRate(_playbackRate));
     }
@@ -1446,7 +1460,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final wasPlaying = _player.state.playing;
     setState(() => _castBusy = true);
     try {
-      final localPos = _player.state.position.inSeconds;
+      final localPos = _localPosition.inSeconds;
       final localDur = _player.state.duration.inSeconds;
       final resumeSecs = localPos >= kMinResumeSecs
           ? localPos
@@ -1633,12 +1647,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       setState(() => _castSession = null);
       if (info != null) {
         if (_player.state.duration == Duration.zero) {
-          if (resumeAt != null && resumeAt >= kMinResumeSecs) {
-            _didResumeSeek = false;
-            _pendingLocalSeekSecs = resumeAt;
-          }
+          if (resumeAt != null && resumeAt >= kMinResumeSecs) _pendingLocalSeekSecs = resumeAt;
           _mediaOpened = true;
-          await _player.open(Media(info.url));
+          await _player.open(_mediaToResume(info));
           if (_playbackRate != 1.0) {
             unawaited(_player.setRate(_playbackRate));
           }
@@ -1697,15 +1708,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (_mediaOpened && !_mediaTracksReady) {
       unawaited(_refreshTrackFacts(fileLoaded: true));
     }
-    if (_didResumeSeek) return;
-    final resume = _pendingLocalSeekSecs ?? _active.resumePositionSecs;
-    _pendingLocalSeekSecs = null;
-    if (resume != null && resume >= kMinResumeSecs && dur.inSeconds > resume + 15) {
-      _didResumeSeek = true;
-      unawaited(_player.seek(Duration(seconds: resume)));
-      _showOsd(currentL10n.osdResumedAt(formatTimestamp(resume)));
-    } else {
-      _didResumeSeek = true;
+    final at = _resume.openedAt;
+    switch (_resume.check(dur)) {
+      case ResumeCheck.nothing:
+        break;
+      case ResumeCheck.resumed:
+        _showOsd(currentL10n.osdResumedAt(formatTimestamp(at.inSeconds)));
+      case ResumeCheck.startOver:
+        unawaited(_player.seek(Duration.zero));
     }
   }
 
@@ -1781,7 +1791,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           : (_active.fallbackDurationSecs ?? 0);
       return (pos, dur);
     }
-    return (_player.state.position.inSeconds, _player.state.duration.inSeconds);
+    return (_localPosition.inSeconds, _player.state.duration.inSeconds);
   }
 
   /// A TV (DLNA / Chromecast) cast is playing instead of the player here.
@@ -1807,7 +1817,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       pct = dur > 0 ? (pos / dur * 100).clamp(0.0, 100.0) : 0.0;
     } else {
       final dur = _player.state.duration.inMilliseconds;
-      pct = dur > 0 ? (_player.state.position.inMilliseconds / dur * 100).clamp(0.0, 100.0) : 0.0;
+      pct = dur > 0 ? (_localPosition.inMilliseconds / dur * 100).clamp(0.0, 100.0) : 0.0;
     }
     unawaited(
       accounts
@@ -1824,6 +1834,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _onCompleted(bool completed) {
     if (_disposed || _closing) return;
+    if (completed && !_resume.trusts(_player.state.position)) return;
     if (completed != _playbackEnded && mounted) setState(() => _playbackEnded = completed);
     if (!completed) return;
     _scrobble(_scrobbles.completed(), progress: 100);
@@ -2218,7 +2229,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // Up Next card in the final 60 s (and after the end, see _onCompleted).
     if (next != null && _castSession == null && !_nextCountdownDismissed) {
       final dur = _player.state.duration.inSeconds;
-      final pos = _player.state.position.inSeconds;
+      final pos = _localPosition.inSeconds;
       final remaining = dur - pos;
       if (dur > 90 && pos > 30 && remaining <= 60 && remaining > 0) {
         if (mounted && _nextCountdownSecs != remaining) {
