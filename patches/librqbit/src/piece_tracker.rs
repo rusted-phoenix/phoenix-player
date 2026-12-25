@@ -724,6 +724,10 @@ impl PieceTracker {
                 let Some(piece) = self.lengths.validate_piece_index(index) else {
                     break;
                 };
+                let has_it = (req.peer_has_piece)(piece);
+                if !has_it && sooner.is_empty() {
+                    continue;
+                }
                 let theirs: f64 = sooner
                     .iter()
                     .filter(|(_, r)| !r.lacks.contains(&index))
@@ -733,7 +737,7 @@ impl PieceTracker {
                 let free = started
                     .map_or_else(|| self.lengths.chunks_per_piece(piece) as usize, |s| s.free);
                 let skip = theirs as usize;
-                if (req.peer_has_piece)(piece) {
+                if has_it {
                     if self.failed.contains_key(&piece) {
                         // Few and urgent: whoever may send them does.
                         if let Some(chunk) = self.free_block_for(req.peer, piece, skip, req.now) {
@@ -752,11 +756,14 @@ impl PieceTracker {
                 }
                 // Their time goes into this piece.
                 let share = 1.0 - (free as f64 / theirs.max(1.0)).min(1.0);
-                for (blocks, r) in &mut sooner {
+                // Whoever has none left no longer matters: a peer with nothing to offer looks
+                // through the whole film here.
+                sooner.retain_mut(|(blocks, r)| {
                     if !r.lacks.contains(&index) {
                         *blocks *= share;
                     }
-                }
+                    *blocks > 0.0
+                });
             }
         }
         fallback

@@ -79,6 +79,13 @@ fn scenes() -> Vec<Scene> {
             peers: [many(15, good(50)), many(1, good(15000))].concat(),
         },
         Scene {
+            name: "gigabit",
+            size: 4096 * MIB,
+            piece: 2 * MIB,
+            video: 900,
+            peers: many(60, good(2500)),
+        },
+        Scene {
             name: "flaky",
             size: 1024 * MIB,
             piece: 4 * MIB,

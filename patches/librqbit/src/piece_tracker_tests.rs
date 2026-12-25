@@ -1055,3 +1055,89 @@ fn tune() {
         mean(&|r| r.1) * 100.0
     );
 }
+
+/// How long the scheduler thinks, for a 60 GiB film and 120 peers.
+#[test]
+#[ignore = "benchmark: run it with --release"]
+fn cost_of_asking() {
+    for (what, piece, reader) in [
+        ("16 MiB pieces, streaming", 16, Some(20 << 30)),
+        ("4 MiB pieces, streaming", 4, Some(20 << 30)),
+        ("4 MiB pieces, background", 4, None),
+    ] {
+        let (mut t, files) = tracker(60 << 30, piece * MIB, None);
+        let first = reader.map_or(0, |r: u64| (r / (piece * MIB)) as u32);
+        let near = (400 / piece) as u32;
+        let focus = match reader {
+            Some(_) => Focus {
+                urgent: vec![first..first + near / 4],
+                lanes: vec![
+                    first..first + near,
+                    first..first,
+                    first + near..t.lengths.total_pieces(),
+                    0..first,
+                ],
+                near: 1,
+                starving: false,
+            },
+            None => Focus::default(),
+        };
+        let mut now = Instant::now();
+        for i in 0..120 {
+            t.add_peer(addr(i), 500);
+            t.set_choked(addr(i), false);
+        }
+        let (mut useful, mut idle) = (Vec::new(), Vec::new());
+        let mut asked: VecDeque<(usize, ChunkInfo)> = VecDeque::new();
+        for round in 0..400 {
+            now += Duration::from_millis(5);
+            for i in 0..120 {
+                // Every other peer has nothing we need.
+                let has = |_: ValidPieceIndex| i % 2 == 0;
+                if i % 2 == 1 && round % 50 != i / 2 % 50 {
+                    continue;
+                }
+                let began = std::time::Instant::now();
+                t.look_ahead(addr(i), &focus, has);
+                let max = t.room(addr(i), reader.is_some(), now);
+                if max > 0 {
+                    let got = t.acquire(&AcquireRequest {
+                        peer: addr(i),
+                        now,
+                        max,
+                        focus: &focus,
+                        file_priorities: &vec![0],
+                        file_infos: &files,
+                        peer_has_piece: has,
+                    });
+                    let spent = began.elapsed().as_secs_f64() * 1e6;
+                    if i % 2 == 1 {
+                        idle.push(spent);
+                    } else if !got.request.is_empty() {
+                        useful.push(spent / got.request.len() as f64);
+                    }
+                    asked.extend(got.request.into_iter().map(|c| (i, c)));
+                }
+            }
+            for _ in 0..asked.len().min(200) {
+                let Some((i, c)) = asked.pop_front() else {
+                    break;
+                };
+                if let Received::Write { .. } = t.received(addr(i), &c, now)
+                    && t.written(addr(i), &c, now).is_some()
+                {
+                    t.hash_ok(c.piece_index);
+                }
+            }
+        }
+        let show = |v: &mut Vec<f64>| {
+            v.sort_by(f64::total_cmp);
+            let at = |q: f64| v[((v.len() - 1) as f64 * q) as usize];
+            let mean = v.iter().sum::<f64>() / v.len() as f64;
+            format!("mean {mean:.1} µs, worst hundredth {:.1} µs", at(0.99))
+        };
+        println!("{what}:");
+        println!("  a block asked for: {}", show(&mut useful));
+        println!("  a peer with nothing: {}", show(&mut idle));
+    }
+}
