@@ -48,6 +48,15 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      # Not a workspace member, but it holds our block scheduler and its tests.
+      - name: cargo test (patched librqbit)
+        working-directory: patches/librqbit
+        run: |
+          cp ../../Cargo.lock .
+          cargo test --target-dir ../../target --lib \
+            --config 'patch.crates-io.librqbit-utp.path="../librqbit-utp"' \
+            --config 'patch.crates-io.librqbit-dualstack-sockets.path="../librqbit-dualstack-sockets"' \
+            -- piece_tracker pace streaming chunk_tracker
 
   # Windows is the main desktop platform, and some code only builds there (#[cfg(windows)]
   # paths such as the keychain): check it on every push, not first in the Release run.

@@ -11,7 +11,7 @@
 //! - `GET /s/{secret}/health` health check.
 
 use crate::range::parse_range;
-use crate::readahead::{DurationMap, ReadAheadStream};
+use crate::readahead::{DurationMap, PlaybackStream, PlayedFile};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, State};
@@ -23,7 +23,7 @@ use librqbit::Session;
 use librqbit::api::TorrentIdOrHash;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use tokio_util::io::ReaderStream;
 use tokio_util::sync::CancellationToken;
@@ -314,47 +314,23 @@ async fn stream_file(
         return (status, out, Body::empty()).into_response();
     }
 
-    let mut stream = match handle.clone().stream(file).await {
+    let played = PlayedFile {
+        key: (torrent, file),
+        len: meta_len,
+        piece_len: handle
+            .with_metadata(|m| u64::from(m.lengths().default_piece_length()))
+            .unwrap_or(0),
+    };
+    let demand = played.demand(&state.durations);
+    // Opened where the player wants to read, so that nothing is fetched for elsewhere.
+    let stream = match handle.stream_from(file, start, demand).await {
         Ok(s) => s,
         Err(_) => {
             tracing::warn!(target: "phoenix_diag::stream.open::failed", "failed to open torrent stream");
             return plain(StatusCode::INTERNAL_SERVER_ERROR, "stream unavailable");
         }
     };
-    if start > 0 && stream.seek(std::io::SeekFrom::Start(start)).await.is_err() {
-        tracing::warn!(target: "phoenix_diag::stream.seek::storage_io", "stream seek failed");
-        return plain(StatusCode::INTERNAL_SERVER_ERROR, "seek failed");
-    }
-    let piece_len = handle
-        .with_metadata(|m| u64::from(m.lengths().default_piece_length()))
-        .unwrap_or(0);
-    let shadow_handle = Arc::clone(&handle);
-    let speed_handle = Arc::clone(&handle);
-    let reader = ReadAheadStream::new(
-        stream,
-        start,
-        meta_len,
-        piece_len,
-        (torrent, file),
-        Arc::clone(&state.durations),
-        // Shadows are opened from inside a read, so only if librqbit can open one at
-        // once (a stream slot is free); otherwise the next re-plan tries again.
-        Box::new(move || {
-            let fut = std::pin::pin!(Arc::clone(&shadow_handle).stream(file));
-            match fut.poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
-                std::task::Poll::Ready(r) => r,
-                std::task::Poll::Pending => Err(anyhow::anyhow!("no free stream slot right now")),
-            }
-        }),
-        Box::new(move || {
-            speed_handle
-                .stats()
-                .live
-                .as_ref()
-                .map(|l| l.download_speed.mbps * 1024.0 * 1024.0)
-                .unwrap_or(0.0)
-        }),
-    );
+    let reader = PlaybackStream::new(stream, played, Arc::clone(&state.durations), demand);
     let buf_cap = usize::try_from(count).map_or(CHUNK, |n| n.clamp(1, CHUNK));
     let body = Body::from_stream(ReaderStream::with_capacity(reader.take(count), buf_cap));
     (status, out, body).into_response()

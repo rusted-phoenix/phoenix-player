@@ -1,6 +1,8 @@
 # Rust
 /target/
 **/target/
+# From running a patched crate's own tests
+/patches/*/Cargo.lock
 *.profraw
 *.pdb
 

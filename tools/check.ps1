@@ -75,6 +75,19 @@ try {
             Write-Host "`n(skipping the iOS check: rustup target add aarch64-apple-ios)" -ForegroundColor Yellow
         }
         Invoke-Step 'cargo test' { cargo test --workspace }
+        # Not a workspace member, but it holds our block scheduler and its tests.
+        Invoke-Step 'cargo test (patched librqbit)' {
+            Copy-Item (Join-Path $repoRoot 'Cargo.lock') (Join-Path $repoRoot 'patches\librqbit\Cargo.lock') -Force
+            Push-Location (Join-Path $repoRoot 'patches\librqbit')
+            try {
+                cargo test --target-dir ../../target --lib `
+                    --config "patch.crates-io.librqbit-utp.path='../librqbit-utp'" `
+                    --config "patch.crates-io.librqbit-dualstack-sockets.path='../librqbit-dualstack-sockets'" `
+                    -- piece_tracker pace streaming chunk_tracker
+            } finally {
+                Pop-Location
+            }
+        }
         # Licenses (GPL-3.0 compatible only), security advisories, crate sources: deny.toml.
         if (Get-Command cargo-deny -ErrorAction SilentlyContinue) {
             Invoke-Step 'cargo deny' { cargo deny --log-level error check }

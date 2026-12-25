@@ -2,58 +2,39 @@
 
 This document describes the shared state used during live torrent downloading and the invariants that are maintained.
 
+PHOENIX PATCH: requests are scheduled block by block (16 KiB) instead of piece by piece.
+
 ## Key Data Structures
 
 ### 1. `PieceTracker` (in `piece_tracker.rs`)
 
-Coordinates piece download state by wrapping `ChunkTracker` and `inflight_pieces`. Lives in `TorrentStateLocked`.
+Decides which block is asked from which peer. No I/O, and the time is passed in, so
+`piece_tracker_tests.rs` runs it against simulated swarms. Lives in `TorrentStateLocked`.
 
-```rust
-pub struct PieceTracker {
-    chunks: ChunkTracker,
-    inflight: HashMap<ValidPieceIndex, InflightPiece>,
-}
+| Field | Description |
+|-------|-------------|
+| `chunks` | The `ChunkTracker`: what is on disk and verified, what is still queued |
+| `started` | Pieces with blocks asked for or here. Each block is `Missing` (and knows who was asked for it), `Landed` (being written) or `Here` |
+| `checking` | Pieces whose blocks are all written and that are being hashed |
+| `open` | Pieces with a block nobody was asked for |
+| `peers` | One `Pace` per connection |
+| `failed` | Pieces that failed their hash: the copies seen so far and who sent each block |
+| `banned` | Addresses that sent a bad block |
 
-pub struct InflightPiece {
-    pub peer: PeerHandle,     // Which peer "owns" this piece
-    pub started: Instant,     // When download started (for steal threshold)
-}
-```
+### 2. `Pace` (in `pace.rs`)
 
-Key methods that maintain invariants:
-- `acquire_piece()` - Reserve from queue or steal from slow peer
-- `take_inflight()` - Remove from inflight (before hash check)
-- `mark_piece_hash_ok()` - Mark as completed after hash verification
-- `mark_piece_hash_failed()` - Requeue after hash failure
-- `release_pieces_owned_by()` - Release all pieces owned by a dead peer
+What is known about one peer: its speed and latency, the blocks it was asked for in order,
+and from that when it will deliver the next one (`eta`) and how many requests to keep
+queued there (`target`).
 
-### 2. `ChunkTracker` (in `chunk_tracker.rs`)
+### 3. `ChunkTracker` (in `chunk_tracker.rs`)
 
-Tracks piece/chunk download progress. Wrapped by `PieceTracker`.
+`have` (verified pieces) and `queue_pieces` (needed, not started). Wrapped by `PieceTracker`.
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `have` | `BitVec` | Pieces fully downloaded and verified |
-| `queue_pieces` | `BitVec` | Pieces needed but not currently being downloaded |
-| `chunk_status` | `BitVec` | Per-chunk completion status |
+### 4. `TorrentStreams` (in `torrent_state/streaming.rs`)
 
-### 3. `inflight_requests` (in `LivePeerState`)
-
-```rust
-HashSet<ChunkInfo>  // aka InflightRequest
-
-struct ChunkInfo {
-    piece_index: ValidPieceIndex,
-    chunk_index: u32,
-    offset: u32,
-    size: u32,
-}
-```
-
-Per-peer tracking of which chunks have been requested from this peer. Used for:
-- Knowing which chunks to expect from peer
-- Detecting unexpected data ("peer sent us a piece we did not ask")
-- Cleanup when peer dies
+The open readers. `focus()` turns their positions into a `Focus`: ranges of pieces in the
+order they are wanted.
 
 ## Piece State Invariant
 
@@ -61,119 +42,48 @@ A piece is in exactly ONE of these states:
 
 ```
 have[piece] = true                    → COMPLETED (verified)
-inflight.contains(piece)              → IN_FLIGHT (being downloaded)
-queue_pieces[piece] = true            → QUEUED (needed, waiting)
-none of the above                     → NOT_NEEDED (deprioritized)
+checking.contains(piece)              → being hashed
+started.contains(piece)               → some blocks asked for or here
+queue_pieces[piece] = true            → QUEUED (needed, nothing asked for)
+none of the above                     → NOT_NEEDED (file not selected)
 ```
 
-These are **disjoint** - a piece is never in multiple states simultaneously. This invariant is maintained by `PieceTracker` methods.
+A block of a started piece is free (nobody was asked) or in the `asked` list of exactly the
+peers it names. `assert_consistent()` in the tests checks all of this.
 
-### Chunk-Piece Consistency
+## Flows
 
-If `inflight_requests` contains chunks for piece P, then:
-- `inflight[P].peer` should equal this peer's address
-- OR the piece was just stolen (transient state during steal)
+**Requesting** (`PeerHandler::request_blocks`): `room()` says how many blocks the peer may be
+asked for, `acquire()` picks them:
+1. blocks near a reader, each peer as far ahead as others will have got by the time its
+   block arrives: fast peers what is needed now, slow ones what is needed later;
+2. late blocks near a reader that this peer would deliver much sooner (the other one gets
+   a `Cancel` when the block is here);
+3. the rest onwards from the reader, then what lies before it, then other files.
 
-## State Transitions
+Without a reader a peer fills whole pieces alone.
 
-### Normal Download Flow
+**A block arrives**: `received()` → written to disk → `written()`. The last one returns
+`Filled`, the piece is hashed, then `hash_ok()` or `hash_failed()`.
 
-```
-QUEUED → IN_FLIGHT → COMPLETED
-```
+**A bad piece**: every block is fetched again from another peer. Blocks that agree are
+good; those that differ come once more from a third peer. The good piece tells who sent the
+bad blocks: `ban()`.
 
-1. `PieceTracker::acquire_piece()`:
-   - Finds piece in `queue_pieces` (or steals from slow peer)
-   - Calls `chunks.reserve_needed_piece(p)` → clears `queue_pieces[p] = false`
-   - Inserts into `inflight[p] = (peer, now)`
-   - Returns `AcquireResult::Reserved(p)` or `AcquireResult::Stolen { piece, from_peer }`
+**A reader opens or jumps** (`on_readers_changed`): `refocus()` takes back what peers can't
+send soon and requests for places nobody watches, and everybody looks for work again.
 
-2. Chunk requesting:
-   - For each chunk in piece, insert into `inflight_requests`
-   - Send Request message to peer
+**A peer chokes us or leaves**: `release_all()` frees its requests at once. Blocks it sent
+stay.
 
-3. Data arrival (`on_incoming_piece`):
-   - Remove chunk from `inflight_requests`
-   - Mark chunk complete in `chunk_status`
-   - If all chunks done → verify hash
-
-4. Piece completion:
-   - `PieceTracker::take_inflight(piece)` → removes from `inflight`
-   - Hash check passes: `PieceTracker::mark_piece_hash_ok(piece)` → sets `have[p] = true`
-   - Hash check fails: `PieceTracker::mark_piece_hash_failed(piece)` → sets `queue_pieces[p] = true`
-
-### Piece Stealing Flow
-
-```
-IN_FLIGHT (peer A) → IN_FLIGHT (peer B)
-```
-
-`PieceTracker::acquire_piece()` with steal logic:
-1. Finds piece in `inflight` owned by slow peer (elapsed > threshold × avg_time)
-2. Updates `inflight[p].peer = self`
-3. Updates `inflight[p].started = now`
-4. Returns `AcquireResult::Stolen { piece, from_peer }`
-
-Caller then:
-5. Calls `peers.on_steal(from_peer, to_peer, piece)`:
-   - Sends Cancel messages to victim peer
-   - Removes chunks from victim's `inflight_requests`
-6. Stealer requests chunks:
-   - Inserts into own `inflight_requests`
-   - Sends Request messages
-
-**Note:** Stealing does NOT call `reserve_needed_piece()` because the piece is already in `inflight`, not in `queue_pieces`.
-
-### Peer Death Flow
-
-```
-IN_FLIGHT → QUEUED (for pieces owned by dead peer)
-```
-
-1. `on_peer_died()`:
-   - Takes `LivePeerState` (consumes it)
-   - Calls `PieceTracker::release_pieces_owned_by(peer_addr)`
-
-2. `release_pieces_owned_by()`:
-   - Removes all entries from `inflight` where `peer == dead_peer_addr`
-   - For each removed piece, calls `chunks.mark_piece_broken_if_not_have(piece)`
-   - This sets `queue_pieces[p] = true` and clears `chunk_status` for piece
-   - Returns count of released pieces
-
-This maintains the invariant: pieces transition cleanly from IN_FLIGHT → QUEUED.
-
-### Checksum Failure Flow
-
-```
-IN_FLIGHT → QUEUED
-```
-
-1. All chunks received, hash verification fails
-2. `PieceTracker::take_inflight(piece)` → removes from `inflight`
-3. `PieceTracker::mark_piece_hash_failed(piece)` → calls `mark_piece_broken_if_not_have(piece)` → sets `queue_pieces[p] = true`
-
-### Pause Flow
-
-```
-IN_FLIGHT → QUEUED (for all in-flight pieces)
-```
-
-1. `pause()`:
-   - Calls `PieceTracker::into_chunks()` which:
-     - For each piece in `inflight`, calls `mark_piece_broken_if_not_have(piece)`
-     - Returns the inner `ChunkTracker`
-   - Stores the `ChunkTracker` for resume
+**Pause**: `into_chunks()` queues unfinished pieces again.
 
 ## Architectural Notes
 
-### State Encapsulation
+### Order of messages
 
-Piece state is coordinated by `PieceTracker`:
-- `ChunkTracker`: `have`, `queue_pieces`, `chunk_status` (wrapped)
-- `PieceTracker`: `inflight` (owned)
-- `LivePeerState`: `inflight_requests` (per-peer, separate)
-
-`PieceTracker` methods ensure atomic state transitions that maintain invariants. Direct access to `ChunkTracker` is read-only via `chunks()`.
+Requests and cancels are sent under the state lock (`TorrentStateLocked::links`), so a peer
+gets them in the order they were decided in.
 
 ### Lock Ordering
 
@@ -188,7 +98,7 @@ The `peers` field is a `DashMap<PeerHandle, Peer>` which uses sharded locking. W
 a lock on one peer's shard via `with_live_mut` or `with_peer_mut`, you must NOT:
 - Call `with_peer`, `with_live_mut`, `with_peer_mut` on a different peer
 - Iterate over the peers DashMap
-- Call any method that internally accesses other peers (e.g., `on_steal`)
+- Call any method that internally accesses other peers (e.g., `on_rescue`)
 
 This is because:
 1. Thread A holds write lock on shard S1 (peer X)
@@ -201,30 +111,20 @@ This is because:
 // BAD - accessing other peers inside with_live_mut
 self.peers.with_live_mut(self.addr, "example", |live| {
     // ... do something ...
-    self.peers.on_steal(other_peer, self.addr, piece);  // DEADLOCK RISK!
+    self.peers.on_rescue(other_peer, self.addr);  // DEADLOCK RISK!
 });
 ```
 
 **Correct pattern:**
 ```rust
 // GOOD - collect info inside closure, process outside
-let steal_info = self.peers.with_live_mut(self.addr, "example", |live| {
-    // ... return data needed for on_steal ...
-    Some((other_peer, piece))
+let rescued_from = self.peers.with_live_mut(self.addr, "example", |live| {
+    // ... return data needed for on_rescue ...
+    Some(other_peer)
 });
-if let Some((from_peer, piece)) = steal_info {
-    self.peers.on_steal(from_peer, self.addr, piece);  // Safe - no peer lock held
+if let Some(from_peer) = rescued_from {
+    self.peers.on_rescue(from_peer, self.addr);  // Safe - no peer lock held
 }
 ```
 
 Care must be taken when modifying state transition logic to maintain this ordering.
-
-### Acquire Strategy
-
-`PieceTracker::acquire_piece()` uses a three-phase strategy:
-
-1. **Try steal (10x threshold)** - Very slow peers get pieces stolen first
-2. **Try reserve** - Check priority pieces, then queue_pieces
-3. **Try steal (3x threshold)** - Moderately slow peers as fallback
-
-This balances fairness with efficiency - we prefer reserving new pieces but will steal from slow peers to avoid bottlenecks.

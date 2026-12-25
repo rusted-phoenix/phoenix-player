@@ -1416,9 +1416,12 @@ impl TorrentEngine for RqbitEngine {
         timeout: Duration,
     ) -> Result<bool, TorrentError> {
         let (handle, file) = self.handle(id)?;
-        let open = || {
+        let open = |range: std::ops::Range<u64>| {
             let handle = Arc::clone(&handle);
-            async move { handle.stream(file).await }
+            async move {
+                let demand = crate::warm::warm_demand(&range);
+                handle.stream_from(file, range.start, demand).await
+            }
         };
         Ok(crate::warm::read_ranges(open, ranges, timeout).await)
     }

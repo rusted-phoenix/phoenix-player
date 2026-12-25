@@ -1,39 +1,71 @@
 use std::{
-    collections::VecDeque,
+    collections::BTreeMap,
     io::SeekFrom,
-    sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    },
+    ops::Range,
+    sync::Arc,
     task::{Poll, Waker},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use anyhow::Context;
-use dashmap::DashMap;
-
 use librqbit_core::lengths::{CurrentPiece, Lengths, ValidPieceIndex};
+use parking_lot::Mutex;
 use tokio::{
     io::{AsyncRead, AsyncSeek},
     sync::OwnedSemaphorePermit,
 };
 use tracing::{debug, trace};
 
-use crate::{ManagedTorrent, file_info::FileInfo, storage::TorrentStorage};
+use crate::{ManagedTorrent, file_info::FileInfo, piece_tracker::Focus, storage::TorrentStorage};
 
 use super::{ManagedTorrentHandle, TorrentMetadata};
 
 type StreamId = usize;
 
-// 32 mb lookahead by default.
-const PER_STREAM_BUF_DEFAULT: u64 = 32 * 1024 * 1024;
+/// How long the last reader still counts after it is gone: players close a stream and open
+/// the next one a moment later, for every seek and to look at the end of the file.
+const LINGER: Duration = Duration::from_secs(10);
+/// A reader that waits this long gets late blocks from even more peers.
+const STARVING_AFTER: Duration = Duration::from_secs(1);
 
+/// PHOENIX PATCH: what a stream wants fetched around its position, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Demand {
+    /// To have before anything elsewhere: a seek takes back requests outside it.
+    pub window: u64,
+    /// Needed so soon that late blocks are asked from a second peer.
+    pub urgent: u64,
+    /// Fetched before where the stream was opened, once the window is there, so that a
+    /// short jump back plays at once.
+    pub behind: u64,
+    /// Fetched from the end of the file right after the urgent part when the stream was
+    /// opened at the start: many files keep their index there and players need it for the
+    /// first seek.
+    pub tail: u64,
+}
+
+impl Default for Demand {
+    fn default() -> Self {
+        Self {
+            window: 32 * 1024 * 1024,
+            urgent: 8 * 1024 * 1024,
+            behind: 0,
+            tail: 0,
+        }
+    }
+}
+
+#[derive(Debug)]
 struct StreamState {
     file_id: usize,
     file_len: u64,
     file_abs_offset: u64,
+    /// Where it was opened or last jumped to.
+    origin: u64,
     position: u64,
+    demand: Demand,
     waker: Option<Waker>,
+    waiting_since: Option<Instant>,
 }
 
 impl StreamState {
@@ -41,64 +73,127 @@ impl StreamState {
         lengths.compute_current_piece(self.position, self.file_abs_offset)
     }
 
-    fn queue<'a>(&self, lengths: &'a Lengths) -> impl Iterator<Item = ValidPieceIndex> + use<'a> {
-        let start = self.file_abs_offset + self.position;
-        let end = (start + PER_STREAM_BUF_DEFAULT).min(self.file_abs_offset + self.file_len);
-        let dpl = lengths.default_piece_length();
-        let start_id = (start / dpl as u64).try_into().unwrap();
-        let end_id = end.div_ceil(dpl as u64).try_into().unwrap();
-        (start_id..end_id).filter_map(|i| lengths.validate_piece_index(i))
+    /// Pieces that hold the bytes `from..to` of the file.
+    fn pieces(&self, lengths: &Lengths, from: u64, to: u64) -> Range<u32> {
+        let to = to.min(self.file_len);
+        let from = from.min(to);
+        lengths.iter_pieces_within_offset(self.file_abs_offset + from, to - from)
     }
 }
 
 #[derive(Default)]
+struct Readers {
+    next_id: StreamId,
+    active: BTreeMap<StreamId, StreamState>,
+    /// The last reader, when it is gone and none has come since.
+    gone: Option<(Instant, StreamState)>,
+}
+
+#[derive(Default)]
 pub(crate) struct TorrentStreams {
-    next_stream_id: AtomicUsize,
-    streams: DashMap<StreamId, StreamState>,
+    readers: Mutex<Readers>,
 }
 
 impl TorrentStreams {
-    fn next_id(&self) -> usize {
-        self.next_stream_id.fetch_add(1, Ordering::Relaxed)
+    fn add(&self, stream: StreamState) -> StreamId {
+        let mut r = self.readers.lock();
+        let id = r.next_id;
+        r.next_id += 1;
+        r.active.insert(id, stream);
+        r.gone = None;
+        id
+    }
+
+    fn with_stream<R>(&self, id: StreamId, f: impl FnOnce(&mut StreamState) -> R) -> Option<R> {
+        self.readers.lock().active.get_mut(&id).map(f)
     }
 
     fn register_waker(&self, stream_id: StreamId, waker: Waker) {
-        if let Some(mut s) = self.streams.get_mut(&stream_id) {
-            let vm = s.value_mut();
-            vm.waker = Some(waker);
-        }
+        self.with_stream(stream_id, |s| {
+            s.waker = Some(waker);
+            s.waiting_since.get_or_insert_with(Instant::now);
+        });
     }
 
-    // Interleave 1st, 2nd etc pieces from each active stream in turn until they get 1/10th of the file .
-    pub(crate) fn iter_next_pieces<'a>(
-        &'a self,
-        lengths: &'a Lengths,
-    ) -> impl Iterator<Item = ValidPieceIndex> + 'a {
-        struct Interleave<I> {
-            all: VecDeque<I>,
+    /// Whether something streams (or did a moment ago).
+    pub(crate) fn streaming(&self, now: Instant) -> bool {
+        let r = self.readers.lock();
+        !r.active.is_empty()
+            || r.gone
+                .as_ref()
+                .is_some_and(|(at, _)| now.saturating_duration_since(*at) < LINGER)
+    }
+
+    /// PHOENIX PATCH: what the readers need, most wanted first: what each one plays next
+    /// (in turns), a little before where it started, the rest of its file onwards, and only
+    /// then the parts of the file before it.
+    pub(crate) fn focus(&self, lengths: &Lengths, now: Instant) -> Focus {
+        let r = self.readers.lock();
+        // The newest one is what the viewer did last.
+        let mut readers: Vec<&StreamState> = r.active.values().rev().collect();
+        let lingering = readers.is_empty();
+        if let Some((at, last)) = &r.gone
+            && lingering
+            && now.saturating_duration_since(*at) < LINGER
+        {
+            readers.push(last);
         }
-
-        impl<I: Iterator<Item = ValidPieceIndex>> Iterator for Interleave<I> {
-            type Item = ValidPieceIndex;
-
-            fn next(&mut self) -> Option<Self::Item> {
-                while let Some(mut it) = self.all.pop_front() {
-                    if let Some(piece) = it.next() {
-                        self.all.push_back(it);
-                        return Some(piece);
-                    }
-                }
-                None
+        let mut focus = Focus::default();
+        let mut windows = Vec::with_capacity(readers.len());
+        for s in &readers {
+            let window = s.pieces(
+                lengths,
+                s.position,
+                s.position.saturating_add(s.demand.window.max(1)),
+            );
+            let urgent = s.pieces(
+                lengths,
+                s.position,
+                s.position.saturating_add(s.demand.urgent.max(1)),
+            );
+            if s.origin < u64::from(lengths.default_piece_length()) && s.demand.tail > 0 {
+                focus.lanes.push(urgent.clone());
+                focus.lanes.push(s.pieces(
+                    lengths,
+                    s.file_len.saturating_sub(s.demand.tail),
+                    s.file_len,
+                ));
+            }
+            focus.urgent.push(urgent);
+            focus.starving |= !lingering
+                && s.waiting_since
+                    .is_some_and(|w| now.saturating_duration_since(w) > STARVING_AFTER);
+            windows.push(window);
+        }
+        if let [window] = &windows[..] {
+            focus.lanes.push(window.clone());
+        } else {
+            let longest = windows.iter().map(|w| w.len()).max().unwrap_or(0);
+            for ahead in 0..u32::try_from(longest).unwrap_or(u32::MAX) {
+                focus.lanes.extend(
+                    windows
+                        .iter()
+                        .map(|w| w.start + ahead..w.start + ahead + 1)
+                        .zip(&windows)
+                        .filter(|(piece, w)| piece.start < w.end)
+                        .map(|(piece, _)| piece),
+                );
             }
         }
-
-        let mut all: Vec<_> = self.streams.iter().map(|s| s.queue(lengths)).collect();
-
-        // Shuffle to decrease determinism and make queueing fairer.
-        use rand::seq::SliceRandom;
-        all.shuffle(&mut rand::rng());
-
-        Interleave { all: all.into() }
+        focus.near = focus.lanes.len();
+        for s in &readers {
+            focus.lanes.push(s.pieces(
+                lengths,
+                s.origin.min(s.position).saturating_sub(s.demand.behind),
+                s.position,
+            ));
+        }
+        for (s, window) in readers.iter().zip(&windows) {
+            let file = s.pieces(lengths, 0, s.file_len);
+            focus.lanes.push(window.end..file.end);
+            focus.lanes.push(file.start..window.start);
+        }
+        focus
     }
 
     pub(crate) fn wake_streams_on_piece_completed(
@@ -106,27 +201,30 @@ impl TorrentStreams {
         piece_id: ValidPieceIndex,
         lengths: &Lengths,
     ) {
-        for mut w in self.streams.iter_mut() {
-            if w.value().current_piece(lengths).map(|p| p.id) == Some(piece_id)
-                && let Some(waker) = w.value_mut().waker.take()
+        for (id, s) in &mut self.readers.lock().active {
+            if s.current_piece(lengths).map(|p| p.id) == Some(piece_id)
+                && let Some(waker) = s.waker.take()
             {
-                debug!(
-                    stream_id = *w.key(),
-                    piece_id = piece_id.get(),
-                    "waking stream"
-                );
+                debug!(stream_id = *id, piece_id = piece_id.get(), "waking stream");
                 waker.wake();
             }
         }
     }
 
-    fn drop_stream(&self, stream_id: StreamId) -> Option<StreamState> {
+    fn drop_stream(&self, stream_id: StreamId) {
         debug!(stream_id, "dropping stream");
-        self.streams.remove(&stream_id).map(|s| s.1)
+        let mut r = self.readers.lock();
+        if let Some(mut last) = r.active.remove(&stream_id)
+            && r.active.is_empty()
+        {
+            last.waker = None;
+            r.gone = Some((Instant::now(), last));
+        }
     }
 
-    pub(crate) fn streamed_file_ids(&self) -> impl Iterator<Item = usize> + '_ {
-        self.streams.iter().map(|s| s.value().file_id)
+    pub(crate) fn streamed_file_ids(&self) -> Vec<usize> {
+        let r = self.readers.lock();
+        r.active.values().map(|s| s.file_id).collect()
     }
 }
 
@@ -236,7 +334,12 @@ impl AsyncRead for FileStream {
             "will write bytes"
         );
 
-        self.as_mut().advance(bytes_to_read as u64);
+        let position = self.position + bytes_to_read as u64;
+        self.position = position;
+        self.streams.with_stream(self.stream_id, |s| {
+            s.position = position;
+            s.waiting_since = None;
+        });
         tbuf.advance(bytes_to_read);
 
         Poll::Ready(Ok(()))
@@ -262,7 +365,7 @@ impl AsyncSeek for FileStream {
             ));
         }
 
-        self.as_mut().set_position(map_io_err!(new_pos.try_into())?);
+        self.as_mut().jump_to(map_io_err!(new_pos.try_into())?);
         debug!(stream_id = self.stream_id, position = self.position, "seek");
         Ok(())
     }
@@ -323,6 +426,15 @@ impl ManagedTorrent {
         true
     }
 
+    /// PHOENIX PATCH: a reader came or jumped: peers turn to what it needs at once.
+    fn readers_changed(&self) {
+        self.with_state(|state| {
+            if let crate::ManagedTorrentState::Live(l) = &state {
+                l.on_readers_changed();
+            }
+        });
+    }
+
     fn is_file_finished(&self, file_id: usize) -> bool {
         let metadata = self.metadata.load();
         let metadata = match metadata.as_ref() {
@@ -335,6 +447,17 @@ impl ManagedTorrent {
     }
 
     pub async fn stream(self: Arc<Self>, file_id: usize) -> anyhow::Result<FileStream> {
+        self.stream_from(file_id, 0, Demand::default()).await
+    }
+
+    /// PHOENIX PATCH: opens a stream at `position`, so that nothing is fetched for the
+    /// start of the file first.
+    pub async fn stream_from(
+        self: Arc<Self>,
+        file_id: usize,
+        position: u64,
+        demand: Demand,
+    ) -> anyhow::Result<FileStream> {
         // Streams need live or paused state, so wait out the initial check
         // of existing data instead of failing while it runs.
         self.wait_until_initialized().await?;
@@ -349,11 +472,22 @@ impl ManagedTorrent {
         )?;
         let streams = self.streams()?;
         let blocking_permit = self.shared().spawner.semaphore().acquire_owned().await?;
-        let s = FileStream {
-            stream_id: streams.next_id(),
-            streams: streams.clone(),
+        let position = position.min(fd_len);
+        let stream_id = streams.add(StreamState {
             file_id,
-            position: 0,
+            origin: position,
+            position,
+            demand,
+            waker: None,
+            waiting_since: None,
+            file_len: fd_len,
+            file_abs_offset: fd_offset,
+        });
+        let s = FileStream {
+            stream_id,
+            streams,
+            file_id,
+            position,
 
             file_len: fd_len,
             file_torrent_abs_offset: fd_offset,
@@ -362,16 +496,7 @@ impl ManagedTorrent {
             metadata,
         };
         s.torrent.maybe_reconnect_needed_peers_for_file(file_id);
-        streams.streams.insert(
-            s.stream_id,
-            StreamState {
-                file_id,
-                position: 0,
-                waker: None,
-                file_len: fd_len,
-                file_abs_offset: fd_offset,
-            },
-        );
+        s.torrent.readers_changed();
 
         debug!(stream_id = s.stream_id, file_id, "started stream");
 
@@ -384,18 +509,22 @@ impl FileStream {
         self.position
     }
 
-    fn advance(&mut self, diff: u64) {
-        self.set_position(self.position + diff)
+    /// PHOENIX PATCH: changes how much is fetched around the position.
+    pub fn set_demand(&self, demand: Demand) {
+        self.streams
+            .with_stream(self.stream_id, |s| s.demand = demand);
     }
 
-    fn set_position(&mut self, new_pos: u64) {
+    fn jump_to(&mut self, new_pos: u64) {
+        if new_pos == self.position {
+            return;
+        }
         self.position = new_pos;
-        self.streams
-            .streams
-            .get_mut(&self.stream_id)
-            .unwrap()
-            .value_mut()
-            .position = new_pos;
+        self.streams.with_stream(self.stream_id, |s| {
+            s.origin = new_pos;
+            s.position = new_pos;
+        });
+        self.torrent.readers_changed();
     }
 
     pub fn len(&self) -> u64 {

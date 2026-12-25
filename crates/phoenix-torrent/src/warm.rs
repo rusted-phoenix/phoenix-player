@@ -2,13 +2,13 @@
 //! so a stalled stream can be swapped for one that is known to play (ADR 0052).
 //!
 //! Reading through librqbit `FileStream`s does two things at once: an open stream makes
-//! the torrent fetch the 32 MiB after its position first (see `readahead.rs`), and a
-//! finished read proves the bytes are on disk.
+//! the torrent fetch what it asks for first (see `readahead.rs`), and a finished read
+//! proves the bytes are on disk.
 
-use std::io::SeekFrom;
+use librqbit::Demand;
 use std::ops::Range;
 use std::time::Duration;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::task::JoinSet;
 
 const MIB: u64 = 1024 * 1024;
@@ -51,7 +51,19 @@ pub fn warm_ranges(file_len: u64, position_fraction: f64) -> Vec<Range<u64>> {
     merged
 }
 
-/// Reads every range in `ranges` through its own stream from `open`, all at once.
+/// What a stream that reads just `range` wants fetched: all of it, nothing around it first.
+pub(crate) fn warm_demand(range: &Range<u64>) -> Demand {
+    let len = range.end.saturating_sub(range.start);
+    Demand {
+        window: len,
+        urgent: len,
+        behind: 0,
+        tail: 0,
+    }
+}
+
+/// Reads every range in `ranges` through its own stream, all at once. `open` opens one at
+/// the start of a range.
 ///
 /// `true` once all of them were read in full within `timeout`; `false` when time ran
 /// out, a stream couldn't be opened or a read failed (the torrent was stopped, the
@@ -62,19 +74,18 @@ pub(crate) async fn read_ranges<S, F, Fut>(
     timeout: Duration,
 ) -> bool
 where
-    S: AsyncRead + AsyncSeek + Unpin + Send + 'static,
-    F: Fn() -> Fut,
+    S: AsyncRead + Unpin + Send + 'static,
+    F: Fn(Range<u64>) -> Fut,
     Fut: std::future::Future<Output = anyhow::Result<S>>,
 {
     let work = async {
         let mut reads = JoinSet::new();
         for r in ranges.iter().filter(|r| r.end > r.start) {
-            let Ok(mut stream) = open().await else {
+            let Ok(mut stream) = open(r.clone()).await else {
                 return false;
             };
-            let (start, len) = (r.start, r.end - r.start);
+            let len = r.end - r.start;
             reads.spawn(async move {
-                stream.seek(SeekFrom::Start(start)).await?;
                 let copied =
                     tokio::io::copy(&mut (&mut stream).take(len), &mut tokio::io::sink()).await?;
                 Ok::<bool, std::io::Error>(copied == len)
@@ -165,27 +176,14 @@ mod tests {
         }
     }
 
-    impl AsyncSeek for Partial {
-        fn start_seek(mut self: Pin<&mut Self>, pos: SeekFrom) -> std::io::Result<()> {
-            Pin::new(&mut self.inner).start_seek(pos)
-        }
-        fn poll_complete(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<std::io::Result<u64>> {
-            Pin::new(&mut self.inner).poll_complete(cx)
-        }
-    }
-
     fn opener(
         len: usize,
         stuck_at: u64,
-    ) -> impl Fn() -> std::future::Ready<anyhow::Result<Partial>> {
-        move || {
-            std::future::ready(Ok(Partial {
-                inner: Cursor::new(vec![0; len]),
-                stuck_at,
-            }))
+    ) -> impl Fn(Range<u64>) -> std::future::Ready<anyhow::Result<Partial>> {
+        move |range| {
+            let mut inner = Cursor::new(vec![0; len]);
+            inner.set_position(range.start);
+            std::future::ready(Ok(Partial { inner, stuck_at }))
         }
     }
 
@@ -202,7 +200,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_stream_that_cannot_open_is_not_ready() {
-        let fail = || std::future::ready(Err::<Partial, _>(anyhow::anyhow!("stopped")));
+        let fail = |_| std::future::ready(Err::<Partial, _>(anyhow::anyhow!("stopped")));
         assert!(!read_ranges(fail, &[0..10], Duration::from_millis(200)).await);
     }
 }

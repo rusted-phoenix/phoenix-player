@@ -40,6 +40,35 @@ Change: `TorrentStateLive::ratelimits()` returns it, in `src/torrent_state/live/
 A torrent that is paused and resumed gets a new live state with the limits from its
 options again.
 
+## Blocks in the order a player needs them
+
+Problem: a piece belonged to one peer, so the video waited for whoever got its next piece.
+Only the 32 MiB after a reader came first, then the first gaps of the file, even behind the
+reader. A jump cancelled nothing, and every peer had up to 128 blocks queued however slow it
+was. Peers with nothing to do slept up to 5 seconds.
+
+Change: `src/piece_tracker.rs` schedules single blocks. Several peers share the pieces a
+reader needs next, placed by when each peer will deliver (`src/pace.rs`). Late blocks are
+asked from a second peer. A jump takes back what it made useless. A piece that fails its
+hash is compared block by block, and the peers that sent bad blocks are dropped.
+`ManagedTorrent::stream_from` opens a reader at a position with a `Demand` (how much it
+wants around it), `FileStream::set_demand` changes it. How it works:
+`src/torrent_state/live/STATE.md`.
+
+`peer_max_request_window` also applies to peers that announce a longer queue (`reqq`); its
+default for them is 512 instead of 128.
+
+Tests: `src/piece_tracker_tests.rs`, against simulated swarms. They aren't part of the
+workspace's tests; from this folder:
+
+```
+cp ../../Cargo.lock .
+cargo test --target-dir ../../target --lib --config 'patch.crates-io.librqbit-utp.path="../librqbit-utp"' --config 'patch.crates-io.librqbit-dualstack-sockets.path="../librqbit-dualstack-sockets"' -- piece_tracker pace streaming chunk_tracker
+```
+
+`tools/check.ps1` and CI run them. The same against real connections:
+`crates/phoenix-torrent/tests/playback_swarm.rs`.
+
 ## Left out of the copy
 
 `webui/` (only for the `webui` feature, which we don't enable), `Cargo.lock`,

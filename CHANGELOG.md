@@ -5,6 +5,15 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+### Changed
+
+- Movies and episodes start much sooner, and jumping to a part that isn't downloaded yet takes a moment instead of many seconds. Phoenix now downloads from the point you're watching onwards, and only then the rest. Everyone who shares the video helps with the part you need next, and when one of them is slow, another takes over.
+- After a jump, Phoenix also loads the last few seconds before that point, so a short skip back plays at once.
+
+### Fixed
+
+- Playback could stop for a long time when a single slow connection was in charge of the next part of the video, or when someone sent damaged data. Whoever sends damaged data is now dropped.
+
 ## [2.0.0] - 2026-12-25
 
 ### Added
