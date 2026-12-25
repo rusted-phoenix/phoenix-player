@@ -56,6 +56,7 @@ also its release notes on GitHub.
 - TV: after you allow Trakt on your phone, the TV adds your Trakt history right away and says what it added.
 - TV: the setup page on your phone no longer closes while you're using it, and the TV's screen stays on meanwhile.
 - Signing in to Trakt with a code no longer stops when the connection drops for a moment or Trakt has a short outage.
+- **Sync now** names the movies and series it can't find on Trakt and how many episodes that affects, instead of showing only a number. Phoenix also no longer sends them again on every sync: it retries once a week, in case Trakt has added them.
 - Back from a movie or series you opened in **More Like This** or a collection returns to the title you came from, one by one, instead of skipping straight to Home or the list.
 - Movie and series pages no longer stay without **More Like This** and the collection row after the device slept or the connection dropped for a moment. Phoenix notices a dead connection within seconds, opens a new one and asks again while the page is open.
 - When TMDB briefly limits requests, Phoenix waits a few seconds instead of three minutes.

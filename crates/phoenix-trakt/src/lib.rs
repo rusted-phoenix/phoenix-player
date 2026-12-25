@@ -1201,7 +1201,7 @@ impl TraktClient {
 
 /// What Trakt says an add to the watchlist or history did (its `added` and
 /// `not_found` response fields).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TraktAdded {
     /// Movies Trakt added.
     pub movies: u32,
@@ -1209,19 +1209,31 @@ pub struct TraktAdded {
     pub shows: u32,
     /// Episodes Trakt added.
     pub episodes: u32,
-    /// Items Trakt could not match to a title (by any id), across all kinds.
-    pub not_found: u32,
+    /// What Trakt could not match, across all kinds.
+    pub missing: Vec<TraktMissing>,
+}
+
+/// Something sent to Trakt that it doesn't have.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TraktMissing {
+    /// IMDb id of the movie or show, as it was sent.
+    pub imdb_id: String,
+    /// The season Trakt doesn't have; `None` for the whole title.
+    pub season: Option<u32>,
+    /// The episode Trakt doesn't have; `None` for the whole season or title.
+    pub episode: Option<u32>,
 }
 
 impl TraktAdded {
     /// Both counts added together (results of several requests).
     #[must_use]
-    pub fn plus(self, other: Self) -> Self {
+    pub fn plus(mut self, other: Self) -> Self {
+        self.missing.extend(other.missing);
         Self {
             movies: self.movies.saturating_add(other.movies),
             shows: self.shows.saturating_add(other.shows),
             episodes: self.episodes.saturating_add(other.episodes),
-            not_found: self.not_found.saturating_add(other.not_found),
+            missing: self.missing,
         }
     }
 }
@@ -1235,18 +1247,51 @@ pub fn parse_added(v: &Value) -> TraktAdded {
             .and_then(|n| u32::try_from(n).ok())
             .unwrap_or(0)
     };
-    let not_found = v["not_found"].as_object().map_or(0, |o| {
-        o.values()
-            .filter_map(Value::as_array)
-            .map(Vec::len)
-            .sum::<usize>()
-    });
     TraktAdded {
         movies: n("movies"),
         shows: n("shows"),
         episodes: n("episodes"),
-        not_found: u32::try_from(not_found).unwrap_or(u32::MAX),
+        missing: parse_missing(&v["not_found"]),
     }
+}
+
+/// Parses `not_found`. A season or episode missing under a show comes back as
+/// that show once per miss, holding only that season or episode.
+fn parse_missing(not_found: &Value) -> Vec<TraktMissing> {
+    let number = |v: &Value| v["number"].as_u64().and_then(|n| u32::try_from(n).ok());
+    let filled = |v: &Value| v.as_array().filter(|a| !a.is_empty()).cloned();
+    let mut out = Vec::new();
+    for (list, entries) in not_found.as_object().into_iter().flatten() {
+        for entry in entries.as_array().into_iter().flatten() {
+            let Some(imdb_id) = entry["ids"]["imdb"].as_str() else {
+                continue;
+            };
+            let mut miss = |season, episode| {
+                out.push(TraktMissing {
+                    imdb_id: imdb_id.to_owned(),
+                    season,
+                    episode,
+                });
+            };
+            let Some(seasons) = filled(&entry["seasons"]) else {
+                if matches!(list.as_str(), "movies" | "shows") {
+                    miss(None, None);
+                }
+                continue;
+            };
+            for s in &seasons {
+                let Some(season) = number(s) else { continue };
+                match filled(&s["episodes"]) {
+                    Some(eps) => eps
+                        .iter()
+                        .filter_map(number)
+                        .for_each(|e| miss(Some(season), Some(e))),
+                    None => miss(Some(season), None),
+                }
+            }
+        }
+    }
+    out
 }
 
 fn scrobble_body(target: &ScrobbleTarget, progress: f64) -> Value {

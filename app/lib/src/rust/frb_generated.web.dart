@@ -245,6 +245,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<TorrentFileItem> dco_decode_list_torrent_file_item(dynamic raw);
 
   @protected
+  List<TraktNotFoundItem> dco_decode_list_trakt_not_found_item(dynamic raw);
+
+  @protected
   List<WatchProgressItem> dco_decode_list_watch_progress_item(dynamic raw);
 
   @protected
@@ -482,6 +485,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TraktAuthStartItem dco_decode_trakt_auth_start_item(dynamic raw);
+
+  @protected
+  TraktNotFoundItem dco_decode_trakt_not_found_item(dynamic raw);
 
   @protected
   TraktStatusItem dco_decode_trakt_status_item(dynamic raw);
@@ -789,6 +795,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<TraktNotFoundItem> sse_decode_list_trakt_not_found_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<WatchProgressItem> sse_decode_list_watch_progress_item(
     SseDeserializer deserializer,
   );
@@ -1086,6 +1097,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TraktAuthStartItem sse_decode_trakt_auth_start_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TraktNotFoundItem sse_decode_trakt_not_found_item(
     SseDeserializer deserializer,
   );
 
@@ -1493,6 +1509,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_trakt_not_found_item(
+    List<TraktNotFoundItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_watch_progress_item(
     List<WatchProgressItem> self,
     SseSerializer serializer,
@@ -1892,6 +1914,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_trakt_auth_start_item(
     TraktAuthStartItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_trakt_not_found_item(
+    TraktNotFoundItem self,
     SseSerializer serializer,
   );
 

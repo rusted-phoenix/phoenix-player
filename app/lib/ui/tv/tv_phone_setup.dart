@@ -445,6 +445,9 @@ class _Step extends StatelessWidget {
         Text(
           text,
           textAlign: TextAlign.center,
+          // What the square has room for; a Trakt sync can have a lot to say.
+          maxLines: 7,
+          overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: TvColors.textSoft, fontSize: PhoenixType.lead, height: 1.4),
         ),
       ],

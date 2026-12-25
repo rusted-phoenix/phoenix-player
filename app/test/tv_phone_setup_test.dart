@@ -51,6 +51,7 @@ class _Fake {
   int revision = 0;
   int accounts = 0;
   int syncs = 0;
+  String syncResult = 'Added 12 movies';
   bool opened = false;
   phone.PhoneSetupCard? lastSet;
   final starts = <phone.PhoneSetupTextItem>[];
@@ -111,7 +112,7 @@ Future<void> _pump(WidgetTester tester, _Fake fake, {Duration pollEvery = const 
                       status: fake.status,
                       syncTrakt: (_) async {
                         fake.syncs++;
-                        return 'Added 12 movies';
+                        return fake.syncResult;
                       },
                       pollEvery: pollEvery,
                       keepAwake: KeepAwake(apply: (on) async => fake.awake.add(on)),
@@ -131,6 +132,24 @@ Future<void> _pump(WidgetTester tester, _Fake fake, {Duration pollEvery = const 
 }
 
 void main() {
+  testWidgets('a long Trakt sync result fits next to the steps', (tester) async {
+    final fake = _Fake()
+      ..opened = true
+      ..syncResult = 'Synced: 555 movies imported, 5299 episodes imported, 67 shows marked watched\n'
+          'Not found on Trakt, but still in your library: '
+          '${[for (var i = 1; i <= 5; i++) 'A Series With a Rather Long Name $i ($i episodes)'].join(', ')} and 12 more. '
+          'Trakt may number these episodes differently.';
+    await _pump(tester, fake);
+    fake
+      ..accounts = 1
+      ..lastSet = phone.PhoneSetupCard.trakt
+      ..trakt = _trakt(configured: true, connected: true);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text(fake.syncResult), findsOneWidget);
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+  });
+
   testWidgets('shows the QR code and address, then follows what the phone sets', (tester) async {
     final fake = _Fake();
     await _pump(tester, fake);

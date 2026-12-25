@@ -1021,6 +1021,7 @@ mod tests {
 
     #[test]
     fn r3_preview_handle_expires_on_history_hide_reset_or_provider_change() {
+        let _turn = crate::previews::TEST_TURN.blocking_lock();
         let snap = Arc::new(phoenix_recommend::PreviewSnapshot::empty_for_test(
             ContentKind::Movie,
         ));
@@ -1064,6 +1065,7 @@ mod tests {
     fn r8_history_cache_handles_5000_titles_with_fast_summary_and_pagination() {
         use phoenix_store::JsonFileStore;
         use std::time::Instant;
+        let _turn = crate::previews::TEST_TURN.blocking_lock();
 
         let dir = std::env::temp_dir().join(format!("phoenix-r8-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

@@ -1108,14 +1108,37 @@
       }
     }
   },
-  "syncNotFound": "{count} not found on Trakt",
+  "syncNotFound": "Not found on Trakt, but still in your library: {titles}.",
   "@syncNotFound": {
     "placeholders": {
+      "titles": {
+        "type": "String"
+      }
+    }
+  },
+  "syncNotFoundEpisodes": "{title} ({count, plural, =1{1 episode} other{{count} episodes}})",
+  "@syncNotFoundEpisodes": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
       "count": {
         "type": "int"
       }
     }
   },
+  "syncNotFoundMore": "{titles} and {count} more",
+  "@syncNotFoundMore": {
+    "placeholders": {
+      "titles": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "syncNotFoundNumbering": "Trakt may number these episodes differently.",
   "syncAlreadyInSync": "Already in sync",
   "syncSummary": "Synced: {parts}",
   "@syncSummary": {

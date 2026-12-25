@@ -26,6 +26,11 @@ pub(crate) struct PreviewStateVersion {
 
 static RESET_EPOCH: AtomicU64 = AtomicU64::new(0);
 
+/// Tests that fill or clear the state in this module take turns: there is one
+/// of it per process.
+#[cfg(test)]
+pub(crate) static TEST_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Computes an order-independent FNV-64 hash over the hidden recommendation IDs.
 pub(crate) fn hash_ids<'a>(ids: impl IntoIterator<Item = &'a str>) -> u64 {
     let mut acc = 0u64;

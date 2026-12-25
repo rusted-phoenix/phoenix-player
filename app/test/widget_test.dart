@@ -3103,7 +3103,7 @@ void main() {
       accounts_api.TraktSyncReportItem report({
         int movies = 0,
         int episodes = 0,
-        int notFound = 0,
+        List<accounts_api.TraktNotFoundItem> notFound = const [],
         int showsIn = 0,
         int showsOut = 0,
         int removedHere = 0,
@@ -3124,8 +3124,23 @@ void main() {
           );
       expect(describeTraktSync(report(movies: 38, episodes: 1)),
           'Synced: 38 movies sent, 1 episode sent');
-      expect(describeTraktSync(report(movies: 1, notFound: 2)),
-          'Synced: 1 movie sent, 2 not found on Trakt');
+      accounts_api.TraktNotFoundItem missing(String title, [int episodes = 0]) =>
+          accounts_api.TraktNotFoundItem(title: title, episodes: episodes);
+      expect(
+        describeTraktSync(report(movies: 1, notFound: [missing('Long Runner', 468), missing('Sintel')])),
+        'Synced: 1 movie sent\n'
+        'Not found on Trakt, but still in your library: Long Runner (468 episodes), Sintel. '
+        'Trakt may number these episodes differently.',
+      );
+      // Whole titles only: nothing about episode numbers.
+      expect(
+        describeTraktSync(report(notFound: [missing('Sintel')])),
+        'Already in sync\nNot found on Trakt, but still in your library: Sintel.',
+      );
+      expect(
+        describeTraktSync(report(notFound: [for (var i = 1; i <= 8; i++) missing('Film $i')])),
+        endsWith('library: Film 1, Film 2, Film 3, Film 4, Film 5 and 3 more.'),
+      );
       expect(describeTraktSync(report()), 'Already in sync');
       expect(describeTraktSync(report(showsIn: 2, showsOut: 1)),
           'Synced: 2 shows marked watched, 1 watched show sent');

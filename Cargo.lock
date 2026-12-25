@@ -2562,6 +2562,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "axum",
  "flutter_rust_bridge",
  "phoenix-cast",
  "phoenix-catalog",

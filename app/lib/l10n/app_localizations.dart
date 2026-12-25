@@ -2723,8 +2723,26 @@ abstract class AppLocalizations {
   /// No description provided for @syncNotFound.
   ///
   /// In en, this message translates to:
-  /// **'{count} not found on Trakt'**
-  String syncNotFound(int count);
+  /// **'Not found on Trakt, but still in your library: {titles}.'**
+  String syncNotFound(String titles);
+
+  /// No description provided for @syncNotFoundEpisodes.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} ({count, plural, =1{1 episode} other{{count} episodes}})'**
+  String syncNotFoundEpisodes(String title, int count);
+
+  /// No description provided for @syncNotFoundMore.
+  ///
+  /// In en, this message translates to:
+  /// **'{titles} and {count} more'**
+  String syncNotFoundMore(String titles, int count);
+
+  /// No description provided for @syncNotFoundNumbering.
+  ///
+  /// In en, this message translates to:
+  /// **'Trakt may number these episodes differently.'**
+  String get syncNotFoundNumbering;
 
   /// No description provided for @syncAlreadyInSync.
   ///

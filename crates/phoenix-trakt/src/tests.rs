@@ -613,7 +613,7 @@ async fn add_to_history_reports_what_trakt_added_not_what_was_sent() {
             movies: 1,
             shows: 0,
             episodes: 0,
-            not_found: 1
+            missing: vec![missing("tt0000111", None, None)],
         }
     );
     // Nothing to send: no request, nothing added.
@@ -782,10 +782,57 @@ fn parse_added_reads_watchlist_counts_and_tolerates_empty_bodies() {
             movies: 2,
             shows: 1,
             episodes: 0,
-            not_found: 1
+            missing: vec![missing("tt0000222", None, None)],
         }
     );
     assert_eq!(parse_added(&Value::Null), TraktAdded::default());
+}
+
+fn missing(imdb_id: &str, season: Option<u32>, episode: Option<u32>) -> TraktMissing {
+    TraktMissing {
+        imdb_id: imdb_id.into(),
+        season,
+        episode,
+    }
+}
+
+/// Trakt's own API source: "A season or episode missing under a show echoes that
+/// show once per miss, holding only that season or episode."
+#[test]
+fn parse_added_says_which_episodes_trakt_does_not_have() {
+    let ids = json!({ "imdb": "tt0000222" });
+    let v = json!({
+        "added": { "movies": 0, "episodes": 2 },
+        "not_found": {
+            "movies": [],
+            // A show Trakt doesn't know, echoed with what was sent for it.
+            "shows": [{ "ids": { "imdb": "tt0000333" },
+                        "seasons": [{ "number": 1, "episodes": [{ "number": 7 }] }] }],
+            "seasons": [
+                { "ids": ids, "seasons": [{ "number": 21 }] },
+                { "ids": ids, "seasons": [{ "number": 22, "episodes": [{ "number": 1 }] }] },
+                // Doesn't say which season: must not count as the whole show.
+                { "ids": ids }
+            ],
+            "episodes": [
+                { "ids": ids, "seasons": [{ "number": 2, "episodes": [{ "number": 1 }] }] },
+                { "ids": ids, "seasons": [{ "number": 2, "episodes": [{ "number": 2 }] }] }
+            ],
+            "ids": [12345]
+        }
+    });
+    let mut got = parse_added(&v).missing;
+    got.sort();
+    assert_eq!(
+        got,
+        [
+            missing("tt0000222", Some(2), Some(1)),
+            missing("tt0000222", Some(2), Some(2)),
+            missing("tt0000222", Some(21), None),
+            missing("tt0000222", Some(22), Some(1)),
+            missing("tt0000333", Some(1), Some(7)),
+        ]
+    );
 }
 
 #[tokio::test]

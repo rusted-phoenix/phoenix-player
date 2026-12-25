@@ -5061,6 +5061,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<TraktNotFoundItem> dco_decode_list_trakt_not_found_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_trakt_not_found_item).toList();
+  }
+
+  @protected
   List<WatchProgressItem> dco_decode_list_watch_progress_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_watch_progress_item).toList();
@@ -6081,6 +6087,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TraktNotFoundItem dco_decode_trakt_not_found_item(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return TraktNotFoundItem(
+      title: dco_decode_String(arr[0]),
+      episodes: dco_decode_u_32(arr[1]),
+    );
+  }
+
+  @protected
   TraktStatusItem dco_decode_trakt_status_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -6110,7 +6128,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       pushedWatched: dco_decode_u_32(arr[5]),
       pushedEpisodes: dco_decode_u_32(arr[6]),
       pushedShows: dco_decode_u_32(arr[7]),
-      notFound: dco_decode_u_32(arr[8]),
+      notFound: dco_decode_list_trakt_not_found_item(arr[8]),
       removedHere: dco_decode_u_32(arr[9]),
       removedOnTrakt: dco_decode_u_32(arr[10]),
     );
@@ -6893,6 +6911,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var ans_ = <TorrentFileItem>[];
     for (var idx_ = 0; idx_ < len_; ++idx_) {
       ans_.add(sse_decode_torrent_file_item(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<TraktNotFoundItem> sse_decode_list_trakt_not_found_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <TraktNotFoundItem>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_trakt_not_found_item(deserializer));
     }
     return ans_;
   }
@@ -8274,6 +8306,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  TraktNotFoundItem sse_decode_trakt_not_found_item(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_title = sse_decode_String(deserializer);
+    var var_episodes = sse_decode_u_32(deserializer);
+    return TraktNotFoundItem(title: var_title, episodes: var_episodes);
+  }
+
+  @protected
   TraktStatusItem sse_decode_trakt_status_item(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_configured = sse_decode_bool(deserializer);
@@ -8303,7 +8345,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_pushedWatched = sse_decode_u_32(deserializer);
     var var_pushedEpisodes = sse_decode_u_32(deserializer);
     var var_pushedShows = sse_decode_u_32(deserializer);
-    var var_notFound = sse_decode_u_32(deserializer);
+    var var_notFound = sse_decode_list_trakt_not_found_item(deserializer);
     var var_removedHere = sse_decode_u_32(deserializer);
     var var_removedOnTrakt = sse_decode_u_32(deserializer);
     return TraktSyncReportItem(
@@ -9102,6 +9144,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_i_32(self.length, serializer);
     for (final item in self) {
       sse_encode_torrent_file_item(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_trakt_not_found_item(
+    List<TraktNotFoundItem> self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_trakt_not_found_item(item, serializer);
     }
   }
 
@@ -10138,6 +10192,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_trakt_not_found_item(
+    TraktNotFoundItem self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.title, serializer);
+    sse_encode_u_32(self.episodes, serializer);
+  }
+
+  @protected
   void sse_encode_trakt_status_item(
     TraktStatusItem self,
     SseSerializer serializer,
@@ -10164,7 +10228,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_32(self.pushedWatched, serializer);
     sse_encode_u_32(self.pushedEpisodes, serializer);
     sse_encode_u_32(self.pushedShows, serializer);
-    sse_encode_u_32(self.notFound, serializer);
+    sse_encode_list_trakt_not_found_item(self.notFound, serializer);
     sse_encode_u_32(self.removedHere, serializer);
     sse_encode_u_32(self.removedOnTrakt, serializer);
   }

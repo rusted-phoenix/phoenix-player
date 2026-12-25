@@ -5402,6 +5402,20 @@ impl SseDecode for Vec<crate::api::types::TorrentFileItem> {
     }
 }
 
+impl SseDecode for Vec<crate::api::accounts::TraktNotFoundItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::accounts::TraktNotFoundItem>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::types::WatchProgressItem> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6854,6 +6868,18 @@ impl SseDecode for crate::api::accounts::TraktAuthStartItem {
     }
 }
 
+impl SseDecode for crate::api::accounts::TraktNotFoundItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_title = <String>::sse_decode(deserializer);
+        let mut var_episodes = <u32>::sse_decode(deserializer);
+        return crate::api::accounts::TraktNotFoundItem {
+            title: var_title,
+            episodes: var_episodes,
+        };
+    }
+}
+
 impl SseDecode for crate::api::accounts::TraktStatusItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -6883,7 +6909,8 @@ impl SseDecode for crate::api::accounts::TraktSyncReportItem {
         let mut var_pushedWatched = <u32>::sse_decode(deserializer);
         let mut var_pushedEpisodes = <u32>::sse_decode(deserializer);
         let mut var_pushedShows = <u32>::sse_decode(deserializer);
-        let mut var_notFound = <u32>::sse_decode(deserializer);
+        let mut var_notFound =
+            <Vec<crate::api::accounts::TraktNotFoundItem>>::sse_decode(deserializer);
         let mut var_removedHere = <u32>::sse_decode(deserializer);
         let mut var_removedOnTrakt = <u32>::sse_decode(deserializer);
         return crate::api::accounts::TraktSyncReportItem {
@@ -8940,6 +8967,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::accounts::TraktAuthStartItem>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::accounts::TraktNotFoundItem {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.title.into_into_dart().into_dart(),
+            self.episodes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::accounts::TraktNotFoundItem
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::accounts::TraktNotFoundItem>
+    for crate::api::accounts::TraktNotFoundItem
+{
+    fn into_into_dart(self) -> crate::api::accounts::TraktNotFoundItem {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::accounts::TraktStatusItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -9524,6 +9572,16 @@ impl SseEncode for Vec<crate::api::types::TorrentFileItem> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::types::TorrentFileItem>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::accounts::TraktNotFoundItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::accounts::TraktNotFoundItem>::sse_encode(item, serializer);
         }
     }
 }
@@ -10514,6 +10572,14 @@ impl SseEncode for crate::api::accounts::TraktAuthStartItem {
     }
 }
 
+impl SseEncode for crate::api::accounts::TraktNotFoundItem {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.title, serializer);
+        <u32>::sse_encode(self.episodes, serializer);
+    }
+}
+
 impl SseEncode for crate::api::accounts::TraktStatusItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -10536,7 +10602,7 @@ impl SseEncode for crate::api::accounts::TraktSyncReportItem {
         <u32>::sse_encode(self.pushed_watched, serializer);
         <u32>::sse_encode(self.pushed_episodes, serializer);
         <u32>::sse_encode(self.pushed_shows, serializer);
-        <u32>::sse_encode(self.not_found, serializer);
+        <Vec<crate::api::accounts::TraktNotFoundItem>>::sse_encode(self.not_found, serializer);
         <u32>::sse_encode(self.removed_here, serializer);
         <u32>::sse_encode(self.removed_on_trakt, serializer);
     }

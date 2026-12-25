@@ -587,7 +587,8 @@ class _TvAccountRows extends ConsumerStatefulWidget {
 }
 
 class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
-  /// Result of the last Sync now, shown on the Trakt row.
+  /// Result of the last Sync now: its first line on the Trakt row, all of it
+  /// in the row's panel.
   String? _traktNotice;
   bool _syncing = false;
 
@@ -617,7 +618,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
       width: 400,
       builder: (panelContext) => TvPanelBody(
         title: 'Trakt',
-        body: l.connectedAs(username),
+        body: [l.connectedAs(username), ?_traktNotice].join('\n\n'),
         rows: [
           TvPanelRow(
             title: l.syncNow,

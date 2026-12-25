@@ -219,6 +219,9 @@ pub struct SyncedSets {
     pub shows: BTreeSet<String>,
     /// Watched episodes (`tt…:S01E02` keys).
     pub episodes: BTreeSet<String>,
+    /// What Trakt could not match when it was sent, and when that was (Unix
+    /// seconds): list and title or episode (`history:tt…:S01E02`).
+    pub refused: BTreeMap<String, i64>,
 }
 
 /// Lightweight persisted snapshot of a movie or show for offline Library rendering.
@@ -2984,6 +2987,7 @@ mod tests {
             account: "someone".into(),
             movies: ["tt2".to_owned()].into(),
             episodes: ["tt9:S01E01".to_owned()].into(),
+            refused: [("history:tt9:S02E01".to_owned(), 77)].into(),
             ..SyncedSets::default()
         };
         store.set_synced_sets(Some(sets.clone())).unwrap();

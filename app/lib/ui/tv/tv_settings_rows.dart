@@ -241,9 +241,17 @@ class TvPanelBody extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 10),
-      Text(
-        body,
-        style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
+      // A text too long for the screen gives way: the rows must stay in reach.
+      Flexible(
+        child: ClipRect(
+          child: SingleChildScrollView(
+            physics: const NeverScrollableScrollPhysics(),
+            child: Text(
+              body,
+              style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
+            ),
+          ),
+        ),
       ),
       const SizedBox(height: 22),
       for (final (i, row) in rows.indexed) ...[if (i > 0) const SizedBox(height: 10), row],

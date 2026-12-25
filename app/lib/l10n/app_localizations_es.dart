@@ -1614,15 +1614,29 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String syncNotFound(int count) {
+  String syncNotFound(String titles) {
+    return 'No está en Trakt, pero sigue en tu biblioteca: $titles.';
+  }
+
+  @override
+  String syncNotFoundEpisodes(String title, int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count no encontrados en Trakt',
-      one: '1 no encontrado en Trakt',
+      other: '$count episodios',
+      one: '1 episodio',
     );
-    return '$_temp0';
+    return '$title ($_temp0)';
   }
+
+  @override
+  String syncNotFoundMore(String titles, int count) {
+    return '$titles y $count más';
+  }
+
+  @override
+  String get syncNotFoundNumbering =>
+      'Es posible que Trakt numere estos episodios de otra forma.';
 
   @override
   String get syncAlreadyInSync => 'Ya está sincronizado';
