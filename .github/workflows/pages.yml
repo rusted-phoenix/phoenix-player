@@ -1,16 +1,15 @@
 name: Website
 
 # Deploys the download page in site/ to GitHub Pages. It runs only when the page itself
-# (or the pictures it uses) changes: app changes never trigger it. New releases need no
+# (or the app icon) changes: app changes never trigger it. New releases need no
 # deploy, because the page reads the releases from the GitHub API in the browser.
 on:
   push:
     branches: [main]
     paths:
       - 'site/**'
-      - 'docs/screenshots/**'
       - 'app/assets/images/icon.png'
-      - 'tools/site-releases.test.cjs'
+      - 'tools/site-*.test.cjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -35,14 +34,14 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The page's release list (site/app.js) against synthetic releases.
-      - name: Test the page script
-        run: node --test tools/site-releases.test.cjs
+      # The release list (site/app.js) against synthetic releases, and the player's
+      # simulated download (site/fx.js).
+      - name: Test the page scripts
+        run: node --test tools/site-releases.test.cjs tools/site-preview.test.cjs
       - name: Assemble the site
         run: |
           mkdir -p _site/img
           cp -r site/. _site/
-          cp docs/screenshots/*.jpg _site/img/
           cp app/assets/images/icon.png _site/img/icon.png
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0

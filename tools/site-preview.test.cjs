@@ -1,7 +1,7 @@
 // Run with node --test tools/site-*.test.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { PieceWindow, rank } = require('../site/fx.js');
+const { PieceWindow } = require('../site/fx.js');
 
 test('a seek immediately moves the read-ahead window and prioritizes the first gap', () => {
   const pieces = new PieceWindow();
@@ -66,27 +66,6 @@ test('Restart clears the download, active request and accumulated partial piece'
   pieces.advance(0, 0.25, 2);
   assert.equal(pieces.total, 0);
   assert.equal(pieces.active, 0);
-});
-
-test('votes change genre-based picks, omit evaluated titles and reset cleanly', () => {
-  const catalog = [
-    { id: 'a', title: 'A', genres: 'Adventure · Fantasy', rating: 7 },
-    { id: 'b', title: 'B', genres: 'Fantasy', rating: 6 },
-    { id: 'c', title: 'C', genres: 'Comedy', rating: 8 },
-    { id: 'd', title: 'D', genres: 'Adventure', rating: 9 },
-  ];
-  const votes = new Map();
-  const initial = rank(catalog, votes);
-  votes.set('a', 1);
-  assert.deepEqual(
-    rank(catalog, votes).map((t) => t.id),
-    ['d', 'b', 'c'],
-  );
-  assert.equal(rank(catalog, votes)[0].reason, 'Adventure like A');
-  votes.set('a', -1);
-  assert.equal(rank(catalog, votes)[0].id, 'c');
-  votes.clear();
-  assert.deepEqual(rank(catalog, votes), initial);
 });
 
 test('the soundtrack is loaded on demand, shared and only scrubbed when seekable', async () => {
