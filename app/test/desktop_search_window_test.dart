@@ -307,6 +307,15 @@ void main() {
     expect(find.byType(DesktopMovieDetailsScreen), findsNothing);
   });
 
+  testWidgets('a title found twice breaks nothing', (tester) async {
+    final twin = foundTitle('Rare Film', imdbId: 'tt9000109');
+    backend.internet = (_) => foundHits(movies: [twin, twin]);
+    await app(tester);
+    await open(tester);
+    await type(tester, 'xyz');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('closing it twice never closes the page below', (tester) async {
     final router = await app(tester);
     unawaited(router.push('/movie', extra: titleMovies.first));

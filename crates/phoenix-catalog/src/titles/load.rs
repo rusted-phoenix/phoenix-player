@@ -246,6 +246,11 @@ impl TitleLists {
                     let kind = kind_of(shows);
                     let url = title_page_url(kind, pages.sort, pages.recent, page, now);
                     let answer: phoenix_tmdb::Page<ListItem> = tmdb.get_once(&url).await?;
+                    // These pages always have titles. Without any, the list of
+                    // before is worth more.
+                    if page == 1 && answer.results.is_empty() {
+                        return Err(CatalogError::Upstream("the title list is empty".into()));
+                    }
                     let part = kept.part(pages.name, shows);
                     part.coming
                         .extend(answer.results.iter().filter_map(|i| row_of(i, kind, known)));
@@ -546,6 +551,30 @@ mod tests {
         lists.load_tmdb(&tmdb, NOW, PACE, || true).await.unwrap();
         // Page 2 of movies and of series, two ids.
         assert_eq!(asked(&canned), 5 + 4);
+        assert_eq!(movies(&lists, "sintel").len(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_empty_answer_does_not_replace_the_list() {
+        let (folder, canned) = (Folder::new(), canned());
+        let tmdb = provider(&canned).await;
+        let lists = folder.lists();
+        lists.load_tmdb(&tmdb, NOW, PACE, || true).await.unwrap();
+        let nothing = Arc::new(Canned {
+            routes: vec![(
+                "/3/discover/".into(),
+                200,
+                r#"{"page":1,"total_pages":0,"total_results":0,"results":[]}"#.into(),
+            )],
+            ..Canned::default()
+        });
+        let empty = provider(&nothing).await;
+        let later = NOW + 8 * DAY;
+        let answer = lists.load_tmdb(&empty, later, PACE, || true).await;
+        assert!(answer.is_err());
+        assert_eq!(movies(&lists, "sintel").len(), 2, "still there");
+        // And asked for again, not only in a week.
+        lists.load_tmdb(&tmdb, later, PACE, || true).await.unwrap();
         assert_eq!(movies(&lists, "sintel").len(), 2);
     }
 

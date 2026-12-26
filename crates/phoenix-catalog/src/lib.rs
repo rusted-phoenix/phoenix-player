@@ -1886,6 +1886,38 @@ mod provider_tests {
     }
 
     #[tokio::test]
+    async fn titles_whose_details_fail_are_an_error_not_an_empty_answer() {
+        let rows =
+            r#"{"page":1,"total_pages":3,"results":[{"id":1,"title":"Sintel","vote_count":900}]}"#;
+        let c = tmdb_and_catalog(vec![
+            ("/3/search/person", 200, r#"{"page":1,"results":[]}"#.into()),
+            ("/3/search/movie", 200, rows.into()),
+            ("/3/discover/movie", 200, rows.into()),
+            ("/3/movie/1", 503, String::new()),
+        ])
+        .await;
+        assert!(c.find_movies("sintel", 4).await.is_err(), "while typing");
+        assert!(
+            c.movies(&search_for("sintel")).await.is_err(),
+            "search page"
+        );
+        assert!(c.movies(&ListQuery::default()).await.is_err(), "browse");
+    }
+
+    #[tokio::test]
+    async fn titles_without_an_imdb_id_are_an_empty_answer() {
+        let rows = r#"{"page":1,"results":[{"id":1,"title":"Sintel"},{"id":2,"title":"Gone"}]}"#;
+        let c = tmdb_and_catalog(vec![
+            ("/3/search/person", 200, r#"{"page":1,"results":[]}"#.into()),
+            ("/3/search/movie", 200, rows.into()),
+            ("/3/movie/1", 200, r#"{"id":1,"title":"Sintel"}"#.into()),
+            ("/3/movie/2", 404, String::new()),
+        ])
+        .await;
+        assert!(c.find_movies("sintel", 4).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_search_on_cinemeta_adds_the_titles_on_the_device() {
         let metas = r#"{"metas":[{"id":"tt0000001","type":"movie","name":"Sintel"}]}"#;
         let (c, dir) = with_titles(

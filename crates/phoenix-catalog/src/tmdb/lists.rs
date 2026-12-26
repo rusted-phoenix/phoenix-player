@@ -1,5 +1,6 @@
 //! Browse lists, search, discovery listings and the Home rails on TMDB.
 
+use super::Details;
 use super::map::{self, FromDetails};
 use super::studios::{self, StudioIds};
 use super::theme_filters::theme_ids;
@@ -391,6 +392,24 @@ fn rank_found(text: &str, titles: Vec<ListItem>, listed: Vec<FoundTitle>) -> Vec
     found.into_iter().map(|(_, row)| row).collect()
 }
 
+/// The first `take` titles of what [`TmdbProvider::hydrate`] brought. None at
+/// all because requests failed is a failure too: an empty answer says that
+/// nothing fits, and an empty page ends its list.
+fn answered<T: FromDetails>(
+    (details, complete): &(Vec<Details>, bool),
+    take: usize,
+) -> Result<Vec<T>, CatalogError> {
+    let titles: Vec<T> = details
+        .iter()
+        .filter_map(T::from_details)
+        .take(take)
+        .collect();
+    if titles.is_empty() && !complete {
+        return Err(CatalogError::Upstream("no details of the titles".into()));
+    }
+    Ok(titles)
+}
+
 impl TmdbProvider {
     async fn page(
         &self,
@@ -475,12 +494,7 @@ impl TmdbProvider {
         let mut ids = map::row_ids(&merge_search(text, titles, person, full_name), kind);
         // Some have no IMDb id and drop out.
         ids.truncate(take.saturating_add(SPARE));
-        let (details, _) = self.hydrate(&ids, None).await;
-        Ok(details
-            .iter()
-            .filter_map(T::from_details)
-            .take(take)
-            .collect())
+        answered(&self.hydrate(&ids, None).await, take)
     }
 
     /// One browse page.
@@ -537,13 +551,11 @@ impl TmdbProvider {
                 (page < p.total_pages.min(MAX_PAGES) && !p.results.is_empty()).then_some(page + 1);
             (p.results, next)
         };
-        let (details, _) = self.hydrate(&map::row_ids(&rows, kind), None).await;
-        let items = details
-            .iter()
-            .filter_map(T::from_details)
-            .take(limit)
-            .collect();
-        Ok(Page { items, next_page })
+        let hydrated = self.hydrate(&map::row_ids(&rows, kind), None).await;
+        Ok(Page {
+            items: answered(&hydrated, limit)?,
+            next_page,
+        })
     }
 
     /// One discovery listing with ranking metadata (best effort: empty on failure).

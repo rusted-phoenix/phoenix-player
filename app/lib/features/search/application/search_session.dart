@@ -304,7 +304,10 @@ class SearchNotifier extends Notifier<SearchState> {
   }
 
   List<SearchSection> _sections(api.SearchHits? hits, List<SearchTopic> topics) {
-    List<SearchRow> rows(List<api.SearchTitleItem> titles) => [for (final t in titles) SearchTitleRow(t)];
+    // Catalogs can have a title twice.
+    final seen = <String>{};
+    List<SearchRow> rows(List<api.SearchTitleItem> titles) =>
+        [for (final t in titles) SearchTitleRow(t)].where((row) => seen.add(row.id)).toList();
     final movies = SearchSection(SearchSectionKind.movies, rows(hits?.movies ?? const []));
     final shows = SearchSection(SearchSectionKind.shows, rows(hits?.shows ?? const []));
     final showsFirst = hits?.showsFirst ?? false;
