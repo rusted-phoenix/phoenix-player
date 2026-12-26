@@ -158,9 +158,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     }
   }
 
+  /// Counts the torrents looked into: one that answers late must not put its
+  /// files under the next one.
+  int _inspection = 0;
+
   Future<void> _inspectFiles() async {
     final raw = _inputCtrl.text.trim();
     if (raw.isEmpty) return;
+    final inspection = ++_inspection;
     setState(() {
       _inspecting = true;
       _inspectError = null;
@@ -169,14 +174,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     });
     try {
       final listed = await stream.listTorrentFiles(magnetOrPath: raw);
-      if (mounted) {
+      if (mounted && inspection == _inspection) {
         setState(() {
           _listing = listed;
           _inspecting = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && inspection == _inspection) {
         setState(() {
           _inspectError = reportError('downloads.inspect', e, notify: false);
           _inspecting = false;

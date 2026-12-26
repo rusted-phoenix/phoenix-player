@@ -177,7 +177,6 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                         onTap: () => unawaited(
                           queueTorrentDownload(
                             context,
-                            ref,
                             source: selected,
                             fallbackTitle: m.title,
                           ),
@@ -243,7 +242,6 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                     onDownload: (s) => unawaited(
                       queueTorrentDownload(
                         context,
-                        ref,
                         source: s,
                         fallbackTitle: m.title,
                       ),

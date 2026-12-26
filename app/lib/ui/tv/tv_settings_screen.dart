@@ -203,14 +203,16 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       confirm: l.clearCache,
     );
     if (!ok || !mounted) return;
+    // Settings may be closed before it is done, `ref` fails then.
+    final app = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _clearing = true;
       _clearNotice = null;
     });
     try {
       final freed = await (widget.clearCacheAction ?? store.clearTorrentCache)();
-      ref.invalidate(cacheStatsProvider);
-      ref.invalidate(cachedTorrentHashesProvider);
+      app.invalidate(cacheStatsProvider);
+      app.invalidate(cachedTorrentHashesProvider);
       if (mounted) {
         setState(() => _clearNotice = freed > 0 ? l.cacheCleared(formatBytes(freed.toDouble())) : l.cacheAlreadyEmpty);
       }
@@ -659,13 +661,15 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
     required String confirm,
     required Future<void> Function() action,
   }) async {
-    if (!await confirmTv(context, title: title, body: body, confirm: confirm)) return;
+    if (!await confirmTv(context, title: title, body: body, confirm: confirm) || !mounted) return;
+    // Settings may be closed before it is done, `ref` fails then.
+    final app = ProviderScope.containerOf(context, listen: false);
     try {
       await action();
     } catch (_) {
       // Signed out locally either way; the status rows show the result.
     }
-    ref
+    app
       ..invalidate(traktStatusProvider)
       ..invalidate(openSubtitlesStatusProvider);
   }

@@ -212,6 +212,8 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   Future<void> _clearCache() async {
     final l = context.l10n;
     if (!await _confirmClearCache() || !mounted) return;
+    // Settings may be closed before it is done, `ref` fails then.
+    final app = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _clearing = true;
       _clearNotice = null;
@@ -219,8 +221,8 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     });
     try {
       final freed = await (widget.clearCacheAction ?? store.clearTorrentCache)();
-      ref.invalidate(cacheStatsProvider);
-      ref.invalidate(cachedTorrentHashesProvider);
+      app.invalidate(cacheStatsProvider);
+      app.invalidate(cachedTorrentHashesProvider);
       if (mounted) {
         setState(() {
           _clearNoticeIsError = false;

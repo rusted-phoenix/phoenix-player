@@ -373,7 +373,6 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                         onTap: () => unawaited(
                           queueTorrentDownload(
                             context,
-                            ref,
                             source: selected,
                             fallbackTitle: '${show.title} · $code',
                             season: activeEp.season,
@@ -527,7 +526,6 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                       onDownload: (s) => unawaited(
                         queueTorrentDownload(
                           context,
-                          ref,
                           source: s,
                           fallbackTitle: '${show.title} · $code',
                           season: activeEp.season,

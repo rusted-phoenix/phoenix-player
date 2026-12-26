@@ -39,6 +39,10 @@ also its release notes on GitHub.
 - Series that came from Trakt no longer say "0 seasons" in Favorites and Watched on Windows and macOS.
 - A double-click or double tap on a poster no longer presses a button of the page it opens. It could mark a movie as watched or add it to Favorites without you noticing.
 - An episode whose sources take a while no longer starts by itself when you went on to something else and came back later. A movie from Favorites, Watched or Continue Watching no longer opens over what you did meanwhile, or twice.
+- Favorites and watched titles from Trakt show up even if you leave Settings while the sync runs, for example right after you connected your account. The same goes for an account you signed out of and an emptied cache.
+- Addons imported from a link are no longer lost when you close the import window before it is done.
+- Windows and macOS: a download no longer reports an error when you leave the page before its torrent has answered.
+- Windows and macOS: on the Downloads page, the files of a torrent that answers late no longer appear under the one you opened after it.
 - Windows and macOS: every season of a long series can be picked. The season buttons ran out of the window when there were many, so the later ones were out of reach.
 - Android TV: the eye and heart no longer cover the name of a title that has no picture.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.

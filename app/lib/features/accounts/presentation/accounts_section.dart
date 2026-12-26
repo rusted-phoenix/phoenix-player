@@ -229,9 +229,17 @@ class _TraktCard extends ConsumerStatefulWidget {
 
 class _TraktCardState extends ConsumerState<_TraktCard> {
   final _clientId = TextEditingController();
+  /// For what goes on after this page is closed: `ref` fails then.
+  late final ProviderContainer _app;
   bool _editingKeys = false;
   bool _busy = false;
   String? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    _app = ProviderScope.containerOf(context, listen: false);
+  }
 
   @override
   void dispose() {
@@ -251,9 +259,9 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
     });
     try {
       await accounts.traktSaveClientId(clientId: id);
-      _clientId.clear();
-      ref.invalidate(traktStatusProvider);
+      _app.invalidate(traktStatusProvider);
       if (mounted) {
+        _clientId.clear();
         setState(() {
           _editingKeys = false;
           _notice = context.l10n.traktClientIdSaved(_secretStoreName(context.l10n));
@@ -282,7 +290,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
     });
     try {
       await accounts.traktClearClientId();
-      ref.invalidate(traktStatusProvider);
+      _app.invalidate(traktStatusProvider);
       if (mounted) {
         setState(() {
           _editingKeys = false;
@@ -302,7 +310,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
       barrierDismissible: false,
       builder: (_) => const _TraktConnectDialog(),
     );
-    ref.invalidate(traktStatusProvider);
+    _app.invalidate(traktStatusProvider);
     if (connected == true) await _sync();
   }
 
@@ -329,7 +337,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
     } catch (e) {
       if (mounted) setState(() => _notice = context.l10n.disconnectFailed(friendlyAccountError(e, operation: 'accounts.sign_out')));
     } finally {
-      ref.invalidate(traktStatusProvider);
+      _app.invalidate(traktStatusProvider);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -707,6 +715,8 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
   final _user = TextEditingController();
   final _pass = TextEditingController();
   final _apiKey = TextEditingController();
+  /// For what goes on after this page is closed: `ref` fails then.
+  late final ProviderContainer _app;
   bool _showApiKey = false;
   bool _busy = false;
   String? _notice;
@@ -714,6 +724,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
   @override
   void initState() {
     super.initState();
+    _app = ProviderScope.containerOf(context, listen: false);
     // Always fetch the latest daily download quota when Settings → Accounts opens.
     Future.microtask(() {
       if (mounted) ref.invalidate(openSubtitlesStatusProvider);
@@ -742,9 +753,9 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     });
     try {
       await accounts.opensubtitlesSaveApiKey(apiKey: enteredKey);
-      _apiKey.clear();
-      ref.invalidate(openSubtitlesStatusProvider);
+      _app.invalidate(openSubtitlesStatusProvider);
       if (mounted) {
+        _apiKey.clear();
         setState(() => _notice = context.l10n.osApiKeySaved);
       }
     } catch (e) {
@@ -779,9 +790,11 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
         password: pass,
         apiKey: enteredKey.isEmpty ? null : enteredKey,
       );
-      _pass.clear();
-      _apiKey.clear();
-      ref.invalidate(openSubtitlesStatusProvider);
+      _app.invalidate(openSubtitlesStatusProvider);
+      if (mounted) {
+        _pass.clear();
+        _apiKey.clear();
+      }
     } catch (e) {
       if (mounted) setState(() => _notice = context.l10n.signInFailed(friendlyAccountError(e, operation: 'accounts.sign_in')));
     } finally {
@@ -796,7 +809,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     } catch (e) {
       if (mounted) setState(() => _notice = context.l10n.signOutFailed(friendlyAccountError(e, operation: 'accounts.sign_out')));
     } finally {
-      ref.invalidate(openSubtitlesStatusProvider);
+      _app.invalidate(openSubtitlesStatusProvider);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -812,7 +825,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     } catch (e) {
       if (mounted) setState(() => _notice = context.l10n.couldNotClearKey(friendlyAccountError(e, operation: 'accounts.clear')));
     } finally {
-      ref.invalidate(openSubtitlesStatusProvider);
+      _app.invalidate(openSubtitlesStatusProvider);
       if (mounted) setState(() => _busy = false);
     }
   }

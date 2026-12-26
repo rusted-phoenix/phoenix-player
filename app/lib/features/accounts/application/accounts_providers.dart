@@ -20,15 +20,17 @@ final openSubtitlesStatusProvider = FutureProvider<accounts.OpenSubtitlesStatusI
 );
 
 /// Runs a two-way Trakt sync and reloads the local library so imported
-/// Favorites / Watched show up immediately. A failed sync may have ended an
+/// Favorites / Watched show up immediately, also when the page of [ref] is
+/// closed meanwhile (`ref` itself fails then). A failed sync may have ended an
 /// expired session, so the account status is read again then.
 Future<accounts.TraktSyncReportItem> runTraktSync(WidgetRef ref) async {
+  final app = ProviderScope.containerOf(ref.context, listen: false);
   try {
     final report = await accounts.traktSyncNow();
-    ref.read(libraryProvider.notifier).reload();
+    app.read(libraryProvider.notifier).reload();
     return report;
   } catch (_) {
-    ref.invalidate(traktStatusProvider);
+    app.invalidate(traktStatusProvider);
     rethrow;
   }
 }

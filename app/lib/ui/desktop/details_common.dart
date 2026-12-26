@@ -26,14 +26,15 @@ import '../../features/diagnostics/application/error_report.dart';
 /// Queues a torrent source in Downloads for background download without
 /// opening the player, and displays a sleek Cinema Noir status toast.
 Future<void> queueTorrentDownload(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   required SourceItem source,
   String? fallbackTitle,
   int? season,
   int? episode,
 }) async {
   final l = context.l10n;
+  // Not the page's `ref`: it fails when the page is left before the torrent answers.
+  final app = ProviderScope.containerOf(context, listen: false);
   final messenger = ScaffoldMessenger.maybeOf(context);
   messenger?.hideCurrentSnackBar();
   messenger?.showSnackBar(
@@ -66,8 +67,8 @@ Future<void> queueTorrentDownload(
       if (index == null) return;
       name = await queue(index);
     }
-    ref.invalidate(cachedTorrentHashesProvider);
-    ref.invalidate(cacheStatsProvider);
+    app.invalidate(cachedTorrentHashesProvider);
+    app.invalidate(cacheStatsProvider);
     if (!context.mounted) return;
     final display = name.trim().isNotEmpty
         ? name.trim()

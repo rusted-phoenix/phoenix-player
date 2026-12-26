@@ -328,13 +328,16 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
   }
 
   Future<void> _import() async {
+    // Not `ref` afterwards: it fails once the dialog is closed, and settings
+    // without the new addons would then be saved over them.
+    final settings = ref.read(settingsProvider.notifier);
     setState(() {
       _importing = true;
       _error = null;
     });
     try {
       final res = await sources_api.importSourcesJson(input: _inputCtrl.text);
-      ref.read(settingsProvider.notifier).reload(includeCatalog: res.catalogUpdated);
+      settings.reload(includeCatalog: res.catalogUpdated);
       if (!mounted) return;
       final l = context.l10n;
       final added = res.streamAddonsAdded + res.subtitleAddonsAdded;

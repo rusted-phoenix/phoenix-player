@@ -1212,7 +1212,7 @@ final rediscoverProvider = Provider<List<LibraryEntry>>((ref) {
 final cachedTorrentHashesProvider = FutureProvider<Set<String>>((ref) async {
   try {
     final managed = await stream_api.listActiveTorrents();
-    if (managed.any((t) => t.state == 'initializing')) {
+    if (ref.mounted && managed.any((t) => t.state == 'initializing')) {
       final timer = Timer(const Duration(seconds: 2), ref.invalidateSelf);
       ref.onDispose(timer.cancel);
     }
