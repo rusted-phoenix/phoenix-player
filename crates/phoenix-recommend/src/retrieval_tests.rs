@@ -209,6 +209,14 @@ async fn rows_asked_for_without_a_network_are_there_once_it_is_back() {
         up.store(true, Ordering::Relaxed);
 
         assert_eq!(picks(&rec, &history).await.len(), 1, "{known}");
+        // The last thing written: after it the folder stays removed.
+        for _ in 0..200 {
+            let saved = dir.saved();
+            if saved.is_some_and(|s| !s["subjects"].as_array().unwrap().is_empty()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 }
 
