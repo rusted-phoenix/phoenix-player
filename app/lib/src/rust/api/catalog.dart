@@ -56,6 +56,7 @@ Future<MoviePage> listMovies({
   String? genre,
   String? year,
   String? studio,
+  String? theme,
 }) => RustLib.instance.api.crateApiCatalogListMovies(
   page: page,
   sort: sort,
@@ -63,6 +64,7 @@ Future<MoviePage> listMovies({
   genre: genre,
   year: year,
   studio: studio,
+  theme: theme,
 );
 
 /// One page of shows. Pass 1 first, then the returned `next_page`.
@@ -73,6 +75,7 @@ Future<ShowPage> listShows({
   String? genre,
   String? year,
   String? studio,
+  String? theme,
 }) => RustLib.instance.api.crateApiCatalogListShows(
   page: page,
   sort: sort,
@@ -80,6 +83,7 @@ Future<ShowPage> listShows({
   genre: genre,
   year: year,
   studio: studio,
+  theme: theme,
 );
 
 /// A single movie with full metadata and torrents by IMDb id.

@@ -662,6 +662,47 @@ async fn send_once(
     crate::read_bounded_bytes(resp, crate::MAX_HTTP_BODY_BYTES).await
 }
 
+/// A movie of the title list as a search shows it: Cinemeta's own answers have
+/// no more either.
+pub(crate) fn listed_movie(t: crate::ListedTitle) -> Option<Movie> {
+    Some(Movie {
+        imdb_id: t.imdb_id?,
+        tmdb_id: t.tmdb_id,
+        title: t.title,
+        year: t.year,
+        release: Release::default(),
+        synopsis: String::new(),
+        runtime_minutes: None,
+        genres: Vec::new(),
+        rating: None,
+        certification: None,
+        trailer: None,
+        directors: Vec::new(),
+        cast: Vec::new(),
+        images: Images {
+            poster: t.poster,
+            fanart: None,
+        },
+        torrents: Vec::new(),
+    })
+}
+
+/// The same for a series.
+pub(crate) fn listed_show(t: crate::ListedTitle) -> Option<ShowSummary> {
+    Some(ShowSummary {
+        imdb_id: t.imdb_id?,
+        title: t.title,
+        year: t.year,
+        num_seasons: 0,
+        rating: None,
+        synopsis: None,
+        images: Images {
+            poster: t.poster,
+            fanart: None,
+        },
+    })
+}
+
 pub(crate) async fn fetch_movies(
     http: &reqwest::Client,
     cache: &Arc<ResponseCache>,

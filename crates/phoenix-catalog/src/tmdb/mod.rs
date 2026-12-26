@@ -16,12 +16,15 @@ mod rows;
 mod similar;
 mod studios;
 mod subjects;
+mod theme_filters;
 
 pub use similar::RetrievalSignals;
 pub use subjects::SubjectFacts;
+pub use theme_filters::Theme;
 
-pub(crate) use lists::genre_list;
+pub(crate) use lists::{genre_list, now, title_page_url};
 pub(crate) use studios::studio_list;
+pub(crate) use theme_filters::theme_list;
 
 /// Years Newest can show, newest first (from this year).
 pub(crate) fn years_now() -> Vec<String> {
@@ -247,7 +250,12 @@ impl TmdbProvider {
             || self.request(&url),
         )
         .await;
-        match res {
+        self.checked(res)
+    }
+
+    /// An answer with TMDB's refusals told apart. Notes a rejected token.
+    fn checked<T>(&self, answer: Result<T, CatalogError>) -> Result<T, CatalogError> {
+        match answer {
             Err(CatalogError::Http(e)) => match e.status().map(|s| s.as_u16()) {
                 Some(401) => {
                     if !self.rejected.swap(true, Ordering::AcqRel) {
@@ -263,6 +271,22 @@ impl TmdbProvider {
             },
             other => other,
         }
+    }
+
+    /// One answer that is not cached: hundreds of them would push out what the
+    /// screens use.
+    pub(crate) async fn get_once<T: serde::de::DeserializeOwned>(
+        &self,
+        url: &str,
+    ) -> Result<T, CatalogError> {
+        if self.is_rejected() {
+            return Err(CatalogError::Unauthorized);
+        }
+        let url = self.at(url);
+        let body =
+            cinemeta::request_bytes(&self.cooldown, &url, Some(TIMEOUT), || self.request(&url))
+                .await;
+        api::parse(&self.checked(body)?).map_err(catalog_error)
     }
 
     /// [`Self::get`] parsed as `T`.

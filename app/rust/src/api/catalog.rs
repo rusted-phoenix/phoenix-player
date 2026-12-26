@@ -195,6 +195,7 @@ fn query(
     genre: Option<String>,
     year: Option<String>,
     studio: Option<String>,
+    theme: Option<String>,
 ) -> ListQuery {
     ListQuery {
         page,
@@ -203,6 +204,7 @@ fn query(
         genre,
         year,
         studio,
+        theme,
         ..ListQuery::default()
     }
 }
@@ -220,9 +222,10 @@ pub async fn list_movies(
     genre: Option<String>,
     year: Option<String>,
     studio: Option<String>,
+    theme: Option<String>,
 ) -> Result<MoviePage> {
     let catalog = state()?.catalog.clone();
-    let q = query(page, sort, keywords, genre, year, studio);
+    let q = query(page, sort, keywords, genre, year, studio, theme);
     run(async move {
         let movies = catalog.movies(&q).await?;
         Ok(MoviePage {
@@ -241,9 +244,10 @@ pub async fn list_shows(
     genre: Option<String>,
     year: Option<String>,
     studio: Option<String>,
+    theme: Option<String>,
 ) -> Result<ShowPage> {
     let catalog = state()?.catalog.clone();
-    let q = query(page, sort, keywords, genre, year, studio);
+    let q = query(page, sort, keywords, genre, year, studio, theme);
     run(async move {
         let shows = catalog.shows(&q).await?;
         Ok(ShowPage {

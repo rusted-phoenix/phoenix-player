@@ -271,6 +271,12 @@ pub fn tv_seasons(id: u64, seasons: &[u32]) -> Vec<String> {
         .collect()
 }
 
+/// `/{kind}/{id}/external_ids`: only the IMDb id, without the details.
+#[must_use]
+pub fn external_ids(kind: Kind, id: u64) -> String {
+    build(&format!("/{}/{id}/external_ids", kind.path()), &[])
+}
+
 /// `/find/{imdb}` by IMDb id.
 #[must_use]
 pub fn find_imdb(imdb_id: &str) -> String {
