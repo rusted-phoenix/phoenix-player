@@ -496,6 +496,14 @@ impl TorrentStateLive {
                 Self::task_seed_peer_retry(Arc::downgrade(&state), every),
             );
         }
+        // PHOENIX PATCH: after an outage the peers that worked are tried again soon.
+        if let Some(every) = state.shared.options.lost_peer_retry_interval {
+            state.spawn(
+                debug_span!(parent: state.shared.span.clone(), "lost_peer_retry"),
+                format!("[{}]lost_peer_retry", state.shared.id),
+                Self::task_lost_peer_retry(Arc::downgrade(&state), every),
+            );
+        }
         Ok(state)
     }
 
@@ -1128,6 +1136,79 @@ impl TorrentStateLive {
             }
         }
         addrs.len()
+    }
+
+    /// PHOENIX PATCH: while no peer is left, tries those that have sent something again
+    /// every `every`, less often in a long outage (after a tenth of it, at most six times
+    /// `every`). Once one is back so is the network, and the others follow at once.
+    async fn task_lost_peer_retry(state: Weak<Self>, every: Duration) -> crate::Result<()> {
+        let (mut gone, mut waited) = (0u32, 0u32);
+        loop {
+            tokio::time::sleep(every).await;
+            let Some(state) = state.upgrade() else {
+                return Ok(());
+            };
+            let how_many = if state.peers.stats().live == 0 {
+                gone = gone.saturating_add(1);
+                waited += 1;
+                if waited < (gone / 10).clamp(1, 6) {
+                    continue;
+                }
+                20
+            } else if gone > 0 {
+                gone = 0;
+                usize::MAX
+            } else {
+                continue;
+            };
+            waited = 0;
+            if !state.is_finished_and_no_active_streams() {
+                let n = state.requeue_lost_peers(how_many);
+                if n > 0 {
+                    debug!(peers = n, "trying the peers that worked again");
+                }
+            }
+        }
+    }
+
+    /// PHOENIX PATCH: queues the peers that broke off and have sent something good, the best
+    /// `at_most` of them. Returns how many.
+    fn requeue_lost_peers(&self, at_most: usize) -> usize {
+        let mut lost: Vec<(u64, SocketAddr)> = self
+            .peers
+            .states
+            .iter()
+            .filter(|p| matches!(p.get_state(), PeerState::Dead))
+            .filter_map(|p| {
+                let sent = p.stats.counters.fetched_bytes.load(Ordering::Relaxed);
+                let addr = p.outgoing_address.filter(|a| *a == p.addr)?;
+                (sent > 0).then_some((sent, addr))
+            })
+            .collect();
+        if let Some(pieces) = &self.lock_read("requeue_lost_peers").pieces {
+            lost.retain(|(_, addr)| !pieces.is_banned(*addr));
+        }
+        lost.sort_unstable_by(|a, b| b.cmp(a));
+        lost.truncate(at_most);
+        let mut queued = 0;
+        for (_, addr) in lost {
+            let still_dead = self
+                .peers
+                .with_peer_mut(addr, "requeue_lost_peers", |p| {
+                    let dead = matches!(p.get_state(), PeerState::Dead);
+                    if dead {
+                        // Many failures in a row would make it forgotten for good.
+                        p.stats.reset_backoff();
+                        p.set_state(PeerState::Queued, &self.peers);
+                    }
+                    dead
+                })
+                .unwrap_or(false);
+            if still_dead && self.peer_queue_tx.send(addr).is_ok() {
+                queued += 1;
+            }
+        }
+        queued
     }
 
     pub(crate) fn reconnect_all_not_needed_peers(&self) {

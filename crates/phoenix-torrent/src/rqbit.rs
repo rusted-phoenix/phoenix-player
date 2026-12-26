@@ -51,6 +51,9 @@ const KILL_SWITCH_POLL: Duration = Duration::from_secs(1);
 /// librqbit): leechers come and go, and upstream tries each address only once.
 const SEED_RETRY_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
+/// How often the peers that worked are tried again while none is left (patched librqbit).
+const LOST_PEER_RETRY_INTERVAL: Duration = Duration::from_secs(10);
+
 /// librqbit's limit on blocking work (disk reads and writes). Every open librqbit
 /// stream also holds one slot for as long as it is open, and the read-ahead opens up
 /// to 32 per player connection, so librqbit's default of 8 would stall downloads.
@@ -206,6 +209,9 @@ pub struct EngineConfig {
     /// as upstream librqbit). Without it a shared torrent reaches each peer once and
     /// then uploads only to peers that connect to us.
     pub seed_retry_interval: Option<Duration>,
+    /// How often the peers that worked are tried again while none is left, so a stream goes
+    /// on soon after the network was gone (`None` = after minutes, as upstream librqbit).
+    pub lost_peer_retry_interval: Option<Duration>,
 }
 
 impl EngineConfig {
@@ -225,6 +231,7 @@ impl EngineConfig {
             kill_switch_interface: None,
             share_finished: false,
             seed_retry_interval: Some(SEED_RETRY_INTERVAL),
+            lost_peer_retry_interval: Some(LOST_PEER_RETRY_INTERVAL),
         }
     }
 }
@@ -455,6 +462,7 @@ impl RqbitEngine {
                     }),
                 fastresume: session_dir.is_some(),
                 seed_peer_retry_interval: config.seed_retry_interval,
+                lost_peer_retry_interval: config.lost_peer_retry_interval,
                 runtime_worker_threads: Some(BLOCKING_SLOTS),
                 ..Default::default()
             };

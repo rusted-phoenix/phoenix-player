@@ -153,6 +153,8 @@ pub struct Session {
     client_name_and_version: String,
     // PHOENIX PATCH: see `SessionOptions::seed_peer_retry_interval`.
     seed_peer_retry_interval: Option<Duration>,
+    // PHOENIX PATCH: see `SessionOptions::lost_peer_retry_interval`.
+    lost_peer_retry_interval: Option<Duration>,
 }
 
 /// A 40 character hex string is a v1 info hash. Checking the length alone
@@ -482,6 +484,12 @@ pub struct SessionOptions {
     /// `None` keeps the upstream behaviour.
     pub seed_peer_retry_interval: Option<Duration>,
 
+    /// PHOENIX PATCH: when every peer is gone, how often to try again those that have sent
+    /// something. Upstream waits longer after each failure (10 s, a minute, 6 minutes, an
+    /// hour), so after a few minutes without a network a download stood still for several
+    /// more. `None` keeps the upstream behaviour.
+    pub lost_peer_retry_interval: Option<Duration>,
+
     #[cfg(feature = "disable-upload")]
     pub disable_upload: bool,
 
@@ -518,6 +526,7 @@ impl Default for SessionOptions {
             trackers: HashSet::new(),
             peer_limit: None,
             seed_peer_retry_interval: None,
+            lost_peer_retry_interval: None,
             #[cfg(feature = "disable-upload")]
             disable_upload: false,
             disable_local_service_discovery: false,
@@ -836,6 +845,7 @@ impl Session {
                 peer_limit: opts.peer_limit,
                 client_name_and_version,
                 seed_peer_retry_interval: opts.seed_peer_retry_interval,
+                lost_peer_retry_interval: opts.lost_peer_retry_interval,
 
                 #[cfg(feature = "disable-upload")]
                 _disable_upload: opts.disable_upload,
@@ -1393,6 +1403,7 @@ impl Session {
                     initial_peers: opts.initial_peers.clone().unwrap_or_default(),
                     peer_limit: opts.peer_limit.or(self.peer_limit),
                     seed_peer_retry_interval: self.seed_peer_retry_interval,
+                    lost_peer_retry_interval: self.lost_peer_retry_interval,
                     #[cfg(feature = "disable-upload")]
                     _disable_upload: self._disable_upload,
                 },
