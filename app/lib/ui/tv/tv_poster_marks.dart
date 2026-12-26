@@ -42,6 +42,33 @@ class TvPosterMarks extends ConsumerWidget {
   }
 }
 
+/// A card's title in place of the art it has none of. With an [id] it stands
+/// above the eye and heart that [TvPosterMarks] shows for that title.
+class TvCardTitle extends ConsumerWidget {
+  const TvCardTitle({super.key, required this.title, this.id});
+
+  final String title;
+  final String? id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = this.id;
+    final marked = id != null && ref.watch(libraryProvider.select((l) => l.isWatched(id) || l.isFavorite(id)));
+    return Padding(
+      padding: EdgeInsets.fromLTRB(10, 10, 10, marked ? 8 + PosterMarkButton.size + 6 : 10),
+      child: Align(
+        alignment: Alignment.bottomLeft,
+        child: Text(
+          title,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
 /// "Upcoming" in the top-left corner, for cards with their title at the bottom.
 class TvTopUpcoming extends StatelessWidget {
   const TvTopUpcoming({super.key, required this.release, this.top = 8});

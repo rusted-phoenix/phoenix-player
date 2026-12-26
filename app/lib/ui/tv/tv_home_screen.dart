@@ -746,7 +746,9 @@ class _TvCardState extends State<_TvCard> {
               TvPosterMarks(id: item.entry.id, release: item.entry.stored.comesOut, hasArt: art != null)
             else
               TvTopUpcoming(release: item.entry.stored.comesOut),
-            if (landscape || art == null) ...[
+            if (art == null && !landscape && item.watch == null)
+              TvCardTitle(id: item.entry.id, title: item.title)
+            else if (landscape || art == null) ...[
               if (landscape)
                 const DecoratedBox(
                   decoration: BoxDecoration(

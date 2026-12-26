@@ -761,7 +761,7 @@ class _CardState extends State<_Card> {
                 : Stack(
                     fit: StackFit.expand,
                     children: [
-                      TvPosterArt(title: info.title, urls: [?info.poster, ?info.fanart]),
+                      TvPosterArt(id: info.id, title: info.title, urls: [?info.poster, ?info.fanart]),
                       TvPosterMarks(
                         id: info.id,
                         release: info.release,
