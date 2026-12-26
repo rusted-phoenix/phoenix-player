@@ -1,17 +1,22 @@
 import 'dart:async';
 
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
+import 'package:phoenix/features/browse/application/library_providers.dart' show UiMode, uiModeProvider;
+import 'package:phoenix/features/search/application/search_session.dart';
+import 'package:phoenix/features/search/application/search_topics.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
-import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
+import 'package:phoenix/ui/desktop/desktop_search_screen.dart';
 import 'package:phoenix/ui/tv/tv_keyboard.dart';
 import 'package:phoenix/ui/tv/tv_movie_screen.dart';
 import 'package:phoenix/ui/tv/tv_theme.dart';
 import 'package:phoenix/ui/tv/tv_widgets.dart';
 
+import 'support/search_backend.dart';
 import 'support/tv_app.dart';
 
 List<Object> _shows(int n) => [
@@ -30,6 +35,12 @@ BrowseAnswer _finds({int movies = 0, int shows = 0}) =>
     (q) => browsePage(q.kind == BrowseKind.movies ? tvMovies(movies) : _shows(shows), next: 2);
 
 const _search = '/home/search?q=open';
+
+List<Override> _searchWith(FakeSearchBackend backend) => [
+  uiModeProvider.overrideWithValue(UiMode.tv),
+  searchBackendProvider.overrideWithValue(backend),
+  searchThemesProvider.overrideWithValue(const [timeTravel, heist, superhero]),
+];
 
 String _path(GoRouter router) => router.routerDelegate.currentConfiguration.uri.path;
 
@@ -77,7 +88,7 @@ void main() {
     await finishTv(tester);
   });
 
-  testWidgets('two rows each; the rest is behind Show all, which opens the tab with the search', (tester) async {
+  testWidgets('two rows each; Show all opens the rest in place', (tester) async {
     final router = await pumpTvApp(tester, path: _search, answer: _finds(movies: 13, shows: 12));
     // Twelve fit; thirteen don't.
     expect(find.text('Show all movies'), findsOneWidget);
@@ -91,13 +102,17 @@ void main() {
     await tester.sendKeyUpEvent(remoteOk);
     await settleTv(tester);
     expect(find.text('Add to Favorites'), findsNothing);
-    if (_path(router) != '/movies') {
+    if (find.text('Show all movies').evaluate().isNotEmpty) {
       await pressTv(tester, remoteOk);
       await settleTv(tester);
     }
-    expect(_path(router), '/movies');
-    expect(find.text('Search: "open"'), findsOneWidget);
-    expect(tvFocusLabel(), 'tv-title-0');
+    expect(_path(router), '/home/search');
+    expect(find.text('Show all movies'), findsNothing);
+    // The remote stays where it was, on the title that took the tile's place.
+    expect(tvFocusLabel(), 'tv-title-11');
+    expect(_described(tester), 'Film 11');
+    await pressTv(tester, remoteDown);
+    expect(_described(tester), 'Film 12');
     await finishTv(tester);
   });
 
@@ -135,6 +150,15 @@ void main() {
   });
 
   group('while typing', () {
+    late FakeSearchBackend backend;
+    Future<GoRouter> open(WidgetTester tester, {int movies = 0, BrowseAnswer? answer}) {
+      backend = FakeSearchBackend(
+        device: (_) => foundHits(movies: [for (var i = 0; i < movies; i++) foundTitle('Found $i', tmdbId: i + 1)]),
+        opened: (id) async => tvMovie(id - 1, prefix: 'Found'),
+      );
+      return pumpTvApp(tester, path: '/home/search', answer: answer, extra: _searchWith(backend));
+    }
+
     Future<void> type(WidgetTester tester) async {
       expect(tvFocusLabel(), 'tv-search-box');
       await pressTv(tester, remoteOk);
@@ -144,10 +168,11 @@ void main() {
     }
 
     testWidgets('the first posters show above the keyboard', (tester) async {
-      await pumpTvApp(tester, path: '/home/search', answer: _finds(movies: 20, shows: 20));
+      await open(tester, movies: 6);
       await type(tester);
+      expect(backend.deviceAsked, [('q', 6)]);
       final keyboard = tester.getRect(find.byType(TvKeyboard));
-      final poster = tester.getRect(find.byWidgetPredicate((w) => w is TvPosterArt && w.title == 'Film 0'));
+      final poster = tester.getRect(find.byWidgetPredicate((w) => w is TvPosterArt && w.title == 'Found 0'));
       expect(keyboard.top - poster.top, greaterThan(poster.height * 0.7));
       expect(poster.top, greaterThan(tester.getRect(find.text('Movies')).bottom - 1));
       expect(find.byType(TvTitleBlock), findsNothing);
@@ -155,20 +180,100 @@ void main() {
       await backTv(tester);
       expect(find.byType(TvKeyboard), findsNothing);
       expect(tvFocusLabel(), 'tv-search-box');
+      expect(_described(tester), 'Found 0');
+      // The internet has not been asked: that is the last tile, or Search.
+      expect(backend.onlineAsked, isEmpty);
+      await finishTv(tester);
+    });
+
+    testWidgets('a title found here opens; Back returns to it and the letters', (tester) async {
+      await open(tester, movies: 6);
+      await type(tester);
+      await backTv(tester);
+      await pressTv(tester, remoteDown);
+      await pressTv(tester, remoteRight);
+      expect(_described(tester), 'Found 1');
+      await pressTv(tester, remoteOk);
+      await settleTv(tester);
+      expect(find.byType(TvMovieScreen), findsOneWidget);
+      await backTv(tester);
+      expect(_described(tester), 'Found 1');
+      expect(find.text('q'), findsOneWidget);
+      await finishTv(tester);
+    });
+
+    testWidgets('the last tile asks the internet', (tester) async {
+      final router = await open(tester, movies: 2, answer: _finds(movies: 3));
+      await type(tester);
+      await backTv(tester);
+      await pressTv(tester, remoteDown, 2);
+      expect(_described(tester), 'Search for “q”');
+      await pressTv(tester, remoteOk);
+      await settleTv(tester);
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search?q=q');
+      await pressTv(tester, remoteDown);
       expect(_described(tester), 'Film 0');
       await finishTv(tester);
     });
 
-    testWidgets('nothing found shows above the keyboard too', (tester) async {
-      await pumpTvApp(tester, path: '/home/search', answer: _finds());
+    testWidgets('nothing on this device: the internet is asked, and the way to search stays', (tester) async {
+      await open(tester);
       await type(tester);
+      expect(backend.onlineAsked, ['q']);
       final keyboard = tester.getRect(find.byType(TvKeyboard));
-      expect(
-        tester.getRect(find.text('Check the spelling or try the original title.')).bottom,
-        lessThan(keyboard.top),
-      );
+      expect(tester.getRect(find.text('Search for “q”')).top, lessThan(keyboard.top));
       await finishTv(tester);
     });
+  });
+
+  group('before typing', () {
+    testWidgets('themes are tiles; with both pages, one asks which', (tester) async {
+      BrowseQuery? last;
+      final router = await pumpTvApp(
+        tester,
+        path: '/home/search',
+        answer: (q) {
+          last = q;
+          return browsePage(tvMovies(5));
+        },
+        extra: _searchWith(FakeSearchBackend()),
+      );
+      expect(tvFocusLabel(), 'tv-search-box');
+      expect(find.text('Popular themes'), findsOneWidget);
+      expect(find.text('Trending'), findsNothing, reason: 'Home has no trending titles here');
+      await pressTv(tester, remoteDown);
+      expect(_described(tester), 'Time travel');
+      await pressTv(tester, remoteOk);
+      await settleTv(tester);
+      expect(_path(router), '/home/search');
+      expect(find.text('Movies'), findsWidgets);
+      // Series is the second choice.
+      await pressTv(tester, remoteDown);
+      await pressTv(tester, remoteOk);
+      await settleTv(tester);
+      expect(_path(router), '/shows');
+      expect((last?.kind, last?.theme), (BrowseKind.shows, 'time-travel'));
+      expect(find.textContaining('Time travel'), findsOneWidget);
+      await finishTv(tester);
+    });
+  });
+
+  testWidgets('without the internet: what this device knows, and a way to try again', (tester) async {
+    await pumpTvApp(
+      tester,
+      path: _search,
+      answer: (q) => throw Exception('offline'),
+      extra: _searchWith(
+        FakeSearchBackend(device: (_) => foundHits(movies: [foundTitle('Known', imdbId: 'tt9000201', tmdbId: 1)])),
+      ),
+    );
+    expect(_described(tester), 'Known');
+    expect(find.textContaining('may be missing'), findsOneWidget);
+    await pressTv(tester, remoteDown);
+    expect(_described(tester), 'Known');
+    await pressTv(tester, remoteRight);
+    expect(_described(tester), 'Retry');
+    await finishTv(tester);
   });
 
   testWidgets('results that failed to load can be tried again', (tester) async {

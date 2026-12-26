@@ -12,6 +12,7 @@ import '../features/browse/application/library_providers.dart';
 import '../features/browse/application/release.dart';
 import '../features/downloads/application/drop_providers.dart';
 import '../features/player/presentation/player_screen.dart';
+import '../features/search/presentation/search_actions.dart' show kMobileSearchRoute;
 import '../features/update/presentation/update_notice_host.dart';
 import '../l10n/l10n.dart';
 import '../src/rust/api/catalog.dart' as catalog;
@@ -22,12 +23,14 @@ import '../ui/desktop/desktop_downloads_screen.dart';
 import '../ui/desktop/desktop_drop_host.dart';
 import '../ui/desktop/desktop_home_screen.dart';
 import '../ui/desktop/desktop_movie_details.dart';
+import '../ui/desktop/desktop_search_screen.dart';
 import '../ui/desktop/desktop_settings_screen.dart';
 import '../ui/desktop/desktop_shell.dart';
 import '../ui/desktop/desktop_show_details.dart';
 import '../ui/mobile/mobile_browse_screen.dart';
 import '../ui/mobile/mobile_details_screens.dart';
 import '../ui/mobile/mobile_home_screen.dart';
+import '../ui/mobile/mobile_search_screen.dart';
 import '../ui/mobile/mobile_shell.dart';
 import '../ui/theme/phoenix_focus.dart';
 import '../ui/theme/phoenix_frost_backdrop.dart';
@@ -95,8 +98,7 @@ GoRouter createPhoenixRouter(UiMode mode) {
                     : const MobileHomeScreen(),
           ),
           routes: [
-            // Header search from Home, Favorites or Watched (desktop):
-            // movies and series together.
+            // The search page of desktop and TV: movies and series together.
             GoRoute(
               path: 'search',
               pageBuilder: (_, state) => NoTransitionPage(
@@ -152,6 +154,25 @@ GoRouter createPhoenixRouter(UiMode mode) {
         ),
       ],
     ),
+    // Phones search in a tab of their own.
+    if (!isDesktop)
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: kMobileSearchRoute,
+            pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const MobileSearchScreen()),
+            routes: [
+              GoRoute(
+                path: 'results',
+                pageBuilder: (_, state) => subpage(
+                  state.pageKey,
+                  MobileSearchResultsScreen(query: state.uri.queryParameters['q'] ?? ''),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     StatefulShellBranch(
       routes: [
         GoRoute(

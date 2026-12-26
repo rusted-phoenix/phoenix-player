@@ -140,8 +140,11 @@ Future<void> configureDesktopWindow() async {
   }
 }
 
-/// Wraps a desktop header region so dragging empty space moves the native
-/// window and double-clicking toggles maximize/restore.
+/// Wraps a desktop header region so dragging it moves the native window and
+/// double-clicking its empty space toggles maximize/restore.
+///
+/// The double click is only heard behind [child]: around it, every click on
+/// one of its buttons would wait 300 ms for a second one.
 class DesktopWindowDragArea extends StatelessWidget {
   const DesktopWindowDragArea({super.key, required this.child});
 
@@ -150,7 +153,19 @@ class DesktopWindowDragArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isDesktopHost) return child;
-    return DragToMoveArea(child: child);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onPanStart: (_) => WindowManager.instance.getCurrent()?.startDragging(),
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          // Not const: the compiler refuses this constructor there.
+          // ignore: prefer_const_constructors, prefer_const_literals_to_create_immutables
+          Positioned.fill(child: DragToMoveArea(child: const SizedBox.expand())),
+          child,
+        ],
+      ),
+    );
   }
 }
 
@@ -359,17 +374,20 @@ class DesktopDetailTopBar extends StatelessWidget {
               Expanded(
                 child: title == null
                     ? const SizedBox.shrink()
-                    : Text(
-                        title!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: PhoenixColors.textPrimary,
-                          fontSize: PhoenixType.title,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.3,
-                          // Readable over artwork and video too.
-                          shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                    // Part of the title bar: a double click goes through it.
+                    : IgnorePointer(
+                        child: Text(
+                          title!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: PhoenixColors.textPrimary,
+                            fontSize: PhoenixType.title,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            // Readable over artwork and video too.
+                            shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                          ),
                         ),
                       ),
               ),

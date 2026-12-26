@@ -2237,7 +2237,7 @@ abstract class AppLocalizations {
   /// No description provided for @shortcutSearch.
   ///
   /// In en, this message translates to:
-  /// **'Search movies or series'**
+  /// **'Search'**
   String get shortcutSearch;
 
   /// No description provided for @shortcutSettings.
@@ -4742,13 +4742,13 @@ abstract class AppLocalizations {
   /// **'Search'**
   String get searchEyebrow;
 
-  /// Search results: opens the Movies tab filtered by the same search.
+  /// Search results: shows the rest of the movies found.
   ///
   /// In en, this message translates to:
   /// **'Show all movies'**
   String get searchShowAllMovies;
 
-  /// Search results: opens the Series tab filtered by the same search.
+  /// Search results: shows the rest of the series found.
   ///
   /// In en, this message translates to:
   /// **'Show all series'**
@@ -6420,6 +6420,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Upcoming · {date}'**
   String upcomingOn(String date);
+
+  /// Hint in the search field (TMDB mode, where themes can be searched).
+  ///
+  /// In en, this message translates to:
+  /// **'Movies, series, themes…'**
+  String get searchFieldHint;
+
+  /// Search results from the user's own library.
+  ///
+  /// In en, this message translates to:
+  /// **'Your titles'**
+  String get searchYourTitles;
+
+  /// Search before typing: subjects such as Time travel the user watches.
+  ///
+  /// In en, this message translates to:
+  /// **'Themes you watch'**
+  String get searchThemesYouWatch;
+
+  /// Search before typing: subjects such as Time travel, shown when the app knows none the user watches.
+  ///
+  /// In en, this message translates to:
+  /// **'Popular themes'**
+  String get searchPopularThemes;
+
+  /// Search results that mix themes, genres and studios to browse by.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse'**
+  String get searchBrowse;
+
+  /// Search results: film studios and networks.
+  ///
+  /// In en, this message translates to:
+  /// **'Studios'**
+  String get searchStudios;
+
+  /// Search before typing: popular movies and series.
+  ///
+  /// In en, this message translates to:
+  /// **'Trending'**
+  String get searchTrending;
+
+  /// At the end of a search result: it is a movie.
+  ///
+  /// In en, this message translates to:
+  /// **'Movie'**
+  String get searchTypeMovie;
+
+  /// At the end of a search result: it is one series.
+  ///
+  /// In en, this message translates to:
+  /// **'Series'**
+  String get searchTypeSeries;
+
+  /// Last row of the search: opens the search page for the typed text.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for “{text}”'**
+  String searchFor(String text);
+
+  /// How much of a started movie or episode is left.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min left'**
+  String searchMinutesLeft(String minutes);
+
+  /// What Enter does with a theme; page is Movies or Series.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in {page}'**
+  String searchOpenIn(String page);
+
+  /// Asked after choosing a theme that has both.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies or series?'**
+  String get searchMoviesOrSeries;
+
+  /// Search page: shown above the titles this device knows when the online search failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Search didn\'t answer completely, so some titles may be missing.'**
+  String get searchSomeMissing;
+
+  /// Search button tooltip; shortcut is the key combination, e.g. Ctrl+S or ⌘S.
+  ///
+  /// In en, this message translates to:
+  /// **'Search ({shortcut})'**
+  String searchTooltip(String shortcut);
+
+  /// Removes the theme that filters the Movies or Series page.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove theme'**
+  String get removeTheme;
 }
 
 class _AppLocalizationsDelegate

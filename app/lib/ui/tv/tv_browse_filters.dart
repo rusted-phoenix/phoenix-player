@@ -125,6 +125,14 @@ class _Filters extends ConsumerWidget {
           label: (key) => studioNameOf(picked(key), studios) ?? l.filterAllStudios,
           onChanged: (key) => notifier.setStudio(picked(key)),
         ),
+      // Picked in the search; OK removes it.
+      if (filter.toQuery(kind, tmdb: tmdb).theme case final theme?)
+        TvActionRow(
+          key: const ValueKey('theme'),
+          title: '${l.removeTheme}: ${themeLabel(l, theme) ?? theme}',
+          icon: Icons.close_rounded,
+          onPressed: () => notifier.setTheme(null),
+        ),
     ];
     return _FiltersPanel(rows: rows, onReset: notifier.reset);
   }

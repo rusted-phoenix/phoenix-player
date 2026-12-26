@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/browse/application/title_details.dart';
+import '../../features/search/application/search_session.dart' show SearchRow;
+import '../../features/search/presentation/search_row_view.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart' show BrowseEndListener;
@@ -46,7 +48,8 @@ const _restDelay = Duration(milliseconds: 220);
 class TvTitleSection {
   const TvTitleSection({required this.items, this.heading, this.tile});
 
-  /// [MovieItem]s, [ShowItem]s or [LibraryEntry]s.
+  /// [MovieItem]s, [ShowItem]s, [LibraryEntry]s, title rows of the search
+  /// ([SearchRow]) or [TvTitleTile]s.
   final List<Object> items;
   final String? heading;
 
@@ -54,7 +57,8 @@ class TvTitleSection {
   final TvTitleTile? tile;
 }
 
-/// A card that does something else than open a title ("Show all movies").
+/// A card that does something else than open a title ("Show all movies", a
+/// theme).
 class TvTitleTile {
   const TvTitleTile({required this.icon, required this.label, required this.onPressed});
 
@@ -132,6 +136,7 @@ class _Cell {
     MovieItem m => m.imdbId,
     ShowItem s => s.imdbId,
     LibraryEntry e => e.id,
+    SearchRow r => r.id,
     _ => 'tile:${tile?.label}',
   };
 }
@@ -289,13 +294,13 @@ class _TvTitlePageState extends State<TvTitlePage> {
           ),
         );
         for (var i = first; i < math.min(count, first + kTvTitleColumns); i++) {
-          final isTitle = i < section.items.length;
+          final item = i < section.items.length ? section.items[i] : section.tile;
           cells.add(
             _Cell(
               row: rows.length - 1,
               column: i - first,
-              item: isTitle ? section.items[i] : null,
-              tile: isTitle ? null : section.tile,
+              item: item is TvTitleTile ? null : item,
+              tile: item is TvTitleTile ? item : null,
             ),
           );
         }
@@ -546,6 +551,10 @@ TitleKey? _missingOf(Object? item) => switch (item) {
   LibraryEntry e when e.movie != null => _missingOf(e.movie),
   LibraryEntry e when e.show != null => _missingOf(e.show),
   LibraryEntry e => (id: e.id, isMovie: e.isMovie),
+  SearchRow r => switch (searchRowImdbId(r)) {
+    final id? => (id: id, isMovie: searchRowIsMovie(r)),
+    null => null,
+  },
   _ => null,
 };
 
@@ -603,6 +612,15 @@ class _TitleInfo {
       poster: e.poster,
       fanart: e.fanart,
       release: e.stored.comesOut,
+    ),
+    SearchRow r => _TitleInfo(
+      id: searchRowImdbId(r) ?? r.id,
+      title: searchRowTitle(l, r),
+      meta: [
+        if (searchRowArt(r).year case final year?) '$year',
+        ?searchRowNote(l, r),
+      ],
+      poster: searchRowArt(r).poster,
     ),
     _ => throw ArgumentError.value(item),
   };

@@ -17,7 +17,7 @@ import '../theme/phoenix_menu.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_media_card.dart';
 import 'details_common.dart' show FilterPill;
-import 'desktop_shell.dart' show BrowseSortMenu, BrowseStudioMenu, BrowseYearMenu;
+import 'desktop_shell.dart' show BrowseSortMenu, BrowseStudioMenu, BrowseThemeChip, BrowseYearMenu;
 import 'desktop_wallpaper.dart';
 import '../../l10n/l10n.dart';
 import '../../features/diagnostics/application/error_report.dart';
@@ -35,16 +35,21 @@ Future<void> openLibraryEntry(BuildContext context, LibraryEntry entry) async {
     return;
   }
   if (entry.isMovie) {
-    try {
-      final full = await catalog.movieDetail(imdbId: entry.id);
-      if (context.mounted) {
-        final container = ProviderScope.containerOf(context, listen: false);
-        container.read(freshReleasesProvider.notifier).note(full, listed: entry.stored.release);
-        await context.push('/movie', extra: full);
-      }
-    } catch (e) {
-      reportError('browse', e, describe: (reason) => currentL10n.couldNotLoadTitle(entry.title, reason));
-    }
+    final full = await loadStoredMovie(ProviderScope.containerOf(context, listen: false), entry.stored);
+    if (full != null && context.mounted) await context.push('/movie', extra: full);
+  }
+}
+
+/// The full movie behind a saved one; `null` after telling the user that it
+/// couldn't be loaded.
+Future<MovieItem?> loadStoredMovie(ProviderContainer container, StoredMediaItem stored) async {
+  try {
+    final full = await catalog.movieDetail(imdbId: stored.imdbId);
+    container.read(freshReleasesProvider.notifier).note(full, listed: stored.release);
+    return full;
+  } catch (e) {
+    reportError('browse', e, describe: (reason) => currentL10n.couldNotLoadTitle(stored.title, reason));
+    return null;
   }
 }
 
@@ -213,6 +218,13 @@ class DesktopBrowseScreen extends ConsumerWidget {
                         ],
                       ),
                     ),
+                    if (query.theme case final theme?) ...[
+                      BrowseThemeChip(
+                        label: themeLabel(l, theme) ?? theme,
+                        onRemove: () => filterNotifier.setTheme(null),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     if (studios.isNotEmpty) ...[
                       BrowseStudioMenu(
                         studios: studios,
@@ -538,174 +550,6 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
             ),
           ),
       ],
-    );
-  }
-}
-
-/// Search results for the header search on Home, Favorites and Watched:
-/// movies and series together, two rows each, with "Show all" into the tab.
-class DesktopSearchScreen extends ConsumerWidget {
-  const DesktopSearchScreen({super.key, required this.query});
-
-  final String query;
-
-  /// Rows of posters shown per kind before "Show all".
-  static const _rows = 2;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l = context.l10n;
-    final q = query.trim();
-    final movies = ref.watch(browseProvider(searchQuery(BrowseKind.movies, q)));
-    final shows = ref.watch(browseProvider(searchQuery(BrowseKind.shows, q)));
-    final bothEmpty = (movies.value?.items.isEmpty ?? false) && (shows.value?.items.isEmpty ?? false);
-
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            PhoenixMetrics.pageGutter,
-            ShellPageInset.of(context),
-            PhoenixMetrics.pageGutter,
-            6,
-          ),
-          sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SetShellWallpaper(
-                  tab: '/home/search',
-                  url: () {
-                    final first = movies.value?.items.firstOrNull ?? shows.value?.items.firstOrNull;
-                    return first == null ? null : browseFanartOf(first) ?? browsePosterOf(first);
-                  }(),
-                ),
-                PhoenixEyebrow(l.searchEyebrow),
-                const SizedBox(height: 4),
-                Text(
-                  l.searchHeading(q),
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.display,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.8,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        if (bothEmpty)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: DesktopEmptyState(
-              icon: Icons.search_off_rounded,
-              title: l.nothingFound,
-              hint: l.searchNoResultsHint,
-            ),
-          )
-        else ...[
-          _section(context, ref, BrowseKind.movies, movies, q),
-          _section(context, ref, BrowseKind.shows, shows, q),
-          const SliverToBoxAdapter(child: SizedBox(height: 40)),
-        ],
-      ],
-    );
-  }
-
-  Widget _section(
-    BuildContext context,
-    WidgetRef ref,
-    BrowseKind kind,
-    AsyncValue<BrowsePage> page,
-    String q,
-  ) {
-    final l = context.l10n;
-    final title = kind == BrowseKind.movies ? l.navMovies : l.navSeries;
-    final items = page.value?.items ?? const <Object>[];
-    if (page.hasValue && items.isEmpty) return const SliverToBoxAdapter(child: SizedBox.shrink());
-
-    return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 22, PhoenixMetrics.pageGutter, 0),
-      sliver: SliverLayoutBuilder(
-        builder: (context, constraints) {
-          // Same column count as the browse grid's delegate below.
-          final columns = math.max(1, (constraints.crossAxisExtent / (192 + 18)).ceil());
-          final shown = items.take(columns * _rows).toList();
-          // Only when results overflow the rows shown: the catalog's `hasMore`
-          // is true for any non-empty page, even a page of two.
-          final more = items.length > shown.length;
-          return SliverMainAxisGroup(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Row(
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          color: PhoenixColors.textPrimary,
-                          fontSize: PhoenixType.lead,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (more)
-                        TextButton.icon(
-                          onPressed: () {
-                            ref.read(browseFilterProvider(kind).notifier).setKeywords(q);
-                            context.go(kind == BrowseKind.movies ? '/movies' : '/shows');
-                          },
-                          style: phoenixTextButtonStyle(),
-                          iconAlignment: IconAlignment.end,
-                          icon: const Icon(Icons.chevron_right_rounded, size: 16),
-                          label: Text(
-                            kind == BrowseKind.movies ? l.searchShowAllMovies : l.searchShowAllSeries,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              if (page.isLoading && items.isEmpty)
-                const SliverToBoxAdapter(
-                  child: SizedBox(
-                    height: 120,
-                    child: Center(
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: PhoenixColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              else if (page.hasError && items.isEmpty)
-                SliverToBoxAdapter(
-                  child: Text(
-                    '${page.error}',
-                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                  ),
-                )
-              else
-                SliverGrid.builder(
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 192,
-                    childAspectRatio: 166 / 292,
-                    crossAxisSpacing: 18,
-                    mainAxisSpacing: 26,
-                  ),
-                  itemCount: shown.length,
-                  itemBuilder: (context, i) => buildBrowseCard(context, shown[i]),
-                ),
-            ],
-          );
-        },
-      ),
     );
   }
 }

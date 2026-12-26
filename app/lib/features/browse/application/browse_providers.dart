@@ -17,11 +17,12 @@ typedef BrowseQuery = ({
   String? genre,
   String? year,
   String? studio,
+  String? theme,
 });
 
 /// The query of a search for [keywords]: it ignores every filter.
 BrowseQuery searchQuery(BrowseKind kind, String keywords) =>
-    (kind: kind, keywords: keywords, sort: SortBy.popular, genre: null, year: null, studio: null);
+    (kind: kind, keywords: keywords, sort: SortBy.popular, genre: null, year: null, studio: null, theme: null);
 
 /// Available genres for movies or shows, sorted by title count.
 final genresProvider = FutureProvider.family<List<GenreItem>, BrowseKind>(
@@ -101,6 +102,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
           genre: query.genre,
           year: query.year,
           studio: query.studio,
+          theme: query.theme,
         );
         if (keywords == null) prefetchThemes(p.items.map((m) => m.imdbId), movies: true);
         return (items: List<Object>.of(p.items), nextPage: p.nextPage);
@@ -112,6 +114,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
           genre: query.genre,
           year: query.year,
           studio: query.studio,
+          theme: query.theme,
         );
         if (keywords == null) prefetchThemes(p.items.map((s) => s.imdbId), movies: false);
         return (items: List<Object>.of(p.items), nextPage: p.nextPage);

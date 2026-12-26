@@ -9,9 +9,11 @@ import 'package:material_ui/material_ui.dart';
 import '../desktop/desktop_wallpaper.dart' show shellWallpaperProvider, wallpaperKeyFor;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
+import 'mobile_search_screen.dart' show searchTabTapsProvider;
 import 'mobile_widgets.dart' show MobileAndroidNavScrim;
 import '../../features/accounts/application/accounts_providers.dart' show traktAutoSyncProvider;
 import '../../features/browse/application/library_providers.dart' show savedReleasesProvider;
+import '../../features/search/presentation/search_actions.dart' show kMobileSearchRoute;
 import '../../l10n/l10n.dart';
 
 /// Height of the floating tab dock.
@@ -59,6 +61,7 @@ class MobileLiquidGlassShell extends ConsumerStatefulWidget {
     (path: '/home', label: _tabHome, icon: Icons.auto_awesome_rounded),
     (path: '/movies', label: _tabMovies, icon: Icons.movie_rounded),
     (path: '/shows', label: _tabSeries, icon: Icons.live_tv_rounded),
+    (path: kMobileSearchRoute, label: _tabSearch, icon: Icons.search_rounded),
     // Library = Favorites (heart on details) + Watched (eye), so not a bookmark icon.
     (path: '/favorites', label: _tabLibrary, icon: Icons.video_library_rounded),
   ];
@@ -99,8 +102,8 @@ class _MobileLiquidGlassShellState extends ConsumerState<MobileLiquidGlassShell>
 
   int get _index {
     final location = widget.location;
-    if (location.startsWith('/watched')) return 3;
-    final i = MobileLiquidGlassShell._tabs.indexWhere((t) => location.startsWith(t.path));
+    final path = location.startsWith('/watched') ? '/favorites' : location;
+    final i = MobileLiquidGlassShell._tabs.indexWhere((t) => path.startsWith(t.path));
     return i < 0 ? 0 : i;
   }
 
@@ -144,7 +147,12 @@ class _MobileLiquidGlassShellState extends ConsumerState<MobileLiquidGlassShell>
                   tabs: MobileLiquidGlassShell._tabs,
                   activeIndex: active,
                   compact: compact,
-                  onSelect: (i) => context.go(MobileLiquidGlassShell._tabs[i].path),
+                  onSelect: (i) {
+                    final path = MobileLiquidGlassShell._tabs[i].path;
+                    context.go(path);
+                    // A second tap on Search starts a new one.
+                    if (i == active && path == kMobileSearchRoute) ref.read(searchTabTapsProvider.notifier).add();
+                  },
                 ),
               ),
             ),
@@ -252,14 +260,18 @@ class _LiquidGlassTab extends StatelessWidget {
                     ? const SizedBox(width: double.infinity)
                     : Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.clip,
-                          style: TextStyle(
-                            color: ink,
-                            fontSize: PhoenixType.micro,
-                            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        // Five tabs on a narrow phone: a long name ("Bibliothèque")
+                        // gets a little smaller rather than cut.
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: PhoenixType.micro,
+                              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                            ),
                           ),
                         ),
                       ),
@@ -275,4 +287,5 @@ class _LiquidGlassTab extends StatelessWidget {
 String _tabHome(AppLocalizations l) => l.navHome;
 String _tabMovies(AppLocalizations l) => l.navMovies;
 String _tabSeries(AppLocalizations l) => l.navSeries;
+String _tabSearch(AppLocalizations l) => l.searchEyebrow;
 String _tabLibrary(AppLocalizations l) => l.library;

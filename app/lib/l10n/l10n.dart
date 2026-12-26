@@ -96,8 +96,9 @@ String showStatusLabel(AppLocalizations l, String status) {
   };
 }
 
-/// Only known concept keys have a localized caption.
-String _pickTheme(AppLocalizations l, String key, String fallback) => switch (key) {
+/// Translated name of a theme ("time-travel" → "Time travel"), `null` for one
+/// without a name.
+String? themeLabel(AppLocalizations l, String key) => switch (key) {
   'psychological-thriller' => l.pickThemePsychologicalThriller,
   'mind-bending' => l.pickThemeMindBending,
   'revenge' => l.pickThemeRevenge,
@@ -187,7 +188,7 @@ String _pickTheme(AppLocalizations l, String key, String fallback) => switch (ke
   'theatre' => l.pickThemeTheatre,
   'fashion' => l.pickThemeFashion,
   'college' => l.pickThemeCollege,
-  _ => fallback,
+  _ => null,
 };
 
 /// Translated "why this pick" line for a personal recommendation. [kind] and
@@ -208,7 +209,7 @@ String pickReasonLabel(
     'blend' when values.length == 2 => l.reasonBlend(genreLabel(l, first), genreLabel(l, values.last)),
     'gem' when first.isNotEmpty => l.reasonGem(genreLabel(l, first)),
     'recent' when first.isNotEmpty => l.reasonRecent(genreLabel(l, first)),
-    'theme' when first.isNotEmpty => l.reasonTheme(_pickTheme(l, first, fallback)),
+    'theme' when first.isNotEmpty => l.reasonTheme(themeLabel(l, first) ?? fallback),
     'from' when first.isNotEmpty => l.reasonFrom(first),
     'starring' when first.isNotEmpty => l.reasonStarring(first),
     'genres' when values.isNotEmpty =>
@@ -246,7 +247,7 @@ String pickReasonShort(
     'because_you_liked' when first.isNotEmpty => l.pickLike(shortTitle(first)),
     'based_on' when values.length == 2 => '${shortTitle(first)} · ${shortTitle(values.last)}',
     'blend' when values.length == 2 => '${genreLabel(l, first)} + ${genreLabel(l, values.last)}',
-    'theme' when first.isNotEmpty => _pickTheme(l, first, fallback),
+    'theme' when first.isNotEmpty => themeLabel(l, first) ?? fallback,
     _ => pickReasonLabel(l, kind, values, fallback),
   };
 }

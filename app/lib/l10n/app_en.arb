@@ -907,7 +907,7 @@
   "keyDragDrop": "Drag & drop",
   "shortcutBack": "Go back or close panel / dialog",
   "shortcutMouseBack": "Navigate back to previous screen",
-  "shortcutSearch": "Search movies or series",
+  "shortcutSearch": "Search",
   "shortcutSettings": "Open Settings",
   "shortcutToggleHelp": "Toggle this shortcuts reference",
   "shortcutPlayPause": "Play / Pause",
@@ -2125,11 +2125,11 @@
   },
   "searchShowAllMovies": "Show all movies",
   "@searchShowAllMovies": {
-    "description": "Search results: opens the Movies tab filtered by the same search."
+    "description": "Search results: shows the rest of the movies found."
   },
   "searchShowAllSeries": "Show all series",
   "@searchShowAllSeries": {
-    "description": "Search results: opens the Series tab filtered by the same search."
+    "description": "Search results: shows the rest of the series found."
   },
   "searchNoResultsHint": "Check the spelling or try the original title.",
   "libraryBrowseMovies": "Browse movies",
@@ -2821,5 +2821,89 @@
         "type": "String"
       }
     }
+  },
+  "searchFieldHint": "Movies, series, themes…",
+  "@searchFieldHint": {
+    "description": "Hint in the search field (TMDB mode, where themes can be searched)."
+  },
+  "searchYourTitles": "Your titles",
+  "@searchYourTitles": {
+    "description": "Search results from the user's own library."
+  },
+  "searchThemesYouWatch": "Themes you watch",
+  "@searchThemesYouWatch": {
+    "description": "Search before typing: subjects such as Time travel the user watches."
+  },
+  "searchPopularThemes": "Popular themes",
+  "@searchPopularThemes": {
+    "description": "Search before typing: subjects such as Time travel, shown when the app knows none the user watches."
+  },
+  "searchBrowse": "Browse",
+  "@searchBrowse": {
+    "description": "Search results that mix themes, genres and studios to browse by."
+  },
+  "searchStudios": "Studios",
+  "@searchStudios": {
+    "description": "Search results: film studios and networks."
+  },
+  "searchTrending": "Trending",
+  "@searchTrending": {
+    "description": "Search before typing: popular movies and series."
+  },
+  "searchTypeMovie": "Movie",
+  "@searchTypeMovie": {
+    "description": "At the end of a search result: it is a movie."
+  },
+  "searchTypeSeries": "Series",
+  "@searchTypeSeries": {
+    "description": "At the end of a search result: it is one series."
+  },
+  "searchFor": "Search for “{text}”",
+  "@searchFor": {
+    "description": "Last row of the search: opens the search page for the typed text.",
+    "placeholders": {
+      "text": {
+        "type": "String"
+      }
+    }
+  },
+  "searchMinutesLeft": "{minutes} min left",
+  "@searchMinutesLeft": {
+    "description": "How much of a started movie or episode is left.",
+    "placeholders": {
+      "minutes": {
+        "type": "String"
+      }
+    }
+  },
+  "searchOpenIn": "Open in {page}",
+  "@searchOpenIn": {
+    "description": "What Enter does with a theme; page is Movies or Series.",
+    "placeholders": {
+      "page": {
+        "type": "String"
+      }
+    }
+  },
+  "searchMoviesOrSeries": "Movies or series?",
+  "@searchMoviesOrSeries": {
+    "description": "Asked after choosing a theme that has both."
+  },
+  "searchSomeMissing": "Search didn't answer completely, so some titles may be missing.",
+  "@searchSomeMissing": {
+    "description": "Search page: shown above the titles this device knows when the online search failed."
+  },
+  "searchTooltip": "Search ({shortcut})",
+  "@searchTooltip": {
+    "description": "Search button tooltip; shortcut is the key combination, e.g. Ctrl+S or ⌘S.",
+    "placeholders": {
+      "shortcut": {
+        "type": "String"
+      }
+    }
+  },
+  "removeTheme": "Remove theme",
+  "@removeTheme": {
+    "description": "Removes the theme that filters the Movies or Series page."
   }
 }

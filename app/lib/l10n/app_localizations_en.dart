@@ -1237,7 +1237,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutMouseBack => 'Navigate back to previous screen';
 
   @override
-  String get shortcutSearch => 'Search movies or series';
+  String get shortcutSearch => 'Search';
 
   @override
   String get shortcutSettings => 'Open Settings';
@@ -3797,4 +3797,61 @@ class AppLocalizationsEn extends AppLocalizations {
   String upcomingOn(String date) {
     return 'Upcoming · $date';
   }
+
+  @override
+  String get searchFieldHint => 'Movies, series, themes…';
+
+  @override
+  String get searchYourTitles => 'Your titles';
+
+  @override
+  String get searchThemesYouWatch => 'Themes you watch';
+
+  @override
+  String get searchPopularThemes => 'Popular themes';
+
+  @override
+  String get searchBrowse => 'Browse';
+
+  @override
+  String get searchStudios => 'Studios';
+
+  @override
+  String get searchTrending => 'Trending';
+
+  @override
+  String get searchTypeMovie => 'Movie';
+
+  @override
+  String get searchTypeSeries => 'Series';
+
+  @override
+  String searchFor(String text) {
+    return 'Search for “$text”';
+  }
+
+  @override
+  String searchMinutesLeft(String minutes) {
+    return '$minutes min left';
+  }
+
+  @override
+  String searchOpenIn(String page) {
+    return 'Open in $page';
+  }
+
+  @override
+  String get searchMoviesOrSeries => 'Movies or series?';
+
+  @override
+  String get searchSomeMissing =>
+      'Search didn\'t answer completely, so some titles may be missing.';
+
+  @override
+  String searchTooltip(String shortcut) {
+    return 'Search ($shortcut)';
+  }
+
+  @override
+  String get removeTheme => 'Remove theme';
 }

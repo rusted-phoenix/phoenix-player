@@ -1244,7 +1244,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get shortcutMouseBack => 'Volver a la pantalla anterior';
 
   @override
-  String get shortcutSearch => 'Buscar películas o series';
+  String get shortcutSearch => 'Búsqueda';
 
   @override
   String get shortcutSettings => 'Abrir Ajustes';
@@ -3827,4 +3827,61 @@ class AppLocalizationsEs extends AppLocalizations {
   String upcomingOn(String date) {
     return 'Próximamente · $date';
   }
+
+  @override
+  String get searchFieldHint => 'Películas, series, temas…';
+
+  @override
+  String get searchYourTitles => 'Tus títulos';
+
+  @override
+  String get searchThemesYouWatch => 'Temas que ves';
+
+  @override
+  String get searchPopularThemes => 'Temas populares';
+
+  @override
+  String get searchBrowse => 'Explorar';
+
+  @override
+  String get searchStudios => 'Estudios';
+
+  @override
+  String get searchTrending => 'En tendencia';
+
+  @override
+  String get searchTypeMovie => 'Película';
+
+  @override
+  String get searchTypeSeries => 'Serie';
+
+  @override
+  String searchFor(String text) {
+    return 'Buscar «$text»';
+  }
+
+  @override
+  String searchMinutesLeft(String minutes) {
+    return 'quedan $minutes min';
+  }
+
+  @override
+  String searchOpenIn(String page) {
+    return 'Abrir en $page';
+  }
+
+  @override
+  String get searchMoviesOrSeries => '¿Películas o series?';
+
+  @override
+  String get searchSomeMissing =>
+      'La búsqueda no respondió del todo: puede que falten títulos.';
+
+  @override
+  String searchTooltip(String shortcut) {
+    return 'Búsqueda ($shortcut)';
+  }
+
+  @override
+  String get removeTheme => 'Quitar tema';
 }

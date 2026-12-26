@@ -14,7 +14,7 @@ import 'tv_title_page.dart';
 import 'tv_widgets.dart';
 
 /// The Movies and Series lists on Android TV: a [TvTitlePage] with one Filters
-/// button, which clears the search instead while the list shows one.
+/// button.
 class TvBrowseScreen extends ConsumerStatefulWidget {
   const TvBrowseScreen({super.key, required this.kind});
 
@@ -45,7 +45,6 @@ class _TvBrowseScreenState extends ConsumerState<TvBrowseScreen> {
     final page = ref.watch(browseProvider(query));
     final years = ref.watch(yearsProvider(kind)).value ?? const <String>[];
     final studios = tmdb ? ref.watch(studiosProvider(kind)).value ?? const <StudioItem>[] : const <StudioItem>[];
-    final searching = filter.keywords.isNotEmpty;
 
     return TvTitlePage(
       list: query,
@@ -53,14 +52,11 @@ class _TvBrowseScreenState extends ConsumerState<TvBrowseScreen> {
       headerNode: _filtersNode,
       header: TvListHeader(
         title: kind == BrowseKind.movies ? l.navMovies : l.navSeries,
-        // A search ignores the filters: the button clears it.
         button: TvButton(
           focusNode: _filtersNode,
-          icon: searching ? Icons.close_rounded : Icons.filter_list_rounded,
-          label: searching ? l.clearSearch : l.filters,
-          onPressed: searching
-              ? ref.read(browseFilterProvider(kind).notifier).clearSearch
-              : () => showTvBrowseFilters(context, kind),
+          icon: Icons.filter_list_rounded,
+          label: l.filters,
+          onPressed: () => showTvBrowseFilters(context, kind),
         ),
         caption: browseHeading(
           l,

@@ -387,18 +387,17 @@ void main() {
       await tester.pump();
     }
     expect(find.text('qws'), findsOneWidget); // In the field above the keyboard.
-    String searchedFor() => tester.widget<TvTitlePage>(find.byType(TvTitlePage)).list as String;
-    expect(searchedFor(), isEmpty);
-    // Results show up once typing pauses, under the open keyboard.
-    await tester.pump(const Duration(milliseconds: 700));
-    expect(searchedFor(), 'qws');
+    // Results follow each letter, under the open keyboard.
+    ({bool live, String text}) shown() =>
+        tester.widget<TvTitlePage>(find.byType(TvTitlePage)).list as ({bool live, String text});
+    expect(shown(), (live: true, text: 'qws'));
 
-    // Back closes the keyboard and keeps the search (in the address too).
+    // Back closes the keyboard and keeps what this device found.
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(TvKeyboard), findsNothing);
-    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search?q=qws');
-    expect(searchedFor(), 'qws');
+    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search');
+    expect(shown(), (live: true, text: 'qws'));
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-box');
     await _finish(tester);
   });
