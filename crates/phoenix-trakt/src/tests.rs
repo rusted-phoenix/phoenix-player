@@ -3,10 +3,11 @@
 use super::*;
 use axum::Router;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::{get, post};
 use phoenix_secrets::MemorySecretStore;
 use std::sync::Mutex;
+use std::time::Instant;
 
 /// Requests seen by the mock server: (path, trakt-api-key, authorization, body).
 type Seen = Arc<Mutex<Vec<(String, String, String, Value)>>>;
@@ -313,6 +314,7 @@ fn cfg(base: &str) -> TraktConfig {
         client_id: "cid".into(),
         api_base: base.into(),
         auth_base: "https://auth.trakt.tv".into(),
+        write_gap: Duration::ZERO,
     }
 }
 
@@ -1381,6 +1383,102 @@ async fn large_history_adds_are_sent_in_chunks_and_counted_together() {
         .filter(|(p, ..)| p == "/sync/history")
         .count();
     assert_eq!(posts, 3);
+}
+
+/// A Trakt that answers the first writes with the given status and
+/// `Retry-After`, and then takes them. Counts what it was sent.
+async fn busy(refusals: Vec<(u16, &'static str)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let left = Arc::new(Mutex::new(refusals));
+    let writes = Arc::clone(&seen);
+    let app = Router::new().fallback(move |uri: Uri| {
+        let (writes, left) = (Arc::clone(&writes), Arc::clone(&left));
+        async move {
+            writes.lock().unwrap().push(uri.path().to_owned());
+            let mut left = left.lock().unwrap();
+            if left.is_empty() {
+                return (StatusCode::CREATED, HeaderMap::new(), "{}".to_owned());
+            }
+            let (status, wait) = left.remove(0);
+            let mut headers = HeaderMap::new();
+            if !wait.is_empty() {
+                headers.insert("retry-after", wait.parse().unwrap());
+            }
+            (
+                StatusCode::from_u16(status).unwrap(),
+                headers,
+                String::new(),
+            )
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (format!("http://{addr}"), seen)
+}
+
+fn sintel() -> TraktMedia {
+    TraktMedia {
+        kind: TraktKind::Movie,
+        imdb_id: "tt1727587".into(),
+        title: "Sintel".into(),
+        year: Some(2010),
+        at: None,
+        plays: None,
+    }
+}
+
+#[tokio::test]
+async fn a_write_that_trakt_refuses_for_now_is_sent_again() {
+    let (base, seen) = busy(vec![(429, "0"), (429, "")]).await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    client.add_to_watchlist("tok", &[sintel()]).await.unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_long_wait_or_another_failure_is_not_sent_again() {
+    // Adding to the history again would count another play.
+    for refusal in [(429, "3600"), (500, ""), (503, "1")] {
+        let (base, seen) = busy(vec![refusal]).await;
+        let client = TraktClient::new(cfg(&base)).unwrap();
+        let answer = client.add_to_history("tok", &[sintel()]).await;
+        assert!(
+            matches!(answer, Err(TraktError::Status { status, .. }) if status == refusal.0),
+            "{refusal:?}"
+        );
+        assert_eq!(seen.lock().unwrap().len(), 1, "{refusal:?}");
+    }
+    let (base, seen) = busy(vec![(429, "0"); 9]).await;
+    let client = TraktClient::new(cfg(&base)).unwrap();
+    assert!(client.add_to_history("tok", &[sintel()]).await.is_err());
+    assert!(seen.lock().unwrap().len() <= 5, "not for ever");
+}
+
+#[tokio::test]
+async fn writes_go_out_one_after_another_also_from_copies_of_the_client() {
+    let (base, seen) = busy(Vec::new()).await;
+    let gap = Duration::from_millis(80);
+    let client = TraktClient::new(TraktConfig {
+        write_gap: gap,
+        ..cfg(&base)
+    })
+    .unwrap();
+    let (other, one) = (client.clone(), [sintel()]);
+    let start = Instant::now();
+    let first = async {
+        client.add_to_watchlist("tok", &one).await.unwrap();
+        start.elapsed()
+    };
+    let (first, ..) = tokio::join!(
+        first,
+        async { client.add_to_history("tok", &one).await.unwrap() },
+        async { other.remove_from_watchlist("tok", &one).await.unwrap() },
+        async { other.remove_from_history("tok", &one).await.unwrap() },
+    );
+    assert!(start.elapsed() >= gap * 3);
+    assert_eq!(seen.lock().unwrap().len(), 4);
+    assert!(first < start.elapsed(), "a single write never waits");
 }
 
 #[tokio::test]

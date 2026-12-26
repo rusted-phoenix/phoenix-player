@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, oneshot};
 
 /// Default Trakt API endpoint.
@@ -59,6 +59,14 @@ const REFRESH_MARGIN_SECS: i64 = 24 * 3600;
 const TITLES_PER_POST: usize = 100;
 /// Episodes per `POST /sync/history*` request.
 const EPISODES_PER_POST: usize = 500;
+
+/// Trakt takes one write (`POST`) per second and account, and refuses the
+/// others with 429. A little more, as they don't all travel equally long.
+pub const WRITE_GAP: Duration = Duration::from_millis(1100);
+/// How often a write that Trakt refused with 429 is sent again.
+const WRITE_RETRIES: u32 = 3;
+/// A longer `Retry-After` is not waited for: the next sync sends it again.
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 /// Errors from Trakt calls.
 #[derive(Debug, thiserror::Error)]
@@ -653,6 +661,9 @@ pub struct TraktConfig {
     pub api_base: String,
     /// OAuth authorize base URL (`https://auth.trakt.tv`; override for tests).
     pub auth_base: String,
+    /// The least time between the starts of two writes ([`WRITE_GAP`]; none in
+    /// tests).
+    pub write_gap: Duration,
 }
 
 impl TraktConfig {
@@ -663,6 +674,7 @@ impl TraktConfig {
             client_id: id.to_owned(),
             api_base: DEFAULT_API_BASE.to_owned(),
             auth_base: DEFAULT_AUTH_BASE.to_owned(),
+            write_gap: WRITE_GAP,
         })
     }
 }
@@ -672,6 +684,8 @@ impl TraktConfig {
 pub struct TraktClient {
     http: reqwest::Client,
     cfg: TraktConfig,
+    /// When the next write may start, shared by all copies of the client.
+    next_write: Arc<StdMutex<Instant>>,
 }
 
 impl TraktClient {
@@ -689,7 +703,11 @@ impl TraktClient {
             .tcp_nodelay(true)
             .gzip(true)
             .build()?;
-        Ok(Self { http, cfg })
+        Ok(Self {
+            http,
+            cfg,
+            next_write: Arc::new(StdMutex::new(Instant::now())),
+        })
     }
 
     fn url(&self, path: &str) -> String {
@@ -740,6 +758,46 @@ impl TraktClient {
 
     async fn send_json(&self, rb: reqwest::RequestBuilder) -> Result<Value, TraktError> {
         Self::read_json(rb.send().await?).await
+    }
+
+    /// The time from which the next write may start, at the earliest `after`
+    /// from now. It is taken: the write after it starts [`TraktConfig::write_gap`]
+    /// later.
+    fn next_turn(&self, after: Duration) -> Instant {
+        let earliest = Instant::now() + after;
+        // Only an `Instant` is behind it, which a panic can't leave half done.
+        let mut next = self
+            .next_write
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let turn = earliest.max(*next);
+        *next = turn + self.cfg.write_gap;
+        turn
+    }
+
+    /// Sends a write when it is its turn, and again when Trakt says that it
+    /// came too early. Nothing else is sent twice: it may have arrived, and one
+    /// more add to the history is one more play.
+    async fn send_write(&self, token: &str, path: &str, body: &Value) -> Result<Value, TraktError> {
+        let mut wait = Duration::ZERO;
+        let mut retries = 0;
+        loop {
+            tokio::time::sleep_until(self.next_turn(wait).into()).await;
+            let request = self.request(reqwest::Method::POST, path, Some(token));
+            let resp = request.json(body).send().await?;
+            wait = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok()?.trim().parse().ok())
+                .map_or(self.cfg.write_gap, Duration::from_secs);
+            if resp.status() != reqwest::StatusCode::TOO_MANY_REQUESTS
+                || retries == WRITE_RETRIES
+                || wait > LONGEST_WAIT
+            {
+                return Self::read_json(resp).await;
+            }
+            retries += 1;
+        }
     }
 
     /// Every item of a paginated GET list, page after page. Trakt returns only a
@@ -941,13 +999,7 @@ impl TraktClient {
         progress: f64,
     ) -> Result<(), TraktError> {
         let body = scrobble_body(target, progress);
-        match self
-            .send_json(
-                self.request(reqwest::Method::POST, action.path(), Some(token))
-                    .json(&body),
-            )
-            .await
-        {
+        match self.send_write(token, action.path(), &body).await {
             // 409: Trakt already recorded this scrobble moments ago; not an error.
             Err(TraktError::Status { status: 409, .. }) => Ok(()),
             other => other.map(|_| ()),
@@ -1075,10 +1127,10 @@ impl TraktClient {
     ) -> Result<TraktAdded, TraktError> {
         let mut total = TraktAdded::default();
         for chunk in items.chunks(EPISODES_PER_POST) {
-            let rb = self
-                .request(reqwest::Method::POST, "/sync/history", Some(token))
-                .json(&episodes_body(chunk));
-            total = total.plus(parse_added(&self.send_json(rb).await?));
+            let answer = self
+                .send_write(token, "/sync/history", &episodes_body(chunk))
+                .await?;
+            total = total.plus(parse_added(&answer));
         }
         Ok(total)
     }
@@ -1123,10 +1175,8 @@ impl TraktClient {
         items: &[TraktEpisode],
     ) -> Result<(), TraktError> {
         for chunk in items.chunks(EPISODES_PER_POST) {
-            let rb = self
-                .request(reqwest::Method::POST, "/sync/history/remove", Some(token))
-                .json(&episodes_body(chunk));
-            self.send_json(rb).await?;
+            self.send_write(token, "/sync/history/remove", &episodes_body(chunk))
+                .await?;
         }
         Ok(())
     }
@@ -1149,10 +1199,8 @@ impl TraktClient {
     ) -> Result<TraktAdded, TraktError> {
         let mut total = TraktAdded::default();
         for chunk in items.chunks(TITLES_PER_POST) {
-            let rb = self
-                .request(reqwest::Method::POST, path, Some(token))
-                .json(&items_body(chunk));
-            total = total.plus(parse_added(&self.send_json(rb).await?));
+            let answer = self.send_write(token, path, &items_body(chunk)).await?;
+            total = total.plus(parse_added(&answer));
         }
         Ok(total)
     }

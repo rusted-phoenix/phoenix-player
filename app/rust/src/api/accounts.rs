@@ -2306,6 +2306,7 @@ mod tests {
             client_id: "cid".into(),
             api_base: base.into(),
             auth_base: base.into(),
+            write_gap: std::time::Duration::ZERO,
         };
         TraktAccount::new(cfg, Arc::new(secrets)).unwrap()
     }
