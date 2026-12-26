@@ -41,6 +41,10 @@ void main() {
   late String clip;
   setUpAll(() {
     if (mpv == null) return;
+    // In debug builds media_kit reads the address of its players from this file, for hot
+    // restarts. One left by an older process with the same id crashes this one.
+    final old = File('${Directory.systemTemp.path}/com.alexmercerind.media_kit.NativeReferenceHolder.$pid');
+    if (old.existsSync()) old.deleteSync();
     MediaKit.ensureInitialized(libmpv: mpv);
     dir = Directory.systemTemp.createTempSync('phoenix-start-over');
     clip = _clip(dir).path;
