@@ -6,7 +6,7 @@ use super::discover::{history, now_unix};
 use super::types::{MovieItem, ShowItem, StoredMediaItem, WatchProgressItem};
 use anyhow::{anyhow, Result};
 use phoenix_catalog::{
-    fold_title, matching_titles, CatalogClient, FoundTitle, KnownReleases, ListedTitle,
+    fold_title, matching_titles, CatalogClient, Fit, FoundTitle, KnownReleases, ListedTitle,
 };
 use phoenix_core::{ContentKind, Movie, ShowSummary};
 use phoenix_store::{AppStore, MediaKind, StoredMedia, WatchProgress};
@@ -137,9 +137,17 @@ fn search_device(
     let library = library(store);
     let names: Vec<&str> = library.iter().map(|o| o.media.title.as_str()).collect();
     let mut places = matching_titles(text, &names);
-    places.truncate(YOURS);
     // A few more than shown, for the ones that are already among the user's.
     let found = catalog.search_titles(text, each.saturating_add(YOURS));
+    // "black" is the beginning of Black Mirror, so no guess at Back to the Future.
+    let listed = found.movies.iter().chain(&found.shows);
+    let listed: Vec<&str> = listed.map(|f| f.title.title.as_str()).collect();
+    let begins = |fits: &[(Fit, usize)]| fits.first().is_some_and(|(fit, _)| *fit < Fit::Words);
+    if begins(&places) || begins(&matching_titles(text, &listed)) {
+        places.retain(|(fit, _)| *fit != Fit::Guess);
+    }
+    places.truncate(YOURS);
+    let places: Vec<usize> = places.into_iter().map(|(_, place)| place).collect();
     let others = |found: Vec<FoundTitle>, kind| -> Vec<FoundTitle> {
         let new = |f: &FoundTitle| {
             !places
@@ -210,7 +218,8 @@ pub async fn search_online(text: String) -> Result<SearchHits> {
 fn online_hits(text: &str, movies: Vec<Movie>, shows: Vec<ShowSummary>) -> SearchHits {
     let shows_first = match (movies.first(), shows.first()) {
         (Some(m), Some(s)) => {
-            matching_titles(text, &[m.title.as_str(), s.title.as_str()]).first() == Some(&1)
+            let fits = matching_titles(text, &[m.title.as_str(), s.title.as_str()]);
+            fits.first().is_some_and(|(_, place)| *place == 1)
         }
         (None, Some(_)) => true,
         _ => false,
@@ -450,6 +459,37 @@ mod tests {
         let years: Vec<_> = hits.movies.iter().map(|t| t.year).collect();
         assert_eq!(years, [Some(1990)], "the older film is another one");
         assert_eq!(titles(&hits.shows), ["Sintel"], "so is the series");
+    }
+
+    #[test]
+    fn a_guess_at_an_own_title_waits_until_nothing_begins_as_typed() {
+        let d = Device::new(
+            "guess",
+            r#"{"d":1,"t":"Japanese Spiderman","f":1},{"d":2,"t":"Heat","f":3}"#,
+            r#"{"d":1,"t":"Black Mirror","f":4}"#,
+        );
+        for (id, title) in [
+            ("tt0000001", "Back to the Future"),
+            ("tt0000002", "Spider-Man"),
+        ] {
+            d.store
+                .toggle_favorite(media(id, MediaKind::Movie, title, 1985))
+                .unwrap();
+        }
+        let yours = |text: &str| -> Vec<String> {
+            let own = d.search(text).yours;
+            own.into_iter().map(|o| o.media.title).collect()
+        };
+        assert!(yours("black").is_empty(), "Black Mirror is meant");
+        assert_eq!(titles(&d.search("black").shows), ["Black Mirror"]);
+        assert_eq!(yours("bakc to"), ["Back to the Future"]);
+        // The same word further on in another title doesn't count.
+        assert_eq!(yours("spiderman"), ["Spider-Man"]);
+        // Nor does a guess stand among the user's own that do fit.
+        d.store
+            .toggle_favorite(media("tt0000003", MediaKind::Movie, "Black Swan", 2010))
+            .unwrap();
+        assert_eq!(yours("black"), ["Black Swan"]);
     }
 
     #[test]

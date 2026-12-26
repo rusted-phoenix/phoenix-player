@@ -231,25 +231,40 @@ pub(crate) fn missing(
     listed.map(|f| f.title).filter(new).collect()
 }
 
-/// The places in `titles` that fit `text`, best first; of two that fit alike
-/// the earlier one. For titles from elsewhere, such as the user's library.
+/// How a title fits a text, best first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Fit {
+    /// It is the whole title.
+    Whole,
+    /// The title begins with it.
+    Beginning,
+    /// Its words are in the title.
+    Words,
+    /// Only with a typo.
+    Guess,
+}
+
+/// The places in `titles` that fit `text`, and how, best first; of two that fit
+/// alike the earlier one. For titles from elsewhere, such as the user's library.
 #[must_use]
-pub fn matching_titles(text: &str, titles: &[&str]) -> Vec<usize> {
+pub fn matching_titles(text: &str, titles: &[&str]) -> Vec<(Fit, usize)> {
     let Some(query) = Query::new(text) else {
         return Vec::new();
     };
-    let rank = |m| match m {
-        Match::Clean(step) => Some(4 - step),
-        Match::Typo => Some(4),
+    let fit = |title: &str| match query.rate(&fold(title)) {
+        Match::Clean(3..) => Some(Fit::Whole),
+        Match::Clean(2) => Some(Fit::Beginning),
+        Match::Clean(_) => Some(Fit::Words),
+        Match::Typo => Some(Fit::Guess),
         Match::No => None,
     };
-    let mut found: Vec<(u8, usize)> = titles
+    let mut found: Vec<(Fit, usize)> = titles
         .iter()
         .enumerate()
-        .filter_map(|(i, t)| Some((rank(query.rate(&fold(t)))?, i)))
+        .filter_map(|(i, t)| Some((fit(t)?, i)))
         .collect();
     found.sort_unstable();
-    found.into_iter().map(|(_, i)| i).collect()
+    found
 }
 
 /// The best `limit` entries: those typed as written, then those with a typo.
@@ -371,7 +386,10 @@ mod tests {
     #[test]
     fn library_titles_keep_their_order_within_a_kind_of_match() {
         let titles = ["Dark Matter", "Dune", "The Dark", "Dork", "Dark City"];
-        assert_eq!(matching_titles("dark", &titles), [2, 0, 4, 3]);
+        let fits = matching_titles("dark", &titles);
+        let places: Vec<usize> = fits.iter().map(|(_, i)| *i).collect();
+        assert_eq!(places, [2, 0, 4, 3]);
+        assert_eq!((fits[0].0, fits[3].0), (Fit::Whole, Fit::Guess));
         assert!(matching_titles("  ", &titles).is_empty());
     }
 

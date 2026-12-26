@@ -46,7 +46,7 @@ pub use similar::{
     same_franchise,
 };
 pub use themes::{has_caption, is_strong_subject, subjects_version};
-pub use titles::{FoundTitle, FoundTitles, ListedTitle, fold_title, matching_titles};
+pub use titles::{Fit, FoundTitle, FoundTitles, ListedTitle, fold_title, matching_titles};
 pub use tmdb::{RetrievalSignals, SubjectFacts, Theme};
 
 use cache::{HostCooldown, ResponseCache};

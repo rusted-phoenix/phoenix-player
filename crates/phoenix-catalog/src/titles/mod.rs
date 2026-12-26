@@ -7,7 +7,7 @@ mod load;
 mod matching;
 
 pub(crate) use list::Kept;
-pub use list::{FoundTitle, FoundTitles, ListedTitle, matching_titles};
+pub use list::{Fit, FoundTitle, FoundTitles, ListedTitle, matching_titles};
 pub(crate) use list::{missing, rate};
 pub(crate) use load::{CINEMETA_FEED, Pace, tmdb_fame};
 pub use matching::fold as fold_title;
