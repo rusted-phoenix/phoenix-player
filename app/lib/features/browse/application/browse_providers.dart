@@ -127,6 +127,9 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
         ? perTitleCacheDuration
         : const Duration(seconds: 30));
     final first = await _fetch(1);
+    // The year menu may have given up while the source didn't answer.
+    final years = yearsProvider(query.kind);
+    if (ref.mounted && ref.read(years.exists) && ref.read(years).hasError) ref.invalidate(years);
     return const BrowsePage(items: [], nextPage: 1).append(1, first.items, first.nextPage);
   }
 
