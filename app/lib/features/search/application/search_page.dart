@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../browse/application/browse_providers.dart';
 import 'search_session.dart';
+import 'search_topics.dart';
 
 /// What the search page shows for a text.
 class SearchPageResults {
@@ -47,6 +49,13 @@ final searchPageProvider = Provider.autoDispose.family<SearchPageResults, String
     error: failed.values.firstOrNull,
     known: known,
   );
+});
+
+/// The themes, genres and studios a search page's text names, as while typing;
+/// `null` without one.
+final searchPageTopicsProvider = Provider.autoDispose.family<SearchSection?, String>((ref, text) {
+  final topics = matchTopics(ref.watch(searchTopicsProvider), text, currentL10n);
+  return topics.isEmpty ? null : SearchSection(SearchSectionKind.topics, [for (final t in topics) SearchTopicRow(t)]);
 });
 
 /// Asks again for what failed.

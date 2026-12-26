@@ -34,7 +34,7 @@ List<Object> _shows(int n) => [
 BrowseAnswer _finds({int movies = 0, int shows = 0}) =>
     (q) => browsePage(q.kind == BrowseKind.movies ? tvMovies(movies) : _shows(shows), next: 2);
 
-const _search = '/home/search?q=open';
+const _search = '/search?q=open';
 
 List<Override> _searchWith(FakeSearchBackend backend) => [
   uiModeProvider.overrideWithValue(UiMode.tv),
@@ -106,7 +106,7 @@ void main() {
       await pressTv(tester, remoteOk);
       await settleTv(tester);
     }
-    expect(_path(router), '/home/search');
+    expect(_path(router), '/search');
     expect(find.text('Show all movies'), findsNothing);
     // The remote stays where it was, on the title that took the tile's place.
     expect(tvFocusLabel(), 'tv-title-11');
@@ -131,7 +131,32 @@ void main() {
     expect(_described(tester), 'Show 6');
     await backTv(tester);
     expect(tvFocusLabel(), 'tv-title-0');
-    expect(_path(router), '/home/search');
+    expect(_path(router), '/search');
+    await backTv(tester);
+    expect(_path(router), '/home');
+    await finishTv(tester);
+  });
+
+  testWidgets('from another page, the rail and Back go Home, not to the search before it', (tester) async {
+    final router = await pumpTvApp(tester, path: _search, answer: _finds(movies: 5));
+    Future<void> rail(String name) async {
+      await pressTv(tester, remoteLeft, 2);
+      while (tvFocusLabel() != 'tv-rail-$name') {
+        await pressTv(tester, name == 'home' ? remoteUp : remoteDown);
+      }
+      await pressTv(tester, remoteOk);
+      await settleTv(tester);
+    }
+
+    await rail('movies');
+    expect(_path(router), '/movies');
+    await rail('home');
+    expect(_path(router), '/home');
+
+    router.go(_search);
+    await settleTv(tester);
+    router.go('/movies');
+    await settleTv(tester);
     await backTv(tester);
     expect(_path(router), '/home');
     await finishTv(tester);
@@ -156,7 +181,7 @@ void main() {
         device: (_) => foundHits(movies: [for (var i = 0; i < movies; i++) foundTitle('Found $i', tmdbId: i + 1)]),
         opened: (id) async => tvMovie(id - 1, prefix: 'Found'),
       );
-      return pumpTvApp(tester, path: '/home/search', answer: answer, extra: _searchWith(backend));
+      return pumpTvApp(tester, path: '/search', answer: answer, extra: _searchWith(backend));
     }
 
     Future<void> type(WidgetTester tester) async {
@@ -210,7 +235,7 @@ void main() {
       expect(_described(tester), 'Search for “q”');
       await pressTv(tester, remoteOk);
       await settleTv(tester);
-      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search?q=q');
+      expect(router.routerDelegate.currentConfiguration.uri.toString(), '/search?q=q');
       await pressTv(tester, remoteDown);
       expect(_described(tester), 'Film 0');
       await finishTv(tester);
@@ -231,7 +256,7 @@ void main() {
       BrowseQuery? last;
       final router = await pumpTvApp(
         tester,
-        path: '/home/search',
+        path: '/search',
         answer: (q) {
           last = q;
           return browsePage(tvMovies(5));
@@ -245,7 +270,7 @@ void main() {
       expect(_described(tester), 'Time travel');
       await pressTv(tester, remoteOk);
       await settleTv(tester);
-      expect(_path(router), '/home/search');
+      expect(_path(router), '/search');
       expect(find.text('Movies'), findsWidgets);
       // Series is the second choice.
       await pressTv(tester, remoteDown);
@@ -256,6 +281,34 @@ void main() {
       expect(find.textContaining('Time travel'), findsOneWidget);
       await finishTv(tester);
     });
+  });
+
+  testWidgets('the results start with the theme that was typed, also without a title', (tester) async {
+    for (final movies in [5, 0]) {
+      final router = await pumpTvApp(
+        tester,
+        path: '/search?q=time+travel',
+        answer: _finds(movies: movies),
+        extra: _searchWith(FakeSearchBackend()),
+      );
+      expect(_described(tester), 'Time travel', reason: '$movies movies');
+      expect(find.text('Themes'), findsOneWidget);
+      await pressTv(tester, remoteDown);
+      expect(_described(tester), 'Time travel');
+      if (movies > 0) {
+        await pressTv(tester, remoteDown);
+        expect(_described(tester), 'Film 0');
+        await pressTv(tester, remoteUp);
+      }
+      await pressTv(tester, remoteOk);
+      await settleTv(tester);
+      // Movies or Series? Series is the second choice.
+      await pressTv(tester, remoteDown);
+      await pressTv(tester, remoteOk);
+      await settleTv(tester);
+      expect(_path(router), '/shows');
+      await finishTv(tester);
+    }
   });
 
   testWidgets('without the internet: what this device knows, and a way to try again', (tester) async {

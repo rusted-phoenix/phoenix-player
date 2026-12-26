@@ -29,6 +29,10 @@ const FEATURED_YEAR_VOTES: u32 = 300;
 pub(crate) const TOP_RATED_VOTES: u32 = 5000;
 /// Votes a new release needs (keeps out obscure titles).
 const NEW_RELEASE_VOTES: u32 = 20;
+/// Votes a title of a theme needs for `Sort::Popular`: a small theme would open
+/// on things nobody knows (live, 2026-12-26: 12 of the first 20 silent films
+/// were city views of 1920).
+const THEME_VOTES: u32 = 10;
 /// Oldest movies: well-known enough to lead the list (live, 2026-12-20: the
 /// list opens with The Birth of a Nation, Caligari, Nosferatu).
 const OLDEST_MOVIE_VOTES: u32 = 300;
@@ -165,6 +169,7 @@ pub(crate) fn list_url(
             kind,
             &urls::Discover {
                 sort: "popularity.desc",
+                vote_count_gte: theme.map(|_| THEME_VOTES),
                 ..range
             },
         ),
@@ -727,6 +732,14 @@ mod tests {
         let u = list_url(Kind::Tv, Sort::Popular, &both, 2, NOW_2026);
         assert!(u.contains("with_genres=35") && u.contains("page=2"), "{u}");
         assert!(u.contains("with_keywords=10051%7C642"), "{u}");
+        // Not the things nobody knows; a genre is large enough without it.
+        assert!(u.ends_with("vote_count.gte=10") || u.contains("vote_count.gte=10&"));
+        let genre = Filters {
+            theme: None,
+            ..both
+        };
+        let u = list_url(Kind::Tv, Sort::Popular, &genre, 2, NOW_2026);
+        assert!(!u.contains("vote_count.gte"), "{u}");
         let top = list_url(Kind::Tv, Sort::Featured, &both, 1, NOW_2026);
         assert!(top.contains("vote_count.gte=300"), "{top}");
     }

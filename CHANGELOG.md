@@ -10,8 +10,8 @@ also its release notes on GitHub.
 ### Added
 
 - A new search that works the same everywhere. It finds movies and series from the first letter and forgives typos, and it knows your own titles: what you're watching, your favorites and what you've watched come first. Before you type, it suggests what you're in the middle of and the themes you watch most.
-- Search for a theme such as time travel, heists or superheroes, for a genre or for a studio, and open Movies or Series with just that. The theme then stands next to the other filters, and one click removes it. Themes need TMDB.
-- Windows and macOS: press **Ctrl+S** (**⌘S** on a Mac) or click the search icon to open the search over any page. The arrow keys pick a result and Enter opens it. If you haven't picked one, Enter shows everything that was found.
+- Search for one of more than 200 themes, such as time travel, supernatural, true stories or sitcoms, for a genre or for a studio, and open Movies or Series with just that. The theme then stands next to the other filters, and one click removes it. Themes need TMDB.
+- Windows and macOS: press **Ctrl+S** (**⌘S** on a Mac) or click the search icon to open the search over any page. The arrow keys pick a result and Enter opens it; on a theme, Enter opens Movies and **Shift+Enter** opens Series. If you haven't picked one, Enter shows everything that was found.
 - iPhone and Android: the search has its own tab at the bottom.
 - Android TV: the search page shows suggestions while the field is empty, and results from the first letter.
 

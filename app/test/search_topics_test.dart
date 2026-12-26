@@ -43,6 +43,63 @@ void main() {
     expect(matchTopics([mixed], 'ice', en), [mixed]);
   });
 
+  test('a plural finds what its singular names, when nothing else fits', () {
+    const magic = SearchTopic(
+      kind: SearchTopicKind.theme,
+      key: 'magic',
+      movies: true,
+      shows: true,
+      words: ['wizard', 'witch hunt', 'fairy'],
+    );
+    const racing = SearchTopic(
+      kind: SearchTopicKind.theme,
+      key: 'racing',
+      movies: true,
+      shows: true,
+      words: ['car race', 'carnival ride'],
+    );
+    List<SearchTopic> of(String text) => matchTopics([magic, racing], text, en);
+    for (final typed in ['wizards', 'witches', 'fairies']) {
+      expect(of(typed), [magic], reason: typed);
+    }
+    expect(of('cars'), [racing]);
+    // Whole words only.
+    expect(of('carnivals'), [racing]);
+    expect(of('wizar s'), isEmpty);
+    expect(of('chess'), isEmpty);
+  });
+
+  test('a word that means exactly it comes before one that only starts so', () {
+    SearchTopic topic(String key, String word) =>
+        SearchTopic(kind: SearchTopicKind.theme, key: key, movies: true, shows: true, words: [word]);
+    final forensics = topic('forensics', 'medical examiner');
+    final hospital = topic('hospital', 'medical');
+    expect(matchTopics([forensics, hospital], 'medical', en), [hospital, forensics]);
+  });
+
+  test('a theme and a genre of the same name are one row', () {
+    const theme = SearchTopic(kind: SearchTopicKind.theme, key: 'politics', movies: true, shows: true);
+    const genre = SearchTopic(
+      kind: SearchTopicKind.genre,
+      key: 'Politics',
+      title: 'Politics',
+      movies: false,
+      shows: true,
+    );
+    expect(theme.label(en), genre.label(en));
+    expect(matchTopics(const [theme, genre], 'politics', en), const [theme]);
+  });
+
+  test('"The" alone says nothing yet', () {
+    const cold = SearchTopic(kind: SearchTopicKind.theme, key: 'cold-war', movies: true, shows: true);
+    List<SearchTopic> of(String text) => matchTopics([cold], text, en);
+    expect(cold.label(en), 'The Cold War');
+    expect(of('the'), isEmpty);
+    expect(of('the co'), isEmpty);
+    expect(of('the cold'), [cold]);
+    expect(of('cold'), [cold]);
+  });
+
   test("in the app's language and in English", () {
     final de = AppLocalizationsDe();
     expect(matchTopics(topics, 'zeitreise', de).firstOrNull?.key, 'time-travel');

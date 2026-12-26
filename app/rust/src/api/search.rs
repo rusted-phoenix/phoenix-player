@@ -274,11 +274,12 @@ pub fn search_themes() -> Result<Vec<SearchThemeItem>> {
 }
 
 /// Up to three themes the user watches, strongest first, one from movies and
-/// one from series in turn. Only themes to browse by ([`search_themes`]);
-/// empty without a history or with themes turned off in Recommendations.
+/// one from series in turn. Only themes to browse by ([`search_themes`]) that a
+/// pick could name too: others may look at the screen, and nobody asked. Empty
+/// without a history or with themes turned off in Recommendations.
 pub async fn watched_themes() -> Result<Vec<String>> {
     let st = state()?;
-    let known: HashSet<String> = st.catalog.themes().into_iter().map(|t| t.key).collect();
+    let known = suggestible(st.catalog.themes());
     let (history, now) = (history()?, now_unix());
     let prefs = st.store.recommendation_preferences();
     let rec = st.recommender.clone();
@@ -291,6 +292,13 @@ pub async fn watched_themes() -> Result<Vec<String>> {
         in_turn(of(ContentKind::Movie), of(ContentKind::Show), THEMES)
     });
     Ok(answer.await?)
+}
+
+/// Keys of the themes the search may bring up by itself.
+fn suggestible(themes: Vec<phoenix_catalog::Theme>) -> HashSet<String> {
+    let keys = themes.into_iter().map(|t| t.key);
+    keys.filter(|key| phoenix_catalog::has_caption(key))
+        .collect()
 }
 
 /// The first `n` of both, one of each in turn, none twice.
@@ -460,6 +468,32 @@ mod tests {
         assert!(!d.search("dune 3").shows_first);
         let nothing = d.search("  ");
         assert!(nothing.yours.is_empty() && nothing.movies.is_empty() && !nothing.shows_first);
+    }
+
+    #[test]
+    fn sensitive_themes_are_found_but_never_suggested() {
+        let catalog = CatalogClient::with_tmdb(None, None, Some("eyJx")).unwrap();
+        let themes = catalog.themes();
+        for key in [
+            "lgbt",
+            "religion",
+            "mental-illness",
+            "addiction",
+            "infidelity",
+        ] {
+            assert!(themes.iter().any(|t| t.key == key), "{key}");
+        }
+        let brought_up = suggestible(themes);
+        assert!(brought_up.contains("heist"));
+        for key in [
+            "lgbt",
+            "religion",
+            "mental-illness",
+            "addiction",
+            "infidelity",
+        ] {
+            assert!(!brought_up.contains(key), "{key}");
+        }
     }
 
     #[test]

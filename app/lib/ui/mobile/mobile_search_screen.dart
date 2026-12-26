@@ -10,6 +10,7 @@ import '../../features/search/application/search_page.dart';
 import '../../features/search/application/search_session.dart';
 import '../../features/search/presentation/search_actions.dart';
 import '../../features/search/presentation/search_known_titles.dart';
+import '../../features/search/presentation/search_page_topics.dart';
 import '../../features/search/presentation/search_row_view.dart';
 import '../../l10n/l10n.dart';
 import '../desktop/desktop_browse_screen.dart' show browseFanartOf, browsePosterOf;
@@ -104,7 +105,7 @@ class _MobileSearchScreenState extends ConsumerState<MobileSearchScreen> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SetShellWallpaper(tab: kMobileSearchRoute, url: poster),
+          SetShellWallpaper(tab: kSearchRoute, url: poster),
           Padding(
             padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
             child: Row(
@@ -197,40 +198,55 @@ class _MobileSearchResultsScreenState extends ConsumerState<MobileSearchResultsS
             const SizedBox(width: 12),
             Expanded(child: MobileSectionTitle(l.searchHeading(q))),
             SetShellWallpaper(
-              tab: kMobileSearchRoute,
+              tab: kSearchRoute,
               url: first == null ? null : browseFanartOf(first) ?? browsePosterOf(first),
             ),
           ],
         ),
       ),
       body: (context, headerHeight) {
-        final padding = EdgeInsets.fromLTRB(kMobilePagePadding, headerHeight, kMobilePagePadding, _bottomPadding(context));
-        if (results.loading) {
-          return Padding(
-            padding: padding,
-            child: const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
-          );
-        }
-        if (results.error == null && results.isEmpty) {
-          return Padding(
-            padding: padding,
-            child: MobileStateMessage(
-              icon: Icons.search_off_rounded,
-              title: l.nothingFound,
-              message: l.searchNoResultsHint,
-            ),
-          );
-        }
+        final bottom = EdgeInsets.only(bottom: _bottomPadding(context));
         return CustomScrollView(
           slivers: [
             SliverPadding(
-              padding: padding,
+              padding: EdgeInsets.fromLTRB(kMobilePagePadding, headerHeight, kMobilePagePadding, 0),
               sliver: SliverMainAxisGroup(
                 slivers: [
-                  if (results.error != null)
-                    SliverToBoxAdapter(child: SearchKnownTitles(text: q, results: results, large: true)),
-                  for (final MapEntry(key: kind, value: titles) in results.titles.entries)
-                    if (titles.isNotEmpty) ..._section(l, kind, titles),
+                  // On this device, so there at once.
+                  if (ref.watch(searchPageTopicsProvider(q)) != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: SearchPageTopics(text: q, large: true),
+                      ),
+                    ),
+                  if (results.loading)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: bottom,
+                        child: const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
+                      ),
+                    )
+                  else if (results.error == null && results.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Padding(
+                        padding: bottom,
+                        child: MobileStateMessage(
+                          icon: Icons.search_off_rounded,
+                          title: l.nothingFound,
+                          message: l.searchNoResultsHint,
+                        ),
+                      ),
+                    )
+                  else ...[
+                    if (results.error != null)
+                      SliverToBoxAdapter(child: SearchKnownTitles(text: q, results: results, large: true)),
+                    for (final MapEntry(key: kind, value: titles) in results.titles.entries)
+                      if (titles.isNotEmpty) ..._section(l, kind, titles),
+                    SliverPadding(padding: bottom),
+                  ],
                 ],
               ),
             ),

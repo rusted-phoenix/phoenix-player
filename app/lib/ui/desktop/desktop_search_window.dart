@@ -163,10 +163,12 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
     if (mounted) setState(() => _opening = null);
   }
 
-  void _enter() {
+  /// Opens the picked row; a theme, genre or studio with [series] on Series.
+  void _enter({bool series = false}) {
     final query = _controller.text.trim();
     final row = _picked ?? (query.isEmpty ? null : SearchPageRow(query));
-    if (row != null) unawaited(_open(row));
+    if (row == null) return;
+    unawaited(_open(row, series && row is SearchTopicRow && row.topic.shows ? BrowseKind.shows : null));
   }
 
   KeyEventResult _onKey(FocusNode _, KeyEvent event) {
@@ -182,7 +184,9 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
       case LogicalKeyboardKey.arrowUp:
         _move(-1);
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
-        if (event is KeyDownEvent) _enter();
+        if (event is KeyDownEvent) {
+          _enter(series: keyboard.isShiftPressed || keyboard.isControlPressed || keyboard.isMetaPressed);
+        }
       case LogicalKeyboardKey.tab:
         // Nothing else here takes the focus.
         _switchPage();
@@ -196,13 +200,14 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
     return KeyEventResult.handled;
   }
 
-  /// What Enter does now.
-  String? _action(AppLocalizations l, SearchRow? row, String query) => switch (row) {
-    null => query.isEmpty ? null : l.searchEyebrow,
-    SearchPageRow() => l.searchEyebrow,
-    SearchResumeRow() => l.resume,
-    SearchTopicRow() => l.searchOpenIn(_pageOf(row) == BrowseKind.movies ? l.navMovies : l.navSeries),
-    _ => l.tvSettingsOpen,
+  /// What Enter does now, and what Shift+Enter does if that is something else.
+  (String?, String?) _actions(AppLocalizations l, SearchRow? row, String query) => switch (row) {
+    null => (query.isEmpty ? null : l.searchEyebrow, null),
+    SearchPageRow() => (l.searchEyebrow, null),
+    SearchResumeRow() => (l.resume, null),
+    SearchTopicRow(:final topic) when _pageOf(row) == BrowseKind.movies => (l.navMovies, topic.shows ? l.navSeries : null),
+    SearchTopicRow() => (l.navSeries, null),
+    _ => (l.tvSettingsOpen, null),
   };
 
   @override
@@ -287,7 +292,7 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
                     ),
                   ],
                   const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                  _footer(l, _action(l, _picked, search.query)),
+                  _footer(l, _actions(l, _picked, search.query)),
                 ],
               ),
             ),
@@ -334,7 +339,9 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
     ),
   );
 
-  Widget _footer(AppLocalizations l, String? action) {
+  Widget _footer(AppLocalizations l, (String?, String?) actions) {
+    final (enter, shiftEnter) = actions;
+    final enterKey = usesCommandKey ? '↩' : 'Enter';
     Widget hint(String label, String key) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -348,7 +355,11 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
-          if (action != null) ...[hint(action, usesCommandKey ? '↩' : 'Enter'), const SizedBox(width: 18)],
+          if (enter != null) ...[hint(enter, enterKey), const SizedBox(width: 18)],
+          if (shiftEnter != null) ...[
+            hint(shiftEnter, shortcutCaps(shiftKeyLabel(l), [enterKey]).join()),
+            const SizedBox(width: 18),
+          ],
           hint(l.close, 'Esc'),
         ],
       ),

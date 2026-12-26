@@ -13,7 +13,7 @@ import 'mobile_search_screen.dart' show searchTabTapsProvider;
 import 'mobile_widgets.dart' show MobileAndroidNavScrim;
 import '../../features/accounts/application/accounts_providers.dart' show traktAutoSyncProvider;
 import '../../features/browse/application/library_providers.dart' show savedReleasesProvider;
-import '../../features/search/presentation/search_actions.dart' show kMobileSearchRoute;
+import '../../features/search/presentation/search_actions.dart' show kSearchRoute;
 import '../../l10n/l10n.dart';
 
 /// Height of the floating tab dock.
@@ -61,7 +61,7 @@ class MobileLiquidGlassShell extends ConsumerStatefulWidget {
     (path: '/home', label: _tabHome, icon: Icons.auto_awesome_rounded),
     (path: '/movies', label: _tabMovies, icon: Icons.movie_rounded),
     (path: '/shows', label: _tabSeries, icon: Icons.live_tv_rounded),
-    (path: kMobileSearchRoute, label: _tabSearch, icon: Icons.search_rounded),
+    (path: kSearchRoute, label: _tabSearch, icon: Icons.search_rounded),
     // Library = Favorites (heart on details) + Watched (eye), so not a bookmark icon.
     (path: '/favorites', label: _tabLibrary, icon: Icons.video_library_rounded),
   ];
@@ -151,7 +151,7 @@ class _MobileLiquidGlassShellState extends ConsumerState<MobileLiquidGlassShell>
                     final path = MobileLiquidGlassShell._tabs[i].path;
                     context.go(path);
                     // A second tap on Search starts a new one.
-                    if (i == active && path == kMobileSearchRoute) ref.read(searchTabTapsProvider.notifier).add();
+                    if (i == active && path == kSearchRoute) ref.read(searchTabTapsProvider.notifier).add();
                   },
                 ),
               ),

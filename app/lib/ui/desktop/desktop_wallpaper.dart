@@ -62,10 +62,8 @@ class WallpaperNotifier extends Notifier<String?> {
 final shellWallpaperProvider =
     NotifierProvider.family<WallpaperNotifier, String?, String>(WallpaperNotifier.new);
 
-/// Wallpaper key for a shell location: the top-level tab (`/home`, `/movies`…),
-/// with the search results page kept apart from Home.
+/// Wallpaper key for a shell location: the top-level tab (`/home`, `/movies`…).
 String wallpaperKeyFor(String location) {
-  if (location.startsWith('/home/search')) return '/home/search';
   final parts = location.split('/').where((p) => p.isNotEmpty);
   return parts.isEmpty ? '/home' : '/${parts.first}';
 }

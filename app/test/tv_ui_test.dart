@@ -363,7 +363,7 @@ void main() {
   testWidgets('TV search: OK opens the app keyboard, results follow the typing, Back keeps the search', (tester) async {
     debugTvUiOverride = true;
     final router = await _pumpApp(tester, UiMode.tv);
-    router.go('/home/search');
+    router.go('/search');
     await tester.pumpAndSettle();
     expect(find.byType(TvSearchScreen), findsOneWidget);
     FocusManager.instance.rootScope.descendants.firstWhere((n) => n.debugLabel == 'tv-search-box').requestFocus();
@@ -396,7 +396,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(TvKeyboard), findsNothing);
-    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/home/search');
+    expect(router.routerDelegate.currentConfiguration.uri.toString(), '/search');
     expect(shown(), (live: true, text: 'qws'));
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-search-box');
     await _finish(tester);

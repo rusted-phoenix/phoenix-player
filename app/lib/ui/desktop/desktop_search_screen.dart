@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/search/application/search_page.dart';
+import '../../features/search/presentation/search_actions.dart' show kSearchRoute;
 import '../../features/search/presentation/search_known_titles.dart';
+import '../../features/search/presentation/search_page_topics.dart';
 import '../../l10n/l10n.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_theme.dart';
@@ -57,7 +59,7 @@ class _DesktopSearchScreenState extends ConsumerState<DesktopSearchScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SetShellWallpaper(
-                  tab: '/home/search',
+                  tab: kSearchRoute,
                   url: first == null ? null : browseFanartOf(first) ?? browsePosterOf(first),
                 ),
                 PhoenixEyebrow(l.searchEyebrow),
@@ -75,6 +77,20 @@ class _DesktopSearchScreenState extends ConsumerState<DesktopSearchScreen> {
             ),
           ),
         ),
+        // On this device, so there at once.
+        if (ref.watch(searchPageTopicsProvider(q)) != null)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 14, PhoenixMetrics.pageGutter, 0),
+            sliver: SliverToBoxAdapter(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: SearchPageTopics(text: q),
+                ),
+              ),
+            ),
+          ),
         if (results.loading)
           const SliverFillRemaining(
             hasScrollBody: false,

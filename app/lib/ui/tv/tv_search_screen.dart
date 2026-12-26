@@ -267,12 +267,16 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
     final failed = results.values.where((page) => page.hasError).firstOrNull;
     // What this device knows, for what could not be asked.
     final known = failed == null || loading ? const <SearchRow>[] : ref.watch(searchPageProvider(q)).known;
+    // With the titles, or in their place; not over the way to try again.
+    final showTopics = found || known.isNotEmpty || (!loading && failed == null);
+    final topics = q.isEmpty || !showTopics ? null : ref.watch(searchPageTopicsProvider(q));
 
     return TvTitlePage(
       list: (live: _live, text: _live ? typed : q),
       sections: q.isEmpty
           ? _deviceSections(l, suggestions, _live ? typed : '')
           : [
+              if (topics != null) ..._deviceSections(l, [topics], ''),
               if (found || known.isNotEmpty)
                 for (final MapEntry(key: kind, value: page) in results.entries)
                   _section(kind, q, page, [

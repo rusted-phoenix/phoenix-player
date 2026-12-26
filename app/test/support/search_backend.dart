@@ -37,6 +37,9 @@ const timeTravel = SearchTopic(
 const heist = SearchTopic(kind: SearchTopicKind.theme, key: 'heist', movies: true, shows: true);
 const superhero = SearchTopic(kind: SearchTopicKind.theme, key: 'superhero', movies: true, shows: true);
 
+/// On the Movies page only.
+const silentFilm = SearchTopic(kind: SearchTopicKind.theme, key: 'silent-film', movies: true, shows: false);
+
 class FakeSearchBackend extends SearchBackend {
   FakeSearchBackend({this.device, this.internet, this.themes = const [], this.opened});
 

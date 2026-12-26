@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `in_turn`, `is_same`, `keep_titles`, `library`, `online_hits`, `search_device`, `title_item`
+// These functions are ignored because they are not marked as `pub`: `in_turn`, `is_same`, `keep_titles`, `library`, `online_hits`, `search_device`, `suggestible`, `title_item`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Own`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
@@ -36,8 +36,9 @@ List<SearchThemeItem> searchThemes() =>
     RustLib.instance.api.crateApiSearchSearchThemes();
 
 /// Up to three themes the user watches, strongest first, one from movies and
-/// one from series in turn. Only themes to browse by ([`search_themes`]);
-/// empty without a history or with themes turned off in Recommendations.
+/// one from series in turn. Only themes to browse by ([`search_themes`]) that a
+/// pick could name too: others may look at the screen, and nobody asked. Empty
+/// without a history or with themes turned off in Recommendations.
 Future<List<String>> watchedThemes() =>
     RustLib.instance.api.crateApiSearchWatchedThemes();
 

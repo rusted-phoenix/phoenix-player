@@ -12,13 +12,16 @@ import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/browse/application/metadata_source.dart';
 import 'package:phoenix/features/search/application/search_session.dart';
 import 'package:phoenix/features/search/application/search_topics.dart';
+import 'package:phoenix/features/search/presentation/search_actions.dart';
 import 'package:phoenix/features/search/presentation/search_row_view.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
+import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_movie_details.dart';
 import 'package:phoenix/ui/desktop/desktop_search_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_search_window.dart';
 import 'package:phoenix/ui/desktop/desktop_shell.dart';
+import 'package:phoenix/ui/theme/phoenix_controls.dart';
 
 import 'support/search_backend.dart';
 import 'support/title_app.dart';
@@ -67,7 +70,7 @@ void main() {
         uiModeProvider.overrideWithValue(UiMode.desktop),
         usesTmdbProvider.overrideWithValue(true),
         searchBackendProvider.overrideWithValue(backend),
-        searchThemesProvider.overrideWithValue(const [timeTravel, heist, superhero]),
+        searchThemesProvider.overrideWithValue(const [timeTravel, heist, superhero, silentFilm]),
         genresProvider.overrideWith((ref, kind) async => const []),
         studiosProvider.overrideWith((ref, kind) async => const [StudioItem(key: 'marvel', name: 'Marvel Studios')]),
         yearsProvider.overrideWith((ref, kind) async => const ['2026', '1980s']),
@@ -127,7 +130,7 @@ void main() {
     expect(find.text('Sintel  2010', findRichText: true), findsOneWidget);
     expect(find.text('Search for “sin”'), findsOneWidget);
     await press(tester, LogicalKeyboardKey.enter);
-    expect(_path(router), '/home/search?q=sin');
+    expect(_path(router), '/search?q=sin');
     expect(find.byType(DesktopSearchScreen), findsOneWidget);
     expect(isDesktopSearchOpen, isFalse);
     // The other requests warm up Movies and Series.
@@ -186,6 +189,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(BrowseThemeChip), findsNothing);
     expect(asked.last.theme, isNull);
+  });
+
+  testWidgets('Shift+Enter and Ctrl+Enter open a theme on Series, whatever its button says', (tester) async {
+    final router = await app(tester);
+    for (final (modifier, tab) in [
+      (LogicalKeyboardKey.shiftLeft, false),
+      (LogicalKeyboardKey.controlLeft, false),
+      (LogicalKeyboardKey.metaLeft, false),
+      (LogicalKeyboardKey.shiftLeft, true),
+    ]) {
+      router.go('/home');
+      await tester.pumpAndSettle();
+      await open(tester);
+      await type(tester, 'time tr');
+      expect(find.text('Shift+Enter'), findsNothing);
+      await press(tester, LogicalKeyboardKey.arrowDown);
+      expect(find.text('Shift+Enter'), findsOneWidget);
+      if (tab) await press(tester, LogicalKeyboardKey.tab);
+      expect(find.text('Shift+Enter'), tab ? findsNothing : findsOneWidget, reason: 'Enter does it then');
+      await tester.sendKeyDownEvent(modifier);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(modifier);
+      expect(_path(router), '/shows', reason: '$modifier');
+      expect((asked.last.kind, asked.last.theme), (BrowseKind.shows, 'time-travel'));
+    }
+  });
+
+  testWidgets('Shift+Enter does what Enter does where there is no choice', (tester) async {
+    final router = await app(tester);
+    Future<void> shiftEnter() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await press(tester, LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    }
+
+    // A theme with movies only.
+    await open(tester);
+    await type(tester, 'silent');
+    await press(tester, LogicalKeyboardKey.arrowDown);
+    expect(find.text('Shift+Enter'), findsNothing);
+    await shiftEnter();
+    expect(_path(router), '/movies');
+    // Nothing picked: the search page.
+    await open(tester);
+    await type(tester, 'sin');
+    await shiftEnter();
+    expect(_path(router), '/search?q=sin');
   });
 
   testWidgets('its buttons open either page with the mouse', (tester) async {
@@ -294,10 +344,52 @@ void main() {
     });
   }
 
+  testWidgets('Home leads home from the search page, also with another page in between', (tester) async {
+    final router = await app(tester);
+    Future<void> tab(String name) async {
+      await tester.tap(find.descendant(of: find.byType(PhoenixTextButton), matching: find.text(name)).first);
+      await tester.pumpAndSettle();
+    }
+
+    for (final pages in [
+      ['Home'],
+      ['Movies', 'Home'],
+    ]) {
+      router.go(searchPageLocation(UiMode.desktop, 'sin'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DesktopSearchScreen), findsOneWidget);
+      for (final page in pages) {
+        await tab(page);
+      }
+      expect(_path(router), '/home', reason: '$pages');
+      expect(find.byType(DesktopHomeScreen), findsOneWidget);
+      expect(find.byType(DesktopSearchScreen), findsNothing);
+    }
+  });
+
+  testWidgets('the search page offers the theme that was typed, above the titles', (tester) async {
+    movies = tvMovies(5);
+    final router = await app(tester);
+    await open(tester);
+    await type(tester, 'time travel');
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(_path(router), '/search?q=time+travel');
+    expect(find.text('Themes'), findsOneWidget);
+    final theme = find.widgetWithText(SearchRowView, 'Time travel');
+    expect(tester.getBottomLeft(theme).dy, lessThan(tester.getTopLeft(find.text('Film 0')).dy));
+    await tester.tap(find.descendant(of: theme, matching: find.text('Series')));
+    await tester.pumpAndSettle();
+    expect(_path(router), '/shows');
+    expect((asked.last.kind, asked.last.theme), (BrowseKind.shows, 'time-travel'));
+    router.go('/search?q=sin');
+    await tester.pumpAndSettle();
+    expect(find.text('Themes'), findsNothing);
+  });
+
   testWidgets('"Show all" opens the rest on the search page itself', (tester) async {
     movies = tvMovies(30);
     final router = await app(tester, size: const Size(980, 2600));
-    router.go('/home/search?q=x');
+    router.go('/search?q=x');
     await tester.pumpAndSettle();
     final cards = find.byWidgetPredicate((w) => w is Text && (w.data ?? '').startsWith('Film '));
     expect(cards.evaluate().length, lessThan(30));
@@ -306,9 +398,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(cards, findsNWidgets(30));
     expect(find.text('Show all movies'), findsNothing);
-    expect(_path(router), '/home/search?q=x');
+    expect(_path(router), '/search?q=x');
     // Another search starts with two rows again.
-    router.go('/home/search?q=y');
+    router.go('/search?q=y');
     await tester.pumpAndSettle();
     expect(find.text('Show all movies'), findsOneWidget);
   });

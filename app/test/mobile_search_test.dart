@@ -135,6 +135,22 @@ void main() {
     await finishTitles(tester);
   });
 
+  testWidgets('the results offer the theme that was typed, above the titles', (tester) async {
+    final router = await app(tester);
+    await openTab(tester);
+    await type(tester, 'time travel');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settleTitles(tester);
+    expect(_path(router), '/search/results?q=time+travel');
+    final theme = find.widgetWithText(SearchRowView, 'Time travel');
+    expect(tester.getBottomLeft(theme).dy, lessThan(tester.getTopLeft(find.text('Film 0')).dy));
+    await tester.tap(find.descendant(of: theme, matching: find.text('Movies')));
+    await settleTitles(tester);
+    expect(_path(router), '/movies');
+    expect((asked.last.kind, asked.last.theme), (BrowseKind.movies, 'time-travel'));
+    await finishTitles(tester);
+  });
+
   testWidgets('a second tap on the tab starts a new search', (tester) async {
     await app(tester);
     await openTab(tester);

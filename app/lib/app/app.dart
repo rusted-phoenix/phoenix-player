@@ -12,7 +12,7 @@ import '../features/browse/application/library_providers.dart';
 import '../features/browse/application/release.dart';
 import '../features/downloads/application/drop_providers.dart';
 import '../features/player/presentation/player_screen.dart';
-import '../features/search/presentation/search_actions.dart' show kMobileSearchRoute;
+import '../features/search/presentation/search_actions.dart' show kSearchRoute;
 import '../features/update/presentation/update_notice_host.dart';
 import '../l10n/l10n.dart';
 import '../src/rust/api/catalog.dart' as catalog;
@@ -97,18 +97,6 @@ GoRouter createPhoenixRouter(UiMode mode) {
                     ? const DesktopHomeScreen()
                     : const MobileHomeScreen(),
           ),
-          routes: [
-            // The search page of desktop and TV: movies and series together.
-            GoRoute(
-              path: 'search',
-              pageBuilder: (_, state) => NoTransitionPage(
-                key: state.pageKey,
-                child: isTv
-                    ? TvSearchScreen(query: state.uri.queryParameters['q'] ?? '')
-                    : DesktopSearchScreen(query: state.uri.queryParameters['q'] ?? ''),
-              ),
-            ),
-          ],
         ),
       ],
     ),
@@ -154,12 +142,12 @@ GoRouter createPhoenixRouter(UiMode mode) {
         ),
       ],
     ),
-    // Phones search in a tab of their own.
+    // Phones: the Search tab, and the page with what it found.
     if (!isDesktop)
       StatefulShellBranch(
         routes: [
           GoRoute(
-            path: kMobileSearchRoute,
+            path: kSearchRoute,
             pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const MobileSearchScreen()),
             routes: [
               GoRoute(
@@ -203,6 +191,23 @@ GoRouter createPhoenixRouter(UiMode mode) {
         ),
       ],
     ),
+    // The search page of desktop and TV: movies and series together. Not below
+    // Home, which would then open on the last search. Last, as the header and
+    // the rail count the pages before it.
+    if (isDesktop)
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: kSearchRoute,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: isTv
+                  ? TvSearchScreen(query: state.uri.queryParameters['q'] ?? '')
+                  : DesktopSearchScreen(query: state.uri.queryParameters['q'] ?? ''),
+            ),
+          ),
+        ],
+      ),
   ];
   return GoRouter(
     initialLocation: '/home',

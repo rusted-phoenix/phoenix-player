@@ -14,15 +14,12 @@ import '../../diagnostics/application/error_report.dart';
 import '../application/search_session.dart';
 import '../application/search_topics.dart';
 
-/// Route of the search page on desktop and TV.
-const kSearchRoute = '/home/search';
-
-/// Route of the phone's Search tab.
-const kMobileSearchRoute = '/search';
+/// Route of the search page on desktop and TV, and of the phone's Search tab.
+const kSearchRoute = '/search';
 
 /// Address of the search page for [text].
 String searchPageLocation(UiMode mode, String text) => Uri(
-  path: mode == UiMode.mobile ? '$kMobileSearchRoute/results' : kSearchRoute,
+  path: mode == UiMode.mobile ? '$kSearchRoute/results' : kSearchRoute,
   queryParameters: {'q': text},
 ).toString();
 
