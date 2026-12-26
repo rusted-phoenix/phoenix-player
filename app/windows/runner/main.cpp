@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -59,6 +60,54 @@ std::vector<std::string> TakeWaitForPid(std::vector<std::string> args) {
   return rest;
 }
 
+// Names this user's library, for a mutex and a window property: each copy of
+// the app keeps the library in memory and writes all of it, so a second one
+// would undo what the first one saved.
+std::wstring LibraryName() {
+  wchar_t folder[1024] = {};
+  ::GetEnvironmentVariableW(L"PHOENIX_DATA_DIR", folder, 1024);
+  return L"PhoenixPlayer." +
+         std::to_wstring(std::hash<std::wstring>{}(folder));
+}
+
+struct CopySearch {
+  const wchar_t* library;
+  HWND window;
+};
+
+BOOL CALLBACK FindCopy(HWND window, LPARAM param) {
+  auto* search = reinterpret_cast<CopySearch*>(param);
+  if (!::GetPropW(window, search->library)) {
+    return TRUE;
+  }
+  search->window = window;
+  return FALSE;
+}
+
+// Brings the window of the copy that holds |mutex| to the front. Waits for one
+// that has no window yet; false when that copy closed instead.
+bool ShowOpenCopy(HANDLE mutex, const std::wstring& library) {
+  for (int i = 0; i < 100; ++i) {
+    CopySearch search{library.c_str(), nullptr};
+    ::EnumWindows(FindCopy, reinterpret_cast<LPARAM>(&search));
+    if (search.window != nullptr) {
+      if (::IsIconic(search.window)) {
+        ::ShowWindow(search.window, SW_RESTORE);
+      }
+      // Not yet visible: it shows itself with its first frame.
+      if (::IsWindowVisible(search.window)) {
+        ::SetForegroundWindow(search.window);
+      }
+      // It may have been about to close.
+      return ::WaitForSingleObject(mutex, 2000) == WAIT_TIMEOUT;
+    }
+    if (::WaitForSingleObject(mutex, 100) != WAIT_TIMEOUT) {
+      return false;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
@@ -90,6 +139,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   std::vector<std::string> command_line_arguments =
       TakeWaitForPid(GetCommandLineArguments());
+  const std::wstring library = LibraryName();
+  // Held until this process ends.
+  HANDLE mutex = ::CreateMutexW(nullptr, TRUE, library.c_str());
+  const bool is_open =
+      mutex != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS;
+  // What a start is asked to open has no way to the open copy.
+  if (is_open && command_line_arguments.empty() &&
+      ShowOpenCopy(mutex, library)) {
+    return EXIT_SUCCESS;
+  }
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
@@ -100,6 +159,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
+  ::SetPropW(window.GetHandle(), library.c_str(), instance);
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {

@@ -37,7 +37,8 @@ flutter run -d windows
 `.github/workflows/ci.yml` (`FLUTTER_VERSION`).
 
 To run a second copy with its own settings and library, set `PHOENIX_DATA_DIR` to an empty
-folder first (desktop only).
+folder first (desktop only). Without it, a second start on Windows only brings the open copy
+to the front, also while an installed Phoenix is running.
 
 ## API keys
 
