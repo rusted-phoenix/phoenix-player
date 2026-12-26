@@ -763,6 +763,20 @@ fn corrupt_backup_path(path: &Path, now: i64) -> PathBuf {
     path.with_file_name(format!("{stem}.corrupt-{now}.json"))
 }
 
+/// Writes a new file that is about to replace the library.
+fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(bytes)?;
+    // Without this a power cut just after the rename can leave the new name with nothing in
+    // it: NTFS only keeps its own records in order, not the contents. The file systems of the
+    // other platforms write the contents first, and a flush can stall a slow TV.
+    if cfg!(windows) {
+        file.sync_all()?;
+    }
+    Ok(())
+}
+
 impl JsonFileStore {
     /// Opens or creates the JSON store at `path`.
     ///
@@ -850,12 +864,12 @@ impl JsonFileStore {
         let tmp = self
             .path
             .with_file_name(format!("{stem}.{}.tmp", std::process::id()));
-        if let Err(e) = std::fs::write(&tmp, bytes) {
+        if let Err(e) = write_whole(&tmp, bytes) {
             if e.kind() == std::io::ErrorKind::NotFound
                 && let Some(parent) = self.path.parent()
             {
                 std::fs::create_dir_all(parent)?;
-                std::fs::write(&tmp, bytes)?;
+                write_whole(&tmp, bytes)?;
             } else {
                 return Err(e.into());
             }
