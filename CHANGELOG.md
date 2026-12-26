@@ -32,6 +32,7 @@ also its release notes on GitHub.
 - Continue Watching no longer shows a black screen without any sign of life while the spot where you stopped is still being downloaded. The loading ring is there again, and so is the offer to switch to another source when nothing arrives.
 - A film nobody had any data of for a long time starts once there is some, instead of loading forever.
 - The last seconds are also saved when you leave the player by picking another title on the TV's home screen.
+- Closing Phoenix during a film saves your place to the second, and so does leaving the app on a phone. It could be up to five seconds back.
 - Trakt takes only one change per second. When Phoenix sent several at once, Trakt could refuse some until the next sync, or lose that you finished a movie. Phoenix now sends them one after another, and again if Trakt asks to wait.
 - Top picks, Hidden gems and New episodes no longer disappear from Home when your PC, phone or TV wakes up on a new day before its network is back. They stay, and Phoenix asks for the new ones again shortly after.
 - Home shows the new day's Spotlight, Top 10, New Releases and Top rated when Phoenix stays open overnight or your phone was asleep at midnight. They used to change only after a restart.

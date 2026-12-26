@@ -32,8 +32,15 @@ class FlutterWindow : public Win32Window {
   // fills its monitor (full screen) and brings them back afterwards.
   void UpdateFullScreenFrame(HWND hwnd);
 
+  // Lets the app close itself, so that a film's position is saved first. False
+  // when it was asked before, or can't be.
+  bool AskToClose(HWND hwnd);
+
   // Whether UpdateFullScreenFrame last hid the border and corners.
   bool frame_hidden_ = false;
+
+  // Whether AskToClose has asked.
+  bool closing_ = false;
 
   // The project to run.
   flutter::DartProject project_;
@@ -41,7 +48,8 @@ class FlutterWindow : public Win32Window {
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
 
-  // To `DesktopDropHost`, which opens what a second start was given.
+  // To `DesktopDropHost`, which opens what a second start was given and closes
+  // the app.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       open_channel_;
 };

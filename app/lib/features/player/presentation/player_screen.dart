@@ -56,6 +56,7 @@ import '../application/player_timing.dart';
 import '../application/resume_point.dart';
 import '../application/series_tracks.dart';
 import '../application/player_volume.dart';
+import '../application/save_on_leave.dart';
 import '../application/volume_keys.dart';
 import '../application/source_fallback.dart';
 import '../application/stall_monitor.dart';
@@ -292,6 +293,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   /// Read once: the last save runs in [dispose], where `ref` can't be used.
   late final ContinueWatchingNotifier _progressSaves;
+  late final SaveOnLeave _saveOnLeave;
   late final LibraryNotifier _library;
   bool _downloadNextEpisode = true;
   String _preferredLanguage = 'English';
@@ -528,6 +530,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     pauseTitleList(true);
     activePlayerSubtitleDropHandler = _subtitleDropCallback;
     _progressSaves = ref.read(continueWatchingProvider.notifier);
+    _saveOnLeave = SaveOnLeave(_persistProgress);
     _library = ref.read(libraryProvider.notifier);
     final settings = ref.read(settingsProvider);
     _keepCacheAfterPlayback = keepsDownloadedFiles(settings);
@@ -2972,6 +2975,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     SmoothWheel.resume();
     _openPlayers.remove(this);
     pauseTitleList(_openPlayers.isNotEmpty);
+    _saveOnLeave.dispose();
     _keepAwake.set(false);
     if (identical(activePlayerSubtitleDropHandler, _subtitleDropCallback)) {
       activePlayerSubtitleDropHandler = null;

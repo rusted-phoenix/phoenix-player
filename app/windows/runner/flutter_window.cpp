@@ -21,6 +21,10 @@ constexpr int kDwmCornerRound = 2;                // DWMWCP_ROUND
 constexpr COLORREF kDwmColorNone = 0xFFFFFFFE;    // DWMWA_COLOR_NONE
 constexpr COLORREF kDwmColorDefault = 0xFFFFFFFF; // DWMWA_COLOR_DEFAULT
 
+// Closes the window of an app that doesn't close itself in time.
+constexpr UINT_PTR kCloseTimer = 0x5043;
+constexpr UINT kCloseTimeoutMs = 2000;
+
 // Whether |hwnd| is in full screen: its window rect is exactly its monitor's
 // rect. Not IsZoomed: a window made full screen while maximized keeps
 // WS_MAXIMIZE, and a plain maximized window overhangs its monitor by the
@@ -113,6 +117,18 @@ void FlutterWindow::UpdateFullScreenFrame(HWND hwnd) {
   DwmSetWindowAttribute(hwnd, kDwmBorderColor, &border, sizeof(border));
 }
 
+// Flutter asks the app too, but only while this is the last window of the
+// process. Windows puts invisible ones of its own next to it.
+bool FlutterWindow::AskToClose(HWND hwnd) {
+  if (closing_ || !open_channel_ ||
+      !SetTimer(hwnd, kCloseTimer, kCloseTimeoutMs, nullptr)) {
+    return false;
+  }
+  closing_ = true;
+  open_channel_->InvokeMethod("close", nullptr);
+  return true;
+}
+
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
@@ -121,6 +137,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // ends the dispatch below.
   if (message == WM_WINDOWPOSCHANGED || message == WM_SIZE) {
     UpdateFullScreenFrame(hwnd);
+  }
+  if (message == WM_CLOSE && AskToClose(hwnd)) {
+    return 0;
+  }
+  if (message == WM_TIMER && wparam == kCloseTimer) {
+    DestroyWindow(hwnd);
+    return 0;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.
@@ -140,7 +163,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_COPYDATA: {
       const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
       if (data->dwData != kOpenTorrentMessage || data->lpData == nullptr ||
-          !open_channel_) {
+          !open_channel_ || closing_) {
         break;
       }
       const std::wstring path(static_cast<const wchar_t*>(data->lpData),

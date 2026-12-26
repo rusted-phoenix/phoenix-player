@@ -33,11 +33,15 @@ class DesktopDropHost extends ConsumerStatefulWidget {
     required this.router,
     required this.child,
     this.enabled,
+    this.close = closeDesktopApp,
   });
 
   final GoRouter router;
   final Widget child;
   final bool? enabled;
+
+  /// Leaves the app.
+  final VoidCallback close;
 
   @override
   ConsumerState<DesktopDropHost> createState() => _DesktopDropHostState();
@@ -48,7 +52,8 @@ class DesktopDropHost extends ConsumerStatefulWidget {
 const kMacMenuChannel = MethodChannel('phoenix/menu');
 
 /// Channel on which `windows/runner/flutter_window.cpp` hands over the `.torrent`
-/// file (`openTorrent`) that a second start of the app was asked to open.
+/// file (`openTorrent`) that a second start of the app was asked to open, and has the
+/// app close itself (`close`) when its window is closed from outside, as with Alt+F4.
 const kOpenChannel = MethodChannel('phoenix/open');
 
 class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
@@ -74,8 +79,9 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
     }
   }
 
-  /// A file opened from outside: the same as one dropped onto the window.
+  /// A file opened from outside is the same as one dropped onto the window.
   Future<void> _handleOpen(MethodCall call) async {
+    if (call.method == 'close') return widget.close();
     final torrent = call.arguments;
     if (!mounted || call.method != 'openTorrent' || torrent is! String) return;
     MiniPlayerWindow.leaveForPage();
