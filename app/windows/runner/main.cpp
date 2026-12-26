@@ -84,8 +84,8 @@ BOOL CALLBACK FindCopy(HWND window, LPARAM param) {
   return FALSE;
 }
 
-// Brings the window of the copy that holds |mutex| to the front. Waits for one
-// that has no window yet; false when that copy closed instead.
+// Brings the window of an open copy to the front; the first one holds |mutex|.
+// Waits for one that has no window yet; false when the last one closed instead.
 bool ShowOpenCopy(HANDLE mutex, const std::wstring& library) {
   for (int i = 0; i < 100; ++i) {
     CopySearch search{library.c_str(), nullptr};
@@ -98,10 +98,13 @@ bool ShowOpenCopy(HANDLE mutex, const std::wstring& library) {
       if (::IsWindowVisible(search.window)) {
         ::SetForegroundWindow(search.window);
       }
-      // It may have been about to close.
-      return ::WaitForSingleObject(mutex, 2000) == WAIT_TIMEOUT;
-    }
-    if (::WaitForSingleObject(mutex, 100) != WAIT_TIMEOUT) {
+      // It may have been about to close. A free mutex alone doesn't say so: the
+      // copy found may have been opened with a file next to the first one.
+      if (::WaitForSingleObject(mutex, 2000) == WAIT_TIMEOUT ||
+          ::IsWindow(search.window)) {
+        return true;
+      }
+    } else if (::WaitForSingleObject(mutex, 100) != WAIT_TIMEOUT) {
       return false;
     }
   }
