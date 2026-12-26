@@ -158,14 +158,15 @@ List<SearchTopic> matchTopics(List<SearchTopic> topics, String text, AppLocaliza
 }
 
 /// [foldSearchText] of a topic's name or word, and what it is when typed
-/// without its apostrophe ("valentines day"). Remembered: a few thousand are
-/// compared with every letter typed.
+/// without its apostrophe ("valentines day"; the words are kept as "writer s
+/// block"). Remembered: a few thousand are compared with every letter typed.
 List<String> _foldName(String name) => _folded[name] ??= {
   foldSearchText(name),
-  foldSearchText(name.replaceAll(_apostrophe, '')),
+  foldSearchText(name.replaceAll(_apostrophe, '')).replaceAll(_looseS, 's'),
 }.toList();
 final _folded = <String, List<String>>{};
 final _apostrophe = RegExp("['’]");
+final _looseS = RegExp(r' s(?= |$)');
 
 /// What the English plural [word] may be the plural of.
 List<String> _singulars(String word) => [

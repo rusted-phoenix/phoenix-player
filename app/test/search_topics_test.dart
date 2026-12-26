@@ -47,6 +47,14 @@ void main() {
     expect(of('antiquité', AppLocalizationsFr()), ['ancient-world'], reason: 'a word of its own');
   });
 
+  test("a word with a possessive s is found however it is written", () {
+    // The app's words are kept without apostrophes: "writer s block".
+    const writer = SearchTopic(kind: SearchTopicKind.theme, key: 'writer', movies: true, shows: true, words: ['writer s block']);
+    for (final text in ["writer's block", 'writers block', 'writers blo', 'writer s block']) {
+      expect(matchTopics([writer], text, en), [writer], reason: text);
+    }
+  });
+
   test('from the third letter on, and never by a word like "and"', () {
     expect(found('ti'), isEmpty);
     expect(found('he'), isEmpty);

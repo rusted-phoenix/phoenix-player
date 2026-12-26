@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -8,6 +9,7 @@ import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/search/application/search_page.dart';
 import 'package:phoenix/features/search/application/search_session.dart';
 import 'package:phoenix/features/search/application/search_topics.dart';
+import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/discover.dart';
 import 'package:phoenix/src/rust/api/search.dart';
 import 'package:phoenix/src/rust/api/types.dart';
@@ -258,6 +260,79 @@ void main() {
       expect(c.read(searchProvider).asking, isFalse);
       expect(shown(c), isEmpty);
     });
+  });
+
+  testWidgets('typing, deleting and clearing in any order, with answers in any order, ends at the last text', (
+    tester,
+  ) async {
+    // PHOENIX_TEST_SEEDS=500 for more of them.
+    const seeds = int.fromEnvironment('PHOENIX_TEST_SEEDS', defaultValue: 150);
+    const suggestions = ['continueWatching', 'themesYouWatch', 'popularThemes', 'topPicks', 'trending'];
+    for (var seed = 0; seed < seeds; seed++) {
+      final random = Random(seed);
+      late ProviderContainer c;
+      // By the text alone, so the right end is known.
+      bool fails(String text) => text.length % 5 == 4;
+      List<SearchTitleItem> onDevice(String text) =>
+          text.startsWith('s') && !fails(text) ? [foundTitle('Here $text', imdbId: 'here $text')] : const [];
+      List<SearchTitleItem> online(String text) =>
+          text.startsWith('h') && !fails(text) ? [foundTitle('Far $text', imdbId: 'far $text')] : const [];
+      Future<SearchHits> answer(String text, List<SearchTitleItem> movies, int within) async {
+        await Future<void>.delayed(Duration(milliseconds: random.nextInt(within)));
+        if (fails(text)) throw StateError('no answer');
+        return foundHits(movies: movies);
+      }
+
+      final replaced = <String>[];
+      final backend = FakeSearchBackend(
+        device: (text) => answer(text, onDevice(text), 200),
+        internet: (text) {
+          if (text != c.read(searchProvider).query) replaced.add(text);
+          return answer(text, online(text), 900);
+        },
+      );
+      c = app(backend);
+      await tester.pump(const Duration(milliseconds: 10));
+      final search = c.read(searchProvider.notifier);
+      var text = '';
+      for (var step = 0; step < 25; step++) {
+        text = switch (random.nextInt(10)) {
+          0 => '',
+          1 || 2 when text.isNotEmpty => text.substring(0, random.nextInt(text.length)),
+          3 => '$text ',
+          4 => ['heist', 'hei', 'sin', 'time travel', '  '][random.nextInt(5)],
+          _ => text + 'sheitx'[random.nextInt(6)],
+        };
+        search.setText(text);
+        await tester.pump(Duration(milliseconds: random.nextInt(random.nextBool() ? 60 : 700)));
+        final now = c.read(searchProvider);
+        expect(now.text, text, reason: 'seed $seed');
+        if (now.asking) {
+          final kinds = [for (final s in c.read(searchSectionsProvider)) s.kind.name];
+          expect(kinds.where(suggestions.contains), isEmpty, reason: 'seed $seed, step $step, "$text"');
+        }
+      }
+      await tester.pump(const Duration(seconds: 3));
+      final query = text.trim();
+      final end = c.read(searchProvider);
+      expect(end.asking, isFalse, reason: 'seed $seed');
+      expect(replaced, isEmpty, reason: 'seed $seed: asked the internet for a text that was gone');
+      expect(backend.deviceAsked.where((asked) => asked.$1.trim().isEmpty), isEmpty, reason: 'seed $seed');
+      if (query.isEmpty) {
+        expect(shown(c).last, startsWith('popularThemes'), reason: 'seed $seed');
+      } else {
+        final topics = [
+          for (final t in matchTopics(c.read(searchTopicsProvider), query, currentL10n)) '${t.kind.name}:${t.key}',
+        ];
+        final here = onDevice(query);
+        final movies = here.isEmpty && topics.isEmpty ? online(query) : here;
+        expect(shown(c), [
+          if (topics.isNotEmpty) 'topics: ${topics.join(', ')}',
+          for (final m in movies) 'movies: movie:${m.imdbId}',
+        ], reason: 'seed $seed, "$query"');
+      }
+      c.dispose();
+    }
   });
 
   group('before typing', () {

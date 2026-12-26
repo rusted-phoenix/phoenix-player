@@ -14,10 +14,11 @@ bool get usesCommandKey =>
 
 /// Whether the platform's shortcut modifier is held: only ⌘ on Apple systems
 /// (Ctrl there moves the text cursor or switches Spaces), only Ctrl elsewhere
-/// (the Windows key belongs to the system).
+/// (the Windows key belongs to the system). Not Ctrl with Alt: Windows reports
+/// AltGr as that, which types letters ("ś" is AltGr+S on a Polish keyboard).
 bool isShortcutModifierPressed([HardwareKeyboard? keyboard]) {
   final k = keyboard ?? HardwareKeyboard.instance;
-  return usesCommandKey ? k.isMetaPressed : k.isControlPressed;
+  return usesCommandKey ? k.isMetaPressed : k.isControlPressed && !k.isAltPressed;
 }
 
 /// Label of the shortcut modifier: "⌘" or the translated "Ctrl".
