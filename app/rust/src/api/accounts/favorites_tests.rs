@@ -47,6 +47,8 @@ struct Fake {
     drops_watched: bool,
     /// What it accepts isn't in its lists yet.
     lagging: bool,
+    /// Its clock, for tests in which the order of writes counts.
+    clock: Option<i64>,
     writes: Vec<Write>,
     reads: Vec<String>,
 }
@@ -62,6 +64,11 @@ impl Fake {
             .flatten()
             .map(|e| e["ids"]["imdb"].as_str().unwrap().to_owned())
             .collect()
+    }
+
+    /// The date of what it is told now.
+    fn now(&self, otherwise: i64) -> i64 {
+        self.clock.unwrap_or(otherwise)
     }
 
     fn watch(&mut self, id: &str, ep: Option<(u32, u32)>, at: i64) {
@@ -154,10 +161,10 @@ impl Fake {
         if path.starts_with("/scrobble/") {
             let done = path == "/scrobble/stop" && body["progress"].as_f64().unwrap() >= 80.0;
             if let (true, Some(id)) = (done, body["movie"]["ids"]["imdb"].as_str()) {
-                self.watch(id, None, SEEN + 700);
+                self.watch(id, None, self.now(SEEN + 700));
             } else if let (true, Some(id)) = (done, body["show"]["ids"]["imdb"].as_str()) {
                 let n = |k: &str| u32::try_from(body["episode"][k].as_u64().unwrap()).unwrap();
-                self.watch(id, Some((n("season"), n("number"))), SEEN + 700);
+                self.watch(id, Some((n("season"), n("number"))), self.now(SEEN + 700));
             }
             return json!({});
         }
@@ -176,12 +183,13 @@ impl Fake {
             }
             match path {
                 "/sync/watchlist" => {
-                    self.watchlist.entry(id).or_insert(SEEN + 500);
+                    let now = self.now(SEEN + 500);
+                    self.watchlist.entry(id).or_insert(now);
                 }
                 "/sync/watchlist/remove" => {
                     self.watchlist.remove(&id);
                 }
-                "/sync/history" => self.watch(&id, None, SEEN + 600),
+                "/sync/history" => self.watch(&id, None, self.now(SEEN + 600)),
                 "/sync/history/remove" => {
                     self.movies.remove(&id);
                 }
@@ -200,7 +208,8 @@ impl Fake {
             match path {
                 "/sync/watchlist" => {
                     added.1 += 1;
-                    self.watchlist.entry(id).or_insert(SEEN + 500);
+                    let now = self.now(SEEN + 500);
+                    self.watchlist.entry(id).or_insert(now);
                 }
                 "/sync/watchlist/remove" => {
                     self.watchlist.remove(&id);
@@ -208,7 +217,7 @@ impl Fake {
                 "/sync/history" => {
                     for ep in eps {
                         added.2 += 1;
-                        self.watch(&id, Some(ep), SEEN + 600);
+                        self.watch(&id, Some(ep), self.now(SEEN + 600));
                     }
                 }
                 "/sync/history/remove" if show["seasons"].is_null() => {
@@ -918,6 +927,115 @@ async fn a_sync_that_fails_changes_no_favorites_and_the_next_sends_the_rest() {
 }
 
 #[tokio::test]
+async fn what_is_added_again_on_another_device_after_removing_it_here_comes_back() {
+    let mut rig = Rig::new("added-again", &[FILM, OTHER_FILM]).await;
+    for (id, ep) in [(FILM, None), (SHOW, Some((1, 1))), (SHOW, Some((1, 2)))] {
+        rig.trakt().watch(id, ep, SEEN);
+    }
+    rig.sync().await;
+    // Removed with the buttons: Trakt knows at once. Then the app is closed.
+    rig.trakt().clock = Some(SEEN + 1_000);
+    rig.toggle_favorite(OTHER_FILM, 0).await;
+    rig.toggle_watched(FILM, 0).await;
+    rig.toggle_episode(SHOW, 1).await;
+    rig.toggle_episode(SHOW, 2).await;
+    assert!(rig.trakt().movies.is_empty() && rig.trakt().episodes.is_empty());
+    rig.restart();
+    rig.take_writes();
+    // Days later another device adds some of it again.
+    rig.trakt()
+        .watchlist
+        .insert(OTHER_FILM.into(), SEEN + 9_000);
+    rig.trakt().watch(FILM, None, SEEN + 9_000);
+    rig.trakt().watch(SHOW, Some((1, 2)), SEEN + 9_000);
+
+    rig.sync().await;
+    assert_eq!(rig.take_writes(), [], "nothing is taken off Trakt again");
+    assert_eq!(rig.favorite(OTHER_FILM), Some(SEEN + 9_000));
+    assert_eq!(rig.watched(FILM), Some(SEEN + 9_000));
+    assert_eq!(
+        rig.store.list_watched_episodes(Some(SHOW)),
+        [format!("{SHOW}:S01E02")]
+    );
+    rig.stays_as_it_is().await;
+}
+
+#[tokio::test]
+async fn what_is_added_again_while_this_run_still_waits_for_trakts_lists_comes_back_too() {
+    let mut rig = Rig::new("added-again-soon", &[FILM, OTHER_FILM]).await;
+    rig.trakt().clock = Some(SEEN + 1_000);
+    rig.toggle_favorite(FILM, 0).await;
+    rig.trakt().watchlist.insert(FILM.into(), SEEN + 2_000);
+
+    // Changed here moments ago: this sync leaves it alone, the next must still
+    // know that it is new.
+    rig.sync().await;
+    rig.restart();
+    rig.take_writes();
+    rig.sync().await;
+    assert_eq!(rig.take_writes(), []);
+    assert_eq!(rig.favorite(FILM), Some(SEEN + 2_000));
+    rig.stays_as_it_is().await;
+}
+
+#[tokio::test]
+async fn two_devices_that_disagree_come_to_an_end() {
+    let mut a = Rig::new("disagree", &[FILM, OTHER_FILM]).await;
+    a.trakt().watch(OTHER_FILM, None, SEEN);
+    a.sync().await;
+    let b = a.other_device().await;
+    a.trakt().clock = Some(SEEN + 1_000);
+    // Removed on one without a connection; removed and added again on the other.
+    a.store.toggle_favorite(title(FILM, 0)).unwrap();
+    a.store.toggle_watched(title(OTHER_FILM, 0)).unwrap();
+    for _ in 0..2 {
+        b.toggle_favorite(FILM, SEEN + 1_000).await;
+        b.toggle_watched(OTHER_FILM, SEEN + 1_000).await;
+        b.trakt().clock = Some(SEEN + 2_000);
+        RECENT_CHANGES.lock().unwrap().clear();
+    }
+    for round in 0..6 {
+        a.trakt().clock = Some(SEEN + 3_000 + round);
+        a.sync().await;
+        b.sync().await;
+        a.restart();
+    }
+    a.take_writes();
+    for d in [&a, &b] {
+        d.sync().await;
+        assert_eq!(d.take_writes(), [], "they add and remove for ever");
+        assert!(d.favorite(FILM).is_some());
+        assert!(d.watched(OTHER_FILM).is_some());
+    }
+}
+
+#[tokio::test]
+async fn a_removal_without_a_connection_still_reaches_trakt() {
+    let mut rig = Rig::new("removed-offline", &[FILM, OTHER_FILM]).await;
+    rig.trakt().watch(FILM, None, SEEN);
+    rig.trakt().watch(SHOW, Some((1, 1)), SEEN);
+    // Others stay: a list that is empty all of a sudden removes nothing.
+    rig.trakt().watch("tt0000103", None, SEEN);
+    rig.trakt().watch(SHOW, Some((1, 2)), SEEN);
+    rig.sync().await;
+    rig.store.toggle_favorite(title(OTHER_FILM, 0)).unwrap();
+    rig.store.toggle_watched(title(FILM, 0)).unwrap();
+    rig.store.toggle_episode_watched(SHOW, 1, 1).unwrap();
+    // Something newer there says nothing about these.
+    rig.trakt().watch(OTHER_SHOW, Some((1, 1)), SEEN + 5_000);
+
+    rig.sync().await;
+    assert!(rig.trakt().watchlist.keys().all(|id| id == FILM));
+    assert!(!rig.trakt().movies.contains_key(FILM));
+    assert!(!rig.trakt().episodes.contains_key(&(SHOW.into(), 1, 1)));
+    assert_eq!(rig.watched(FILM), None);
+    assert_eq!(rig.favorite(OTHER_FILM), None);
+    rig.sync().await; // Takes the new date of the favorite nobody watched now.
+    rig.take_writes();
+    rig.stays_as_it_is().await;
+}
+
+#[tokio::test]
 async fn a_first_sync_sends_every_favorite_also_with_another_account() {
     let mut rig = Rig::unsynced("accounts", &[FILM, SHOW]).await;
     rig.store.add_watched(vec![title(FILM, SEEN)]).unwrap();
@@ -1044,6 +1162,7 @@ async fn random_run(seed: u64) {
         // Every sync sees what a restarted app would see.
         RECENT_CHANGES.lock().unwrap().clear();
         let d = &mut devices[n];
+        d.trakt().clock = Some(at);
         match what {
             0 | 1 => {
                 let id = dice.pick(&[OTHER_FILM, OTHER_SHOW]);
@@ -1127,14 +1246,40 @@ async fn random_run(seed: u64) {
         check(&devices, &log);
     }
 
-    // Then nothing happens any more.
+    // Then nothing happens any more: everyone ends up with the same.
     for _ in 0..4 {
         for d in &devices {
+            at += 100;
+            d.trakt().clock = Some(at);
             RECENT_CHANGES.lock().unwrap().clear();
             d.sync().await;
         }
     }
     check(&devices, &log);
+    devices[0].take_writes();
+    for d in &devices {
+        let report = d.sync().await;
+        assert_eq!(d.take_writes(), [], "seed {seed}: never done\n{log:#?}");
+        assert_eq!(done(&report), 0, "seed {seed}: never done\n{log:#?}");
+        let fake = d.trakt();
+        let on_trakt: BTreeSet<String> = fake
+            .episodes
+            .keys()
+            .map(|(id, s, e)| episode_watched_key(id, *s, *e))
+            .collect();
+        let here: BTreeSet<String> = d.store.list_watched_episodes(None).into_iter().collect();
+        assert_eq!(here, on_trakt, "seed {seed}: episodes\n{log:#?}");
+        assert_eq!(
+            d.watched(FILM).is_some(),
+            fake.movies.contains_key(FILM),
+            "seed {seed}: movies\n{log:#?}"
+        );
+        assert_eq!(
+            d.favorite(OTHER_FILM).is_some(),
+            fake.watchlist.contains_key(OTHER_FILM),
+            "seed {seed}: a favorite nobody watched\n{log:#?}"
+        );
+    }
 }
 
 /// More seeds: `PHOENIX_TEST_SEEDS=1000..2000`.

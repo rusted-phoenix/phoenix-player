@@ -809,6 +809,65 @@ fn favorites_plan(
     FavoritesPlan { list, undecided }
 }
 
+/// What is in the library, by the keys Trakt's lists are compared with.
+struct LocalKeys<'a> {
+    favorites: HashSet<&'a str>,
+    movies: HashSet<&'a str>,
+    episodes: HashSet<&'a TraktEpisode>,
+}
+
+/// Takes out of `synced` what isn't here and has a date on Trakt that is newer
+/// than everything the last sync saw there. It was removed here and has been
+/// added again since, on another device or on Trakt's site: it is new, not a
+/// removal Trakt still has to hear about.
+fn forget_added_again(
+    synced: &mut SyncedSets,
+    here: &LocalKeys<'_>,
+    watchlist: &[TraktMedia],
+    movies: &[TraktMedia],
+    shows: &TraktWatchedShows,
+) {
+    let Some(newest) = synced.newest else { return };
+    let is_new = |at: Option<i64>| at.is_some_and(|at| at > newest);
+    for m in watchlist.iter().filter(|m| is_new(m.at)) {
+        let id = m.imdb_id.trim();
+        if !here.favorites.contains(id) {
+            synced.favorites.remove(id);
+            synced.watchlisted.remove(id);
+        }
+    }
+    for m in movies.iter().filter(|m| is_new(m.at)) {
+        let id = m.imdb_id.trim();
+        if !here.movies.contains(id) {
+            synced.movies.remove(id);
+        }
+    }
+    for (e, _) in shows
+        .episode_dates
+        .iter()
+        .filter(|(_, at)| is_new(Some(**at)))
+    {
+        if !here.episodes.contains(e) {
+            synced.episodes.remove(&episode_key(e));
+        }
+    }
+}
+
+/// The newest date in Trakt's lists ([`SyncedSets::newest`]). One in the future
+/// was typed in by hand and would hide everything that is added until then.
+fn newest_date(
+    watchlist: &[TraktMedia],
+    movies: &[TraktMedia],
+    shows: &TraktWatchedShows,
+    now: i64,
+) -> Option<i64> {
+    let titles = watchlist.iter().chain(movies).filter_map(|m| m.at);
+    titles
+        .chain(shows.episode_dates.values().copied())
+        .filter(|at| *at <= now.saturating_add(86_400))
+        .max()
+}
+
 /// Every favorite the watchlist is known to have had.
 fn known_favorites(synced: &SyncedSets) -> HashSet<String> {
     let listed = synced.watchlisted.keys();
@@ -1042,14 +1101,9 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
 
     // What the last sync with this account saw on both sides.
     let account = acct.username().unwrap_or_default();
-    let synced = store
+    let mut synced = store
         .synced_sets()
         .filter(|s| !account.is_empty() && s.account == account);
-    let as_set = |keys: &BTreeSet<String>| keys.iter().cloned().collect::<HashSet<String>>();
-    let synced_favs = synced.as_ref().map(known_favorites);
-    let synced_movies = synced.as_ref().map(|s| as_set(&s.movies));
-    let synced_shows = synced.as_ref().map(|s| as_set(&s.shows));
-    let synced_eps = synced.as_ref().map(|s| as_set(&s.episodes));
 
     // Shows known here, so Trakt can match them by its own id.
     let mut local_shows: Vec<String> = local_eps.iter().map(|e| e.show_imdb_id.clone()).collect();
@@ -1109,6 +1163,36 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
 
     // Shows whose Trakt history could not be checked this time.
     let unresolved = &remote_shows.unresolved;
+
+    let mut newest = None;
+    if let Some(synced) = &mut synced {
+        let here = LocalKeys {
+            favorites: local_favs_all.iter().map(|m| m.imdb_id.trim()).collect(),
+            movies: local_watched.iter().map(|m| m.imdb_id.trim()).collect(),
+            episodes: local_eps.iter().collect(),
+        };
+        forget_added_again(
+            synced,
+            &here,
+            &remote_watchlist,
+            &remote_watched,
+            &remote_shows,
+        );
+        newest = synced.newest;
+    }
+    let synced = synced;
+    let newest = newest_date(
+        &remote_watchlist,
+        &remote_watched,
+        &remote_shows,
+        now_unix(),
+    )
+    .max(newest);
+    let as_set = |keys: &BTreeSet<String>| keys.iter().cloned().collect::<HashSet<String>>();
+    let synced_favs = synced.as_ref().map(known_favorites);
+    let synced_movies = synced.as_ref().map(|s| as_set(&s.movies));
+    let synced_shows = synced.as_ref().map(|s| as_set(&s.shows));
+    let synced_eps = synced.as_ref().map(|s| as_set(&s.episodes));
 
     let mut movies = plan_list(
         &local_watched,
@@ -1467,6 +1551,7 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
             ),
             refused,
             account,
+            newest,
         }))?;
     }
     Ok(report)

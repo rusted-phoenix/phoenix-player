@@ -233,6 +233,10 @@ pub struct SyncedSets {
     /// What Trakt could not match when it was sent, and when that was (Unix
     /// seconds): list and title or episode (`history:tt…:S01E02`).
     pub refused: BTreeMap<String, i64>,
+    /// The newest date in Trakt's lists then (Unix seconds, Trakt's clock).
+    /// What has a newer one was added since, also when it is in one of the sets
+    /// above and no longer here.
+    pub newest: Option<i64>,
 }
 
 /// Lightweight persisted snapshot of a movie or show for offline Library rendering.
@@ -3004,6 +3008,7 @@ mod tests {
         let sets = SyncedSets {
             account: "someone".into(),
             watchlisted: [("tt3".to_owned(), 7)].into(),
+            newest: Some(70),
             movies: ["tt2".to_owned()].into(),
             episodes: ["tt9:S01E01".to_owned()].into(),
             refused: [("history:tt9:S02E01".to_owned(), 77)].into(),
