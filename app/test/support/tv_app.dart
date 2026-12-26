@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -80,6 +81,7 @@ Future<GoRouter> pumpTvApp(
   Locale locale = const Locale('en'),
   LibraryState library = const LibraryState(),
   Future<Object> Function(TitleKey key)? details,
+  List<Override> extra = const [],
 }) async {
   debugTvUiOverride = true;
   addTearDown(() => debugTvUiOverride = null);
@@ -121,6 +123,7 @@ Future<GoRouter> pumpTvApp(
           (ref, kind) async => tmdb ? const [StudioItem(key: 'marvel', name: 'Marvel')] : const <StudioItem>[],
         ),
         browseProvider.overrideWith2((q) => _FakeBrowse(q, answer ?? (_) => browsePage(tvMovies(20)), more)),
+        ...extra,
       ],
       child: MaterialApp.router(
         routerConfig: router,

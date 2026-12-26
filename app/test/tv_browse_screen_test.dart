@@ -399,24 +399,27 @@ void main() {
       await finishTv(tester);
     });
 
-    testWidgets('a search brought here can be cleared', (tester) async {
-      final router = await pumpTvApp(tester, path: '/home', answer: (q) => browsePage(tvMovies(20, prefix: q.keywords.isEmpty ? 'Film' : 'Hit')));
+    testWidgets('a theme picked in the search shows and can be removed', (tester) async {
+      final router = await pumpTvApp(tester, path: '/home', answer: (q) => browsePage(tvMovies(20, prefix: q.theme == null ? 'Film' : 'Loop')));
       ProviderScope.containerOf(tester.element(find.byType(MaterialApp)))
           .read(browseFilterProvider(BrowseKind.movies).notifier)
-          .setKeywords('open');
+          .showOnly(theme: 'time-travel');
       router.go('/movies');
       await settleTv(tester);
-      expect(find.text('Search: "open"'), findsOneWidget);
-      expect(find.text('Synopsis of Hit 0.'), findsOneWidget);
-      // A search ignores the filters, so the button clears it instead.
-      expect(find.text('Filters'), findsNothing);
+      expect(find.text('Synopsis of Loop 0.'), findsOneWidget);
+      expect(find.textContaining('Time travel'), findsOneWidget);
       await pressTv(tester, remoteUp);
-      expect(find.text('Clear search'), findsOneWidget);
       await pressTv(tester, remoteOk);
       await settleTv(tester);
-      expect(find.text('Popular'), findsOneWidget);
-      expect(find.text('Filters'), findsOneWidget);
-      expect(tvFocusLabel(), 'tv-filters');
+      expect(find.text('Remove theme: Time travel'), findsOneWidget);
+      await pressTv(tester, remoteDown, 4);
+      await pressTv(tester, remoteOk);
+      await settleTv(tester);
+      expect(find.text('Remove theme: Time travel'), findsNothing);
+      // The remote is still in the panel.
+      expect(FocusManager.instance.primaryFocus?.context, isNotNull);
+      await backTv(tester);
+      expect(find.textContaining('Time travel'), findsNothing);
       await pressTv(tester, remoteDown);
       expect(find.text('Synopsis of Film 0.'), findsOneWidget);
       await finishTv(tester);

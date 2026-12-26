@@ -6,8 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/shortcut_keys.dart';
 import '../../features/accounts/application/accounts_providers.dart';
-import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
+import '../../features/search/presentation/search_actions.dart' show kSearchRoute;
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_glass.dart';
@@ -16,20 +16,14 @@ import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
 import 'desktop_wallpaper.dart';
 import 'desktop_browse_screen.dart' show warmUpBrowsePosters;
+import 'desktop_search_window.dart';
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
 
-/// Route of the combined movies + series search results (desktop).
-const kSearchRoute = '/home/search';
-
-/// Active callback set by [DesktopShell] so `Ctrl+F` (`⌘F` on macOS) focuses the catalog search bar.
-VoidCallback? activeDesktopSearchFocusHandler;
-
 /// Architectural 48px seamless desktop shell: minimal brand mark, refined text
-/// navigation with amber hairline indicator, ghost Genre/Sort menus, compact
-/// command-style search field, hairline settings trigger, and native Win11
-/// caption controls (or the macOS traffic lights in their own island).
+/// navigation with amber hairline indicator, the search button, hairline
+/// settings trigger, and native Win11 caption controls (or the macOS traffic lights in their own island).
 class DesktopShell extends ConsumerStatefulWidget {
   const DesktopShell({
     super.key,
@@ -51,21 +45,9 @@ class DesktopShell extends ConsumerStatefulWidget {
 }
 
 class _DesktopShellState extends ConsumerState<DesktopShell> {
-  final _searchCtrl = TextEditingController();
-  final _searchFocus = FocusNode();
-
   /// TV: the remote starts on the Home tab.
   final _homeTabFocus = FocusNode(debugLabel: 'tv-home-tab');
-  String? _syncedSearchKey;
   Timer? _warmUpTimer;
-
-  BrowseKind? get _activeBrowseKind {
-    if (widget.location.startsWith('/movies')) return BrowseKind.movies;
-    if (widget.location.startsWith('/shows')) return BrowseKind.shows;
-    return null;
-  }
-
-  bool get _onSearchPage => widget.location.startsWith(kSearchRoute);
 
   /// Tabs whose page is scrolled away from the top (each tab keeps its own
   /// scroll position in the indexed stack). Drives the fade under the top bar.
@@ -82,19 +64,9 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     return false;
   }
 
-  void _focusSearch() {
-    if (!mounted) return;
-    _searchFocus.requestFocus();
-    _searchCtrl.selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: _searchCtrl.text.length,
-    );
-  }
-
   @override
   void initState() {
     super.initState();
-    activeDesktopSearchFocusHandler = _focusSearch;
     unawaited(_scheduleBrowseWarmUp());
     if (isTvUi) {
       // After the first frame: the tab's own navigator claims focus for its
@@ -123,12 +95,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   @override
   void dispose() {
     _warmUpTimer?.cancel();
-    if (identical(activeDesktopSearchFocusHandler, _focusSearch)) {
-      activeDesktopSearchFocusHandler = null;
-    }
-    _searchFocus.dispose();
     _homeTabFocus.dispose();
-    _searchCtrl.dispose();
     super.dispose();
   }
 
@@ -137,17 +104,6 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
     // Background Trakt sync while the app runs (never throws).
     ref.watch(traktAutoSyncProvider);
     ref.watch(savedReleasesProvider);
-    final kind = _activeBrowseKind;
-    // The field shows the active tab's query: the browse filter on Movies /
-    // Series, the results page's query there, empty on the other tabs.
-    final searchQuery = _onSearchPage ? (widget.query ?? '') : null;
-    final syncKey = kind?.name ?? (searchQuery != null ? 'search:$searchQuery' : 'none');
-    if (syncKey != _syncedSearchKey) {
-      _syncedSearchKey = syncKey;
-      final text = kind != null ? ref.read(browseFilterProvider(kind)).keywords : (searchQuery ?? '');
-      if (_searchCtrl.text != text) _searchCtrl.text = text;
-    }
-
     return Scaffold(
       backgroundColor: PhoenixColors.bg,
       body: PhoenixWallpaper(
@@ -192,9 +148,7 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
               right: 0,
               child: _TopNavBar(
                 location: widget.location,
-                activeKind: kind,
-                searchCtrl: _searchCtrl,
-                searchFocus: _searchFocus,
+                query: widget.query,
                 homeTabFocus: _homeTabFocus,
                 onSelectBranch: widget.onSelectBranch,
               ),
@@ -206,20 +160,16 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
   }
 }
 
-class _TopNavBar extends ConsumerWidget {
+class _TopNavBar extends StatelessWidget {
   const _TopNavBar({
     required this.location,
-    required this.activeKind,
-    required this.searchCtrl,
-    required this.searchFocus,
+    required this.query,
     required this.homeTabFocus,
     this.onSelectBranch,
   });
 
   final String location;
-  final BrowseKind? activeKind;
-  final TextEditingController searchCtrl;
-  final FocusNode searchFocus;
+  final String? query;
   final FocusNode homeTabFocus;
   final ValueChanged<int>? onSelectBranch;
 
@@ -236,9 +186,7 @@ class _TopNavBar extends ConsumerWidget {
   ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final kind = activeKind;
-    final filter = kind != null ? ref.watch(browseFilterProvider(kind)) : null;
+  Widget build(BuildContext context) {
     final onSearch = location.startsWith(kSearchRoute);
 
     // Two floating glass islands on the page gutter: navigation on the left,
@@ -294,28 +242,11 @@ class _TopNavBar extends ConsumerWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      // On Movies / Series it filters that grid; anywhere else it
-                      // opens the combined movies + series results page.
-                      _CommandSearchField(
-                        controller: searchCtrl,
-                        focusNode: searchFocus,
-                        hasKeywords: kind != null && filter != null ? filter.keywords.isNotEmpty : onSearch,
-                        onSubmitted: (v) {
-                          final q = v.trim();
-                          if (kind != null) {
-                            ref.read(browseFilterProvider(kind).notifier).setKeywords(q);
-                          } else if (q.isNotEmpty) {
-                            context.go(Uri(path: kSearchRoute, queryParameters: {'q': q}).toString());
-                          }
-                        },
-                        onClear: () {
-                          searchCtrl.clear();
-                          if (kind != null) {
-                            ref.read(browseFilterProvider(kind).notifier).clearSearch();
-                          } else if (onSearch) {
-                            context.go('/home');
-                          }
-                        },
+                      PhoenixIconButton(
+                        icon: Icons.search_rounded,
+                        tooltip: context.l10n.searchTooltip(shortcutLabel(context.l10n, 'S')),
+                        active: onSearch,
+                        onTap: () => unawaited(showDesktopSearch(context, text: onSearch ? query ?? '' : '')),
                       ),
                       const _IslandDivider(),
                       if (!isTvUi)
@@ -472,11 +403,31 @@ class BrowseStudioMenu extends StatelessWidget {
   }
 }
 
-class _GhostDropdownLabel extends StatefulWidget {
-  const _GhostDropdownLabel({required this.prefix, required this.value});
+/// The theme that filters the page, picked in the search. A click removes it.
+class BrowseThemeChip extends StatelessWidget {
+  const BrowseThemeChip({super.key, required this.label, required this.onRemove});
 
-  final String prefix;
+  final String label;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: context.l10n.removeTheme,
+    child: GestureDetector(
+      onTap: onRemove,
+      child: _GhostDropdownLabel(value: label, icon: Icons.close_rounded),
+    ),
+  );
+}
+
+class _GhostDropdownLabel extends StatefulWidget {
+  const _GhostDropdownLabel({this.prefix, required this.value, this.icon = Icons.keyboard_arrow_down_rounded});
+
+  final String? prefix;
   final String value;
+
+  /// After the value.
+  final IconData icon;
 
   @override
   State<_GhostDropdownLabel> createState() => _GhostDropdownLabelState();
@@ -502,10 +453,11 @@ class _GhostDropdownLabelState extends State<_GhostDropdownLabel> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  '${widget.prefix}  ',
-                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                ),
+                if (widget.prefix != null)
+                  Text(
+                    '${widget.prefix}  ',
+                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                  ),
                 Text(
                   widget.value,
                   style: const TextStyle(
@@ -515,7 +467,7 @@ class _GhostDropdownLabelState extends State<_GhostDropdownLabel> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Icon(Icons.keyboard_arrow_down_rounded, color: PhoenixColors.textSecondary, size: 16),
+                Icon(widget.icon, color: PhoenixColors.textSecondary, size: 16),
               ],
             ),
           ),
@@ -524,165 +476,3 @@ class _GhostDropdownLabelState extends State<_GhostDropdownLabel> {
     );
   }
 }
-
-/// Compact, dead-center command-style search field (no clunky oval border).
-class _CommandSearchField extends StatefulWidget {
-  const _CommandSearchField({
-    required this.controller,
-    required this.focusNode,
-    required this.hasKeywords,
-    required this.onSubmitted,
-    required this.onClear,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final bool hasKeywords;
-  final ValueChanged<String> onSubmitted;
-  final VoidCallback onClear;
-
-  @override
-  State<_CommandSearchField> createState() => _CommandSearchFieldState();
-}
-
-class _CommandSearchFieldState extends State<_CommandSearchField> {
-  bool _focused = false;
-
-  /// TV: the remote lands on the field as a whole; OK starts typing.
-  final _tvNode = FocusNode(debugLabel: 'tv-search');
-
-  void _onFocusChanged() {
-    if (!mounted) return;
-    final focused = widget.focusNode.hasFocus;
-    setState(() => _focused = focused);
-    if (isTvUi && !focused) {
-      // Done typing: the D-pad walks past the field again, and the remote's
-      // focus stays on it instead of getting lost.
-      widget.focusNode.canRequestFocus = false;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final primary = FocusManager.instance.primaryFocus;
-        if (mounted && (primary == null || primary is FocusScopeNode)) _tvNode.requestFocus();
-      });
-    }
-  }
-
-  void _startTyping() {
-    widget.focusNode.canRequestFocus = true;
-    widget.focusNode.requestFocus();
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _focused = widget.focusNode.hasFocus;
-    widget.focusNode.addListener(_onFocusChanged);
-    // TV: arrows must not drop into the text field (it would open the keyboard).
-    if (isTvUi) widget.focusNode.canRequestFocus = false;
-  }
-
-  @override
-  void didUpdateWidget(_CommandSearchField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.focusNode != widget.focusNode) {
-      oldWidget.focusNode.removeListener(_onFocusChanged);
-      _focused = widget.focusNode.hasFocus;
-      widget.focusNode.addListener(_onFocusChanged);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.focusNode.removeListener(_onFocusChanged);
-    _tvNode.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return TvFocusable(
-      focusNode: _tvNode,
-      onActivate: _startTyping,
-      child: _buildField(context),
-    );
-  }
-
-  Widget _buildField(BuildContext context) {
-    final showClear = widget.hasKeywords || widget.controller.text.isNotEmpty;
-    // A quietly tinted field inside the right island; focus lights an ember ring.
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      // Narrower on a TV (960 dp wide): both islands must fit on one line.
-      width: isTvUi ? 260 : 320,
-      height: 40,
-      padding: const EdgeInsets.only(left: 14, right: 8),
-      decoration: BoxDecoration(
-        color: _focused ? const Color(0x17FFFFFF) : const Color(0x0DFFFFFF),
-        borderRadius: BorderRadius.circular(PhoenixRadius.md),
-        border: Border.all(color: _focused ? const Color(0x80EF4A3C) : const Color(0x00FFFFFF)),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.search_rounded,
-            size: 18,
-            color: _focused ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              focusNode: widget.focusNode,
-              controller: widget.controller,
-              style: const TextStyle(
-                color: PhoenixColors.textPrimary,
-                fontSize: PhoenixType.body,
-                fontWeight: FontWeight.w500,
-                height: 1.1,
-              ),
-              textInputAction: TextInputAction.search,
-              onChanged: (_) => setState(() {}),
-              onSubmitted: widget.onSubmitted,
-              decoration: InputDecoration(
-                hintText: context.l10n.searchTitlesHint,
-                hintStyle: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
-                border: InputBorder.none,
-                isCollapsed: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-          ),
-          if (!showClear && !_focused && !isTvUi)
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: Text(
-                usesCommandKey ? shortcutLabel(context.l10n, 'F') : '${context.l10n.keyCtrl} F',
-                style: const TextStyle(
-                  color: PhoenixColors.textMuted,
-                  fontSize: PhoenixType.micro,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.4,
-                ),
-              ),
-            ),
-          if (showClear)
-            MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                onTap: widget.onClear,
-                child: Tooltip(
-                  message: context.l10n.clearSearch,
-                  child: Container(
-                    width: 26,
-                    height: 26,
-                    margin: const EdgeInsets.only(left: 4),
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0x1AFFFFFF)),
-                    child: const Icon(Icons.close_rounded, size: 14, color: PhoenixColors.textSecondary),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-

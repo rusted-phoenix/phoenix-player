@@ -32,6 +32,17 @@ that with how many of the library's titles have the subject, so superheroes don'
 out only because hits are full of them. These counts are saved with the library details
 and looked up again after 60 days.
 
+Searching while you type asks no server. The app keeps a list of well-known titles per source
+in `catalog_cache/titles/` and loads it slowly in the background, waiting while a video is open.
+With TMDB it is built from `/discover/{movie|tv}`, 20 titles per page: the most popular (50 pages)
+and the best known since last year (40) every week, the most voted (250) every month.
+`/discover` has no IMDb ids, so a title's id is looked up when it is opened. About one
+in ten series with under 100 votes has none, so titles that little known are checked in advance.
+
+TMDB's own search (`/search/movie`, `/search/tv`, `/search/person`) runs after Enter, or when
+nothing in the list matches. It finds whole titles well, but few unfinished words and hardly
+any typos, so the app adds the matches from its list to the results.
+
 Parser fixtures live in `crates/*/tests/fixtures/`. Their structure is captured from the
 real APIs; titles, release names and hashes are replaced with open films (Sintel) or
 made-up ones.
@@ -46,6 +57,7 @@ cooldowns after `429`, `403` or `503` responses.
 |---|---|
 | `GET /catalog/{movie\|series}/{top\|imdbRating\|year}[/genre=…&skip=…].json` | `{ metas: [CinemetaMeta] }` (50 per page) |
 | `GET /catalog/{movie\|series}/top/search={query}.json` | `{ metas: [CinemetaMeta] }` |
+| `GET https://cinemeta-catalogs.strem.io/feed.json` | About 20,000 well-known titles (3.8 MB) with `id`, `name`, `releaseInfo`, `type`, `poster` and `popularity`; the title list for searching while you type, loaded weekly |
 | `GET /meta/{movie\|series}/{imdb}.json` | `{ meta: CinemetaMeta }` (full metadata + `videos[]` episodes) |
 
 ### Cinemeta quirks (verified in `cinemeta_movies.json` & `cinemeta_show.json`)

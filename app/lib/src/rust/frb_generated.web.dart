@@ -14,6 +14,7 @@ import 'api/diagnostics.dart';
 import 'api/discover.dart';
 import 'api/phone_setup.dart';
 import 'api/recommendations.dart';
+import 'api/search.dart';
 import 'api/sources.dart';
 import 'api/store.dart';
 import 'api/stream.dart';
@@ -227,6 +228,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<RecommendedShow> dco_decode_list_recommended_show(dynamic raw);
 
   @protected
+  List<SearchOwnItem> dco_decode_list_search_own_item(dynamic raw);
+
+  @protected
+  List<SearchThemeItem> dco_decode_list_search_theme_item(dynamic raw);
+
+  @protected
+  List<SearchTitleItem> dco_decode_list_search_title_item(dynamic raw);
+
+  @protected
   List<ShowItem> dco_decode_list_show_item(dynamic raw);
 
   @protected
@@ -349,6 +359,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   UpdateFailure? dco_decode_opt_box_autoadd_update_failure(dynamic raw);
 
   @protected
+  WatchProgressItem? dco_decode_opt_box_autoadd_watch_progress_item(
+    dynamic raw,
+  );
+
+  @protected
   List<String>? dco_decode_opt_list_String(dynamic raw);
 
   @protected
@@ -416,6 +431,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReleaseNewsItem dco_decode_release_news_item(dynamic raw);
+
+  @protected
+  SearchHits dco_decode_search_hits(dynamic raw);
+
+  @protected
+  SearchOwnItem dco_decode_search_own_item(dynamic raw);
+
+  @protected
+  SearchOwnReason dco_decode_search_own_reason(dynamic raw);
+
+  @protected
+  SearchThemeItem dco_decode_search_theme_item(dynamic raw);
+
+  @protected
+  SearchTitleItem dco_decode_search_title_item(dynamic raw);
 
   @protected
   SeriesTrackItem dco_decode_series_track_item(dynamic raw);
@@ -771,6 +801,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<SearchOwnItem> sse_decode_list_search_own_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SearchThemeItem> sse_decode_list_search_theme_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<SearchTitleItem> sse_decode_list_search_title_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<ShowItem> sse_decode_list_show_item(SseDeserializer deserializer);
 
   @protected
@@ -933,6 +978,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  WatchProgressItem? sse_decode_opt_box_autoadd_watch_progress_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
 
   @protected
@@ -1012,6 +1062,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ReleaseNewsItem sse_decode_release_news_item(SseDeserializer deserializer);
+
+  @protected
+  SearchHits sse_decode_search_hits(SseDeserializer deserializer);
+
+  @protected
+  SearchOwnItem sse_decode_search_own_item(SseDeserializer deserializer);
+
+  @protected
+  SearchOwnReason sse_decode_search_own_reason(SseDeserializer deserializer);
+
+  @protected
+  SearchThemeItem sse_decode_search_theme_item(SseDeserializer deserializer);
+
+  @protected
+  SearchTitleItem sse_decode_search_title_item(SseDeserializer deserializer);
 
   @protected
   SeriesTrackItem sse_decode_series_track_item(SseDeserializer deserializer);
@@ -1476,6 +1541,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_search_own_item(
+    List<SearchOwnItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_search_theme_item(
+    List<SearchThemeItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_search_title_item(
+    List<SearchTitleItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_show_item(List<ShowItem> self, SseSerializer serializer);
 
   @protected
@@ -1683,6 +1766,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_watch_progress_item(
+    WatchProgressItem? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
 
   @protected
@@ -1800,6 +1889,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_release_news_item(
     ReleaseNewsItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_hits(SearchHits self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_search_own_item(SearchOwnItem self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_search_own_reason(
+    SearchOwnReason self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_theme_item(
+    SearchThemeItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_search_title_item(
+    SearchTitleItem self,
     SseSerializer serializer,
   );
 

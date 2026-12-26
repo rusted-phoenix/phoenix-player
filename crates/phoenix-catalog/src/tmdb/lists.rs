@@ -2,7 +2,9 @@
 
 use super::map::{self, FromDetails};
 use super::studios::{self, StudioIds};
+use super::theme_filters::theme_ids;
 use super::{LIST_TTL, TmdbProvider, kind_of, rows};
+use crate::titles::{FoundTitle, rate, tmdb_fame};
 use crate::{
     CatalogError, DiscoverSource, Genre, ListQuery, Page, ProfiledTitle, Section, Sort, Title,
     discover,
@@ -27,6 +29,10 @@ const FEATURED_YEAR_VOTES: u32 = 300;
 pub(crate) const TOP_RATED_VOTES: u32 = 5000;
 /// Votes a new release needs (keeps out obscure titles).
 const NEW_RELEASE_VOTES: u32 = 20;
+/// Votes a title of a theme needs for `Sort::Popular`: a small theme would open
+/// on things nobody knows (live, 2026-12-26: 12 of the first 20 silent films
+/// were city views of 1920).
+const THEME_VOTES: u32 = 10;
 /// Oldest movies: well-known enough to lead the list (live, 2026-12-20: the
 /// list opens with The Birth of a Nation, Caligari, Nosferatu).
 const OLDEST_MOVIE_VOTES: u32 = 300;
@@ -106,16 +112,30 @@ fn earlier(a: String, b: String) -> String {
     if a <= b { a } else { b }
 }
 
+/// What a browse page is narrowed to.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Filters<'a> {
+    pub(crate) genre: Option<&'a str>,
+    pub(crate) year: Option<YearRange>,
+    pub(crate) studio: Option<&'a StudioIds>,
+    /// Any of these keywords (`theme_filters.rs`).
+    pub(crate) theme: Option<&'a [u64]>,
+}
+
 /// The URL of one list page for a browse query (no search text).
 pub(crate) fn list_url(
     kind: Kind,
     sort: Sort,
-    genre: Option<&str>,
-    year: Option<YearRange>,
-    studio: Option<&StudioIds>,
+    filters: &Filters<'_>,
     page: u32,
     now: i64,
 ) -> String {
+    let Filters {
+        genre,
+        year,
+        studio,
+        theme,
+    } = *filters;
     let genre_ids = genre.map(|g| genres::tmdb_ids(kind, g)).unwrap_or_default();
     let (date_gte, date_lte) = year.map(YearRange::bounds).unzip();
     // A network's most popular "shows" are talk, kids, news, reality and soap;
@@ -128,6 +148,7 @@ pub(crate) fn list_url(
         date_lte,
         with_companies: studio.map(|s| s.companies.clone()).unwrap_or_default(),
         with_networks: studio.map(|s| s.networks.clone()).unwrap_or_default(),
+        with_keywords: theme.map(<[u64]>::to_vec).unwrap_or_default(),
         // Animation studios make shorts too; a studio's list is its features.
         runtime_gte: (kind == Kind::Movie && studio.is_some()).then_some(rows::GEM_MIN_RUNTIME),
         without_genres: if skip_on_tv {
@@ -139,13 +160,16 @@ pub(crate) fn list_url(
     };
     match sort {
         // Trending takes no filters; TMDB's popularity is recent interest too.
-        Sort::Popular if genre_ids.is_empty() && year.is_none() && studio.is_none() => {
+        Sort::Popular
+            if genre_ids.is_empty() && year.is_none() && studio.is_none() && theme.is_none() =>
+        {
             urls::trending(kind, page)
         }
         Sort::Popular => urls::discover(
             kind,
             &urls::Discover {
                 sort: "popularity.desc",
+                vote_count_gte: theme.map(|_| THEME_VOTES),
                 ..range
             },
         ),
@@ -190,7 +214,8 @@ pub(crate) fn list_url(
                 kind,
                 &urls::Discover {
                     sort: "vote_average.desc",
-                    vote_count_gte: Some(if one_year {
+                    // A theme has few titles, like a year.
+                    vote_count_gte: Some(if one_year || theme.is_some() {
                         FEATURED_YEAR_VOTES
                     } else {
                         FEATURED_VOTES
@@ -224,6 +249,27 @@ pub(crate) fn list_url(
             },
         ),
     }
+}
+
+/// One page of the title list the search uses (`titles`): by `sort`, and only
+/// titles since January of last year when `recent`.
+pub(crate) fn title_page_url(
+    kind: Kind,
+    sort: &'static str,
+    recent: bool,
+    page: u32,
+    now: i64,
+) -> String {
+    let last_year = discover::year_of(now).saturating_sub(1);
+    urls::discover(
+        kind,
+        &urls::Discover {
+            page,
+            sort,
+            date_gte: recent.then(|| format!("{last_year}-01-01")),
+            ..urls::Discover::default()
+        },
+    )
 }
 
 /// Home New Releases' source: one year's released titles, most popular first.
@@ -309,6 +355,42 @@ pub(crate) fn merge_search(
     ordered.into_iter().filter(|r| seen.insert(r.id)).collect()
 }
 
+/// How many more hits than wanted are looked up, for those without an IMDb id.
+const SPARE: usize = 4;
+
+/// TMDB's title hits and the titles on this device in one order: the better
+/// the text fits and the better known, the earlier. TMDB finds no typos, so
+/// guesses from the device count only when nothing fits as it is typed.
+fn rank_found(text: &str, titles: Vec<ListItem>, listed: Vec<FoundTitle>) -> Vec<ListItem> {
+    let mut fits = false;
+    let mut found: Vec<(f32, ListItem)> = titles
+        .into_iter()
+        .map(|row| {
+            let votes = row.vote_count.unwrap_or(0);
+            let fame = tmdb_fame(votes, row.popularity.unwrap_or(0.0));
+            let (score, exact) = rate(text, row.display_title(), fame);
+            fits |= exact;
+            (score, row)
+        })
+        .collect();
+    fits |= listed.iter().any(|f| f.exact);
+    found.extend(
+        listed
+            .into_iter()
+            .filter(|f| f.exact || !fits)
+            .filter_map(|f| {
+                let row = ListItem {
+                    id: f.title.tmdb_id?,
+                    title: Some(f.title.title),
+                    ..ListItem::default()
+                };
+                Some((f.score, row))
+            }),
+    );
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    found.into_iter().map(|(_, row)| row).collect()
+}
+
 impl TmdbProvider {
     async fn page(
         &self,
@@ -350,12 +432,13 @@ impl TmdbProvider {
         }
     }
 
-    /// Search: titles matching `query`, then the titles of a person it names.
-    pub(crate) async fn search_rows(
+    /// What TMDB finds for `query`: titles, the titles of a person it names,
+    /// and whether it is that person's whole name.
+    async fn search_hits(
         &self,
         kind: Kind,
         query: &str,
-    ) -> Result<Vec<ListItem>, CatalogError> {
+    ) -> Result<(Vec<ListItem>, Vec<ListItem>, bool), CatalogError> {
         let url = urls::search(kind, query, 1);
         let (titles, (person, full_name)) =
             tokio::join!(self.page(kind, &url), self.person_rows(kind, query));
@@ -365,7 +448,39 @@ impl TmdbProvider {
             Err(e) if person.is_empty() => return Err(e),
             Err(_) => Vec::new(),
         };
+        Ok((titles, person, full_name))
+    }
+
+    /// Search: titles matching `query`, then the titles of a person it names.
+    pub(crate) async fn search_rows(
+        &self,
+        kind: Kind,
+        query: &str,
+    ) -> Result<Vec<ListItem>, CatalogError> {
+        let (titles, person, full_name) = self.search_hits(kind, query).await?;
         Ok(merge_search(query, titles, person, full_name))
+    }
+
+    /// The titles the search page shows for `text`: what TMDB finds and what
+    /// the `listed` titles on this device add, best first. At most `take`.
+    pub(crate) async fn find<T: FromDetails>(
+        self: &Arc<Self>,
+        kind: Kind,
+        text: &str,
+        listed: Vec<FoundTitle>,
+        take: usize,
+    ) -> Result<Vec<T>, CatalogError> {
+        let (titles, person, full_name) = self.search_hits(kind, text).await?;
+        let titles = rank_found(text, titles, listed);
+        let mut ids = map::row_ids(&merge_search(text, titles, person, full_name), kind);
+        // Some have no IMDb id and drop out.
+        ids.truncate(take.saturating_add(SPARE));
+        let (details, _) = self.hydrate(&ids, None).await;
+        Ok(details
+            .iter()
+            .filter_map(T::from_details)
+            .take(take)
+            .collect())
     }
 
     /// One browse page.
@@ -379,20 +494,41 @@ impl TmdbProvider {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty());
-        let (rows, next_page) = if let Some(text) = keywords {
-            (self.search_rows(kind, text).await?, None)
-        } else {
+        let limit = usize::try_from(q.limit).unwrap_or(usize::MAX).max(1);
+        if let Some(text) = keywords {
+            return Ok(Page {
+                items: self.find(kind, text, Vec::new(), limit).await?,
+                next_page: None,
+            });
+        }
+        let (rows, next_page) = {
             let page = q.page.clamp(1, MAX_PAGES);
             let studio = q
                 .studio
                 .as_deref()
                 .and_then(|k| studios::studio_ids(kind, k));
+            let theme = match q.theme.as_deref().map(str::trim) {
+                None | Some("") => None,
+                // Everything would be wrong for a theme without titles here.
+                Some(key) => match theme_ids(kind, key) {
+                    Some(ids) => Some(ids),
+                    None => {
+                        return Ok(Page {
+                            items: Vec::new(),
+                            next_page: None,
+                        });
+                    }
+                },
+            };
             let url = list_url(
                 kind,
                 q.sort,
-                query_genre(q),
-                query_year(q),
-                studio.as_ref(),
+                &Filters {
+                    genre: query_genre(q),
+                    year: query_year(q),
+                    studio: studio.as_ref(),
+                    theme,
+                },
                 page,
                 now_unix(),
             );
@@ -402,7 +538,6 @@ impl TmdbProvider {
             (p.results, next)
         };
         let (details, _) = self.hydrate(&map::row_ids(&rows, kind), None).await;
-        let limit = usize::try_from(q.limit).unwrap_or(usize::MAX).max(1);
         let items = details
             .iter()
             .filter_map(T::from_details)
@@ -423,14 +558,23 @@ impl TmdbProvider {
             DiscoverSource::Popular { genre, page } => self
                 .page(
                     k,
-                    &list_url(k, Sort::Popular, genre.as_deref(), None, None, *page, now),
+                    &list_url(
+                        k,
+                        Sort::Popular,
+                        &Filters {
+                            genre: genre.as_deref(),
+                            ..Filters::default()
+                        },
+                        *page,
+                        now,
+                    ),
                 )
                 .await
                 .map(|p| p.results),
             DiscoverSource::Featured { page } => self
                 .page(
                     k,
-                    &list_url(k, Sort::Featured, None, None, None, *page, now),
+                    &list_url(k, Sort::Featured, &Filters::default(), *page, now),
                 )
                 .await
                 .map(|p| p.results),
@@ -567,6 +711,79 @@ pub(crate) fn now() -> i64 {
 mod tests {
     use super::*;
 
+    const NOW_2026: i64 = 1_797_700_000;
+
+    #[test]
+    fn a_theme_narrows_every_list() {
+        let theme = Filters {
+            theme: theme_ids(Kind::Movie, "time-loop"),
+            ..Filters::default()
+        };
+        for sort in [Sort::Popular, Sort::Newest, Sort::Featured, Sort::Oldest] {
+            let u = list_url(Kind::Movie, sort, &theme, 1, NOW_2026);
+            assert!(u.contains("/discover/movie"), "{u}");
+            assert!(u.contains("with_keywords=10854"), "{u}");
+        }
+        let both = Filters {
+            genre: Some("Comedy"),
+            theme: theme_ids(Kind::Tv, "heist"),
+            ..Filters::default()
+        };
+        let u = list_url(Kind::Tv, Sort::Popular, &both, 2, NOW_2026);
+        assert!(u.contains("with_genres=35") && u.contains("page=2"), "{u}");
+        assert!(u.contains("with_keywords=10051%7C642"), "{u}");
+        // Not the things nobody knows; a genre is large enough without it.
+        assert!(u.ends_with("vote_count.gte=10") || u.contains("vote_count.gte=10&"));
+        let genre = Filters {
+            theme: None,
+            ..both
+        };
+        let u = list_url(Kind::Tv, Sort::Popular, &genre, 2, NOW_2026);
+        assert!(!u.contains("vote_count.gte"), "{u}");
+        let top = list_url(Kind::Tv, Sort::Featured, &both, 1, NOW_2026);
+        assert!(top.contains("vote_count.gte=300"), "{top}");
+    }
+
+    #[test]
+    fn found_titles_are_ordered_by_fit_then_fame() {
+        let row = |id: u64, title: &str, votes: u32| ListItem {
+            id,
+            title: Some(title.into()),
+            vote_count: Some(votes),
+            ..ListItem::default()
+        };
+        let listed = |id: u64, title: &str, score: f32, exact: bool| FoundTitle {
+            title: crate::ListedTitle {
+                imdb_id: None,
+                tmdb_id: Some(id),
+                title: title.into(),
+                year: None,
+                poster: None,
+            },
+            score,
+            exact,
+        };
+        let ids = |rows: Vec<ListItem>| rows.iter().map(|r| r.id).collect::<Vec<_>>();
+        let tmdb = || {
+            vec![
+                row(1, "Heat Wave", 50),
+                row(2, "Heat", 7000),
+                row(3, "Il calore", 9),
+            ]
+        };
+        // Known to the device as well (2) or only there (4), and one guess (5).
+        let known = vec![
+            listed(2, "Heat", 11.0, true),
+            listed(4, "The Heat", 10.5, true),
+            listed(5, "Head", 3.0, false),
+        ];
+        let merged = merge_search("heat", rank_found("heat", tmdb(), known), Vec::new(), false);
+        assert_eq!(ids(merged), [2, 4, 1, 3]);
+        // A typo: TMDB has nothing that fits.
+        let guess = vec![listed(2, "Heat", 2.2, false)];
+        assert_eq!(ids(rank_found("haet", vec![], guess)), [2]);
+    }
+
     #[test]
     fn ymd_formats_utc_dates() {
         assert_eq!(ymd(0), "1970-01-01");
@@ -580,9 +797,10 @@ mod tests {
         let u = list_url(
             Kind::Movie,
             Sort::Newest,
-            Some("Horror"),
-            None,
-            None,
+            &Filters {
+                genre: Some("Horror"),
+                ..Filters::default()
+            },
             1,
             now,
         );
@@ -596,9 +814,10 @@ mod tests {
         let y = list_url(
             Kind::Tv,
             Sort::Newest,
-            None,
-            YearRange::parse("2026"),
-            None,
+            &Filters {
+                year: YearRange::parse("2026"),
+                ..Filters::default()
+            },
             2,
             now,
         );
@@ -609,9 +828,10 @@ mod tests {
         let d = list_url(
             Kind::Movie,
             Sort::Newest,
-            None,
-            YearRange::parse("1980s"),
-            None,
+            &Filters {
+                year: YearRange::parse("1980s"),
+                ..Filters::default()
+            },
             1,
             now,
         );
@@ -654,9 +874,10 @@ mod tests {
         let u = list_url(
             Kind::Movie,
             Sort::Popular,
-            None,
-            None,
-            marvel.as_ref(),
+            &Filters {
+                studio: marvel.as_ref(),
+                ..Filters::default()
+            },
             1,
             now,
         );
@@ -666,7 +887,16 @@ mod tests {
         );
         assert!(u.contains("with_runtime.gte=60"), "features only: {u}");
         let hbo = studios::studio_ids(Kind::Tv, "hbo");
-        let t = list_url(Kind::Tv, Sort::Featured, None, None, hbo.as_ref(), 1, now);
+        let t = list_url(
+            Kind::Tv,
+            Sort::Featured,
+            &Filters {
+                studio: hbo.as_ref(),
+                ..Filters::default()
+            },
+            1,
+            now,
+        );
         assert!(t.contains("with_networks=49"), "{t}");
         assert!(
             t.contains("without_genres=10762%2C10763%2C10764%2C10766%2C10767"),
@@ -676,15 +906,26 @@ mod tests {
         let k = list_url(
             Kind::Tv,
             Sort::Featured,
-            Some("Kids"),
-            None,
-            hbo.as_ref(),
+            &Filters {
+                genre: Some("Kids"),
+                studio: hbo.as_ref(),
+                ..Filters::default()
+            },
             1,
             now,
         );
         assert!(!k.contains("without_genres"), "{k}");
         // Oldest on a network keeps the same skips.
-        let o = list_url(Kind::Tv, Sort::Oldest, None, None, hbo.as_ref(), 1, now);
+        let o = list_url(
+            Kind::Tv,
+            Sort::Oldest,
+            &Filters {
+                studio: hbo.as_ref(),
+                ..Filters::default()
+            },
+            1,
+            now,
+        );
         assert!(o.contains("with_networks=49"), "{o}");
         assert!(
             o.contains("without_genres=10762%2C10763%2C10764%2C10766%2C10767"),
@@ -697,9 +938,10 @@ mod tests {
         let u = list_url(
             Kind::Movie,
             Sort::Popular,
-            None,
-            YearRange::parse("1990s"),
-            None,
+            &Filters {
+                year: YearRange::parse("1990s"),
+                ..Filters::default()
+            },
             1,
             0,
         );
@@ -713,7 +955,7 @@ mod tests {
     #[test]
     fn oldest_lists_known_features_and_shows_oldest_first() {
         let now = 1_797_638_400;
-        let u = list_url(Kind::Movie, Sort::Oldest, None, None, None, 1, now);
+        let u = list_url(Kind::Movie, Sort::Oldest, &Filters::default(), 1, now);
         for part in [
             "sort_by=primary_release_date.asc",
             "vote_count.gte=300",
@@ -724,9 +966,10 @@ mod tests {
         let t = list_url(
             Kind::Tv,
             Sort::Oldest,
-            None,
-            YearRange::parse("1950s"),
-            None,
+            &Filters {
+                year: YearRange::parse("1950s"),
+                ..Filters::default()
+            },
             1,
             now,
         );
@@ -739,7 +982,16 @@ mod tests {
             assert!(t.contains(part), "{part} in {t}");
         }
         // A picked genre is never left out.
-        let k = list_url(Kind::Tv, Sort::Oldest, Some("Kids"), None, None, 1, now);
+        let k = list_url(
+            Kind::Tv,
+            Sort::Oldest,
+            &Filters {
+                genre: Some("Kids"),
+                ..Filters::default()
+            },
+            1,
+            now,
+        );
         assert!(!k.contains("without_genres"), "{k}");
     }
 
@@ -747,10 +999,19 @@ mod tests {
     fn popular_uses_trending_unless_filtered() {
         let now = 1_797_638_400;
         assert!(
-            list_url(Kind::Movie, Sort::Popular, None, None, None, 1, now)
+            list_url(Kind::Movie, Sort::Popular, &Filters::default(), 1, now)
                 .contains("/trending/movie/week")
         );
-        let g = list_url(Kind::Tv, Sort::Popular, Some("fantasy"), None, None, 1, now);
+        let g = list_url(
+            Kind::Tv,
+            Sort::Popular,
+            &Filters {
+                genre: Some("fantasy"),
+                ..Filters::default()
+            },
+            1,
+            now,
+        );
         assert!(
             g.contains("/discover/tv") && g.contains("with_genres=10765"),
             "{g}"
@@ -762,9 +1023,10 @@ mod tests {
         let u = list_url(
             Kind::Movie,
             Sort::Featured,
-            Some("Action"),
-            None,
-            None,
+            &Filters {
+                genre: Some("Action"),
+                ..Filters::default()
+            },
             1,
             0,
         );
@@ -777,9 +1039,10 @@ mod tests {
         let y = list_url(
             Kind::Movie,
             Sort::Featured,
-            None,
-            YearRange::parse("2025"),
-            None,
+            &Filters {
+                year: YearRange::parse("2025"),
+                ..Filters::default()
+            },
             1,
             0,
         );
@@ -790,9 +1053,10 @@ mod tests {
         let d = list_url(
             Kind::Movie,
             Sort::Featured,
-            None,
-            YearRange::parse("1980s"),
-            None,
+            &Filters {
+                year: YearRange::parse("1980s"),
+                ..Filters::default()
+            },
             1,
             0,
         );
@@ -803,14 +1067,15 @@ mod tests {
     fn top_rated_leaves_out_titles_out_less_than_a_year() {
         // 2026-12-20.
         let now = 1_797_724_800;
-        let all = list_url(Kind::Movie, Sort::Featured, None, None, None, 1, now);
+        let all = list_url(Kind::Movie, Sort::Featured, &Filters::default(), 1, now);
         assert!(all.contains("primary_release_date.lte=2025-12-20"), "{all}");
         let tv = list_url(
             Kind::Tv,
             Sort::Featured,
-            Some("Animation"),
-            None,
-            None,
+            &Filters {
+                genre: Some("Animation"),
+                ..Filters::default()
+            },
             1,
             now,
         );
@@ -818,9 +1083,10 @@ mod tests {
         let decade = list_url(
             Kind::Movie,
             Sort::Featured,
-            None,
-            YearRange::parse("2020s"),
-            None,
+            &Filters {
+                year: YearRange::parse("2020s"),
+                ..Filters::default()
+            },
             1,
             now,
         );
@@ -831,9 +1097,10 @@ mod tests {
         let old = list_url(
             Kind::Movie,
             Sort::Featured,
-            None,
-            YearRange::parse("1980s"),
-            None,
+            &Filters {
+                year: YearRange::parse("1980s"),
+                ..Filters::default()
+            },
             1,
             now,
         );
@@ -841,9 +1108,10 @@ mod tests {
         let year = list_url(
             Kind::Movie,
             Sort::Featured,
-            None,
-            YearRange::parse("2026"),
-            None,
+            &Filters {
+                year: YearRange::parse("2026"),
+                ..Filters::default()
+            },
             1,
             now,
         );

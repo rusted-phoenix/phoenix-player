@@ -7,7 +7,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
+import '../../features/browse/application/metadata_source.dart';
 import '../../features/diagnostics/presentation/phoenix_error_text.dart';
+import '../../features/search/application/search_page.dart';
+import '../../features/search/application/search_session.dart';
+import '../../features/search/application/search_topics.dart';
+import '../../features/search/presentation/search_actions.dart';
+import '../../features/search/presentation/search_row_view.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
 import '../theme/phoenix_focus.dart';
@@ -21,12 +27,15 @@ import 'tv_widgets.dart';
 const _rowsPerKind = 2;
 
 /// Android TV search: a [TvTitlePage] with the search field as its first line
-/// and the movies and series found below it.
+/// and below it what the search shows: suggestions while nothing is typed, then
+/// what this device finds for the text, and for a text in the page's address
+/// ([query]) the movies and series the metadata source finds.
 ///
 /// The remote moves over the field like any button; OK opens the app's own
-/// keyboard ([showTvKeyboard]) at the bottom, with the results updating live
-/// above it. Search or Back closes it and keeps the search; its "TV keyboard"
-/// key types with the TV's own keyboard instead (see [tvTypingKeyEvent]).
+/// keyboard ([showTvKeyboard]) at the bottom, with the results following each
+/// letter above it. Its Search key asks the metadata source, Back keeps the
+/// results; its "TV keyboard" key types with the TV's own keyboard instead (see
+/// [tvTypingKeyEvent]).
 class TvSearchScreen extends ConsumerStatefulWidget {
   const TvSearchScreen({super.key, required this.query});
 
@@ -56,10 +65,12 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
   /// The app's own keyboard is open over the lower half of the page.
   bool _keyboardOpen = false;
 
-  /// What the results show while the app's keyboard is up (typed, not yet in
-  /// the page's address); null = [TvSearchScreen.query].
-  String? _liveQuery;
-  Timer? _liveTimer;
+  /// The page shows what this device finds for the typed text, which isn't in
+  /// the page's address (yet).
+  bool _live = false;
+
+  /// The kinds that show everything.
+  final _all = <BrowseKind>{};
 
   @override
   void initState() {
@@ -71,12 +82,14 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
   @override
   void didUpdateWidget(TvSearchScreen old) {
     super.didUpdateWidget(old);
-    if (old.query != widget.query && _controller.text != widget.query) _controller.text = widget.query;
+    if (old.query == widget.query) return;
+    _all.clear();
+    _live = false;
+    if (_controller.text != widget.query) _controller.text = widget.query;
   }
 
   @override
   void dispose() {
-    _liveTimer?.cancel();
     _boxNode.removeListener(_onFocus);
     _editNode.removeListener(_onFocus);
     _boxNode.dispose();
@@ -109,23 +122,23 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
       dimPage: false,
       onChanged: _searchLive,
     );
-    _liveTimer?.cancel();
     if (!mounted) return;
     setState(() => _keyboardOpen = false);
-    if (result == TvKeyboardResult.system) {
-      _startSystemTyping();
-    } else {
-      // Done or Back: keep what was typed as the search.
-      _submit(_controller.text);
+    switch (result) {
+      case TvKeyboardResult.system:
+        _startSystemTyping();
+      case TvKeyboardResult.done:
+        _submit(_controller.text);
+      case null:
+        // Back: the remote goes to what is there now.
+        _boxNode.requestFocus();
     }
   }
 
-  /// Shows results for [text] once typing pauses.
+  /// Shows what this device finds for [text].
   void _searchLive(String text) {
-    _liveTimer?.cancel();
-    _liveTimer = Timer(const Duration(milliseconds: 600), () {
-      if (mounted) setState(() => _liveQuery = text);
-    });
+    ref.read(searchProvider.notifier).setText(text);
+    setState(() => _live = text.trim() != widget.query.trim());
   }
 
   /// Types with the TV's own keyboard.
@@ -148,28 +161,74 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
   void _submit(String value) {
     _stopTyping();
     final q = value.trim();
-    setState(() => _liveQuery = null);
+    setState(() => _live = false);
     if (q == widget.query.trim()) return;
-    context.go(q.isEmpty ? '/home/search' : Uri(path: '/home/search', queryParameters: {'q': q}).toString());
+    context.go(q.isEmpty ? kSearchRoute : searchPageLocation(UiMode.tv, q));
   }
 
+  /// A theme, genre or studio: its page, or first the question which one.
+  void _openTopic(SearchTopic topic) {
+    final l = context.l10n;
+    if (topic.pages.length == 1) return openSearchTopic(context, ref, topic, topic.pages.first);
+    unawaited(
+      showTvActions(
+        context,
+        title: topic.label(l),
+        actions: [
+          for (final page in topic.pages)
+            TvAction(
+              icon: page == BrowseKind.movies ? Icons.movie_outlined : Icons.live_tv_rounded,
+              label: page == BrowseKind.movies ? l.navMovies : l.navSeries,
+              onSelected: () => openSearchTopic(context, ref, topic, page),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The suggestions, or what this device finds.
+  List<TvTitleSection> _deviceSections(AppLocalizations l, List<SearchSection> sections, String typed) => [
+    for (final section in sections)
+      TvTitleSection(
+        heading: section.heading(l),
+        items: [
+          for (final row in section.rows)
+            if (row case SearchTopicRow(:final topic))
+              TvTitleTile(
+                icon: searchTopicIcon(topic.kind),
+                label: topic.label(l),
+                onPressed: () => _openTopic(topic),
+              )
+            else
+              row,
+        ],
+      ),
+    if (typed.isNotEmpty)
+      TvTitleSection(
+        items: [
+          TvTitleTile(icon: Icons.search_rounded, label: l.searchFor(typed), onPressed: () => _submit(typed)),
+        ],
+      ),
+  ];
+
   /// The movies or series found: a heading, two rows and the way to the rest.
-  TvTitleSection _section(BrowseKind kind, String q, AsyncValue<BrowsePage> page) {
+  TvTitleSection _section(BrowseKind kind, String q, AsyncValue<BrowsePage> page, List<SearchRow> known) {
     final l = context.l10n;
     final movies = kind == BrowseKind.movies;
     final found = page.value?.items ?? const <Object>[];
-    const room = _rowsPerKind * kTvTitleColumns;
+    final room = _all.contains(kind) ? found.length : _rowsPerKind * kTvTitleColumns;
     return TvTitleSection(
       heading: movies ? l.navMovies : l.navSeries,
-      items: found.length > room ? found.sublist(0, room - 1) : found,
+      items: found.isEmpty
+          ? known
+          : found.length > room
+          ? found.sublist(0, room - 1)
+          : found,
       tile: found.length > room
           ? TvTitleTile(
               icon: Icons.arrow_forward_rounded,
               label: movies ? l.searchShowAllMovies : l.searchShowAllSeries,
-              onPressed: () {
-                ref.read(browseFilterProvider(kind).notifier).setKeywords(q);
-                context.go(movies ? '/movies' : '/shows');
-              },
+              onPressed: () => setState(() => _all.add(kind)),
             )
           : found.isEmpty && page.hasError
           ? TvTitleTile(icon: Icons.refresh_rounded, label: l.retry, onPressed: () => _retry(q))
@@ -178,17 +237,27 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
   }
 
   /// Asks again for what failed.
-  void _retry(String q) {
-    for (final kind in BrowseKind.values) {
-      final provider = browseProvider(searchQuery(kind, q));
-      if (ref.read(provider).hasError) ref.invalidate(provider);
-    }
+  void _retry(String q) => retrySearchPage(ref, q);
+
+  /// OK held on a title.
+  Future<void> _showActions(Object item) async {
+    final entry = switch (item) {
+      MovieItem m => LibraryEntry.movie(m),
+      ShowItem s => LibraryEntry.show(s),
+      SearchRow row => await loadSearchEntry(ref, row),
+      _ => null,
+    };
+    if (entry != null && mounted) await showTvTitleActions(context, ref, entry);
   }
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final q = (_liveQuery ?? widget.query).trim();
+    final q = _live ? '' : widget.query.trim();
+    // Kept alive, so typing goes on where it was.
+    final typed = ref.watch(searchProvider.select((s) => s.query));
+    final live = ref.watch(searchSectionsProvider);
+    final suggestions = _live ? live : ref.watch(searchSuggestionsProvider);
     final results = {
       if (q.isNotEmpty)
         for (final kind in BrowseKind.values) kind: ref.watch(browseProvider(searchQuery(kind, q))),
@@ -196,22 +265,45 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
     final found = results.values.any((page) => page.value?.items.isNotEmpty ?? false);
     final loading = results.values.any((page) => page.isLoading);
     final failed = results.values.where((page) => page.hasError).firstOrNull;
+    // What this device knows, for what could not be asked.
+    final known = failed == null || loading ? const <SearchRow>[] : ref.watch(searchPageProvider(q)).known;
+    // With the titles, or in their place; not over the way to try again.
+    final showTopics = found || known.isNotEmpty || (!loading && failed == null);
+    final topics = q.isEmpty || !showTopics ? null : ref.watch(searchPageTopicsProvider(q));
 
     return TvTitlePage(
-      list: q,
-      sections: [
-        if (found)
-          for (final MapEntry(key: kind, value: page) in results.entries) _section(kind, q, page),
-      ],
+      list: (live: _live, text: _live ? typed : q),
+      sections: q.isEmpty
+          ? _deviceSections(l, suggestions, _live ? typed : '')
+          : [
+              if (topics != null) ..._deviceSections(l, [topics], ''),
+              if (found || known.isNotEmpty)
+                for (final MapEntry(key: kind, value: page) in results.entries)
+                  _section(kind, q, page, [
+                    for (final row in known)
+                      if (searchRowIsMovie(row) == (kind == BrowseKind.movies)) row,
+                  ]),
+            ],
       startsOnHeader: true,
       coveredHeight: _keyboardOpen ? TvKeyboard.height : 0,
       headerNode: _boxNode,
-      header: Align(
-        alignment: Alignment.centerLeft,
-        child: SizedBox(width: 420, height: TvButton.height, child: _field(context)),
+      header: Row(
+        children: [
+          SizedBox(width: 420, height: TvButton.height, child: _field(context)),
+          if (known.isNotEmpty) ...[
+            const SizedBox(width: 18),
+            Expanded(
+              child: PhoenixErrorText.error(
+                failed!.error!,
+                source: 'browse',
+                describe: (reason) => '$reason ${l.searchSomeMissing}',
+              ),
+            ),
+          ],
+        ],
       ),
       placeholder: q.isEmpty
-          ? TvListMessage.text(icon: Icons.search_rounded, title: l.searchTitlesHint)
+          ? TvListMessage.text(icon: Icons.search_rounded, title: _hint(l))
           : loading
           ? const TvListLoading()
           : failed != null
@@ -231,14 +323,14 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
               hint: l.searchNoResultsHint,
             ),
       emptyFocus: _boxNode,
-      onOpen: (item) => context.push(item is MovieItem ? '/movie' : '/show', extra: item),
-      onActions: (item) => showTvTitleActions(
-        context,
-        ref,
-        item is MovieItem ? LibraryEntry.movie(item) : LibraryEntry.show(item as ShowItem),
-      ),
+      onOpen: (item) => item is SearchRow
+          ? openSearchRow(context, ref, item)
+          : context.push(item is MovieItem ? '/movie' : '/show', extra: item),
+      onActions: _showActions,
     );
   }
+
+  String _hint(AppLocalizations l) => ref.watch(usesTmdbProvider) ? l.searchFieldHint : l.searchTitlesHint;
 
   Widget _field(BuildContext context) => TvFocusable(
       focusNode: _boxNode,
@@ -272,11 +364,12 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
                   textInputAction: TextInputAction.search,
                   style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.lead),
                   cursorColor: PhoenixColors.accent,
+                  onChanged: _searchLive,
                   onSubmitted: _submit,
                   // Keep the focus here (on the field) instead of dropping it.
                   onEditingComplete: () {},
                   decoration: InputDecoration(
-                    hintText: context.l10n.searchTitlesHint,
+                    hintText: _hint(context.l10n),
                     hintStyle: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.lead),
                     border: InputBorder.none,
                     isCollapsed: true,

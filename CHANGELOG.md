@@ -5,6 +5,25 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [2.1.0] - Unreleased
+
+### Added
+
+- A new search that works the same everywhere. It finds movies and series from the first letter and forgives typos, and it knows your own titles: what you're watching, your favorites and what you've watched come first. Before you type, it suggests what you're in the middle of and the themes you watch most.
+- Search for one of more than 200 themes, such as time travel, supernatural, true stories or sitcoms, for a genre or for a studio, and open Movies or Series with just that. The theme then stands next to the other filters, and one click removes it. Themes need TMDB.
+- Windows and macOS: press **Ctrl+S** (**⌘S** on a Mac) or click the search icon to open the search over any page. The arrow keys pick a result and Enter opens it; on a theme, Enter opens Movies and **Shift+Enter** opens Series. If you haven't picked one, Enter shows everything that was found.
+- iPhone and Android: the search has its own tab at the bottom.
+- Android TV: the search page shows suggestions while the field is empty, and results from the first letter.
+
+### Changed
+
+- What you type is now searched on your device. It goes to TMDB (or Cinemeta) only when you press Enter, or when nothing on your device matches. For this, Phoenix loads a list of well-known titles in the background, about 4 MB the first time.
+- **Show all movies** and **Show all series** now open the rest on the search page itself. Movies and Series no longer have a search of their own.
+
+### Fixed
+
+- Windows and macOS: the buttons at the top of the window react at once. Every click used to wait a third of a second.
+
 ## [2.0.1] - 2026-12-26
 
 ### Changed

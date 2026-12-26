@@ -34,6 +34,7 @@ import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_downloads_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_movie_details.dart';
+import 'package:phoenix/ui/desktop/desktop_search_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_settings_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_shell.dart';
 import 'package:phoenix/ui/desktop/desktop_shortcuts_dialog.dart';
@@ -1240,6 +1241,7 @@ void main() {
             genre: 'Horror',
             year: '1980s',
             studio: 'marvel',
+            theme: null,
           ));
           expect(find.text('Marvel · Horror · Top rated · 1980s'), findsOneWidget);
         } else {
@@ -2939,7 +2941,7 @@ void main() {
 
     test('Switching the metadata source invalidates Movies & Series browse providers', () async {
       var builds = 0;
-      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null, year: null, studio: null);
+      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null, year: null, studio: null, theme: null);
       final container = ProviderContainer(
         overrides: [
           browseProvider(q).overrideWith(

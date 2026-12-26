@@ -56,14 +56,13 @@ final uiModeProvider = Provider<UiMode>((ref) {
 /// instead of a genre, and the others take no year.
 class BrowseFilterState {
   const BrowseFilterState({
-    this.keywords = '',
     this.sort = SortBy.popular,
     this.genre,
     this.year,
     this.studio,
+    this.theme,
   });
 
-  final String keywords;
   final SortBy sort;
 
   /// Genre (`null` = all).
@@ -75,6 +74,9 @@ class BrowseFilterState {
 
   /// Studio key from [studiosProvider] (`null` = all studios). TMDB only.
   final String? studio;
+
+  /// Theme key, picked in the search (`null` = none). TMDB only.
+  final String? theme;
 
   /// The sort this mode offers: Oldest is TMDB's.
   SortBy sortFor({required bool tmdb}) => !tmdb && sort == SortBy.oldest ? SortBy.popular : sort;
@@ -94,28 +96,29 @@ class BrowseFilterState {
   }
 
   BrowseFilterState copyWith({
-    String? keywords,
     SortBy? sort,
     String? Function()? genre,
     String? Function()? year,
     String? Function()? studio,
+    String? Function()? theme,
   }) {
     return BrowseFilterState(
-      keywords: keywords ?? this.keywords,
       sort: sort ?? this.sort,
       genre: genre != null ? genre() : this.genre,
       year: year != null ? year() : this.year,
       studio: studio != null ? studio() : this.studio,
+      theme: theme != null ? theme() : this.theme,
     );
   }
 
   BrowseQuery toQuery(BrowseKind kind, {required bool tmdb}) => (
         kind: kind,
-        keywords: keywords,
+        keywords: '',
         sort: sortFor(tmdb: tmdb),
         genre: showsGenres(tmdb: tmdb) ? genre : null,
         year: yearFor(tmdb: tmdb),
         studio: tmdb ? studio : null,
+        theme: tmdb ? theme : null,
       );
 }
 
@@ -137,18 +140,22 @@ class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
   @override
   BrowseFilterState build() {
     // TMDB and Cinemeta offer different genres; one the new source doesn't
-    // know would name a list it doesn't filter.
-    ref.listen(usesTmdbProvider, (_, _) => setGenre(null));
+    // know would name a list it doesn't filter. Only TMDB has themes.
+    ref.listen(usesTmdbProvider, (_, _) => state = state.copyWith(genre: () => null, theme: () => null));
     return const BrowseFilterState();
   }
 
-  void setKeywords(String v) => state = state.copyWith(keywords: v);
   void setSort(SortBy v) => state = state.copyWith(sort: v);
   void setGenre(String? v) => state = state.copyWith(genre: () => v);
   void setYear(String? v) => state = state.copyWith(year: () => v);
   void setStudio(String? v) => state = state.copyWith(studio: () => v);
 
-  void clearSearch() => state = state.copyWith(keywords: '');
+  void setTheme(String? v) => state = state.copyWith(theme: () => v);
+
+  /// Shows everything of this one theme, genre or studio, whatever the page
+  /// was filtered by before.
+  void showOnly({String? genre, String? studio, String? theme}) =>
+      state = BrowseFilterState(genre: genre, studio: studio, theme: theme);
 
   /// Back to how the page first opens.
   void reset() => state = const BrowseFilterState();
@@ -1597,8 +1604,8 @@ String sortLabel(AppLocalizations l, SortBy s, {bool tmdb = false}) => switch (s
       SortBy.oldest => l.sortOldest,
     };
 
-/// What a browse list shows, in words: the search, else its filters
-/// ("Pixar · Comedy · Popular · 2010s"; all years are not named).
+/// What a browse list shows, in words
+/// ("Time travel · Pixar · Comedy · Popular · 2010s"; all years are not named).
 String browseHeading(
   AppLocalizations l,
   BrowseFilterState filter, {
@@ -1606,9 +1613,10 @@ String browseHeading(
   required String? year,
   required String? studioName,
 }) {
-  if (filter.keywords.isNotEmpty) return l.searchHeading(filter.keywords);
+  final theme = tmdb ? filter.theme : null;
   final genre = filter.showsGenres(tmdb: tmdb) ? filter.genre : null;
   return [
+    if (theme != null) ?themeLabel(l, theme),
     ?studioName,
     if (genre != null) genreLabel(l, genre),
     sortLabel(l, filter.sortFor(tmdb: tmdb), tmdb: tmdb),

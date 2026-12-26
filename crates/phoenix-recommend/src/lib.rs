@@ -970,43 +970,8 @@ impl Recommender {
         now: i64,
         settings: &RecommendSettings,
     ) -> phoenix_catalog::SimilarPreferences {
-        let _ = self.sync_generation();
-        let filtered: Vec<HistoryEntry> = history
-            .iter()
-            .filter(|e| !e.signals.seen_only && !settings.ignored.contains(&e.imdb_id))
-            .cloned()
-            .collect();
-        let mut profiles: Vec<(HistoryEntry, TitleProfile)> = Vec::new();
-        let mut seen = HashSet::new();
-        {
-            let cache_guard = self.profiles.lock().ok();
-            for e in &filtered {
-                if !seen.insert((e.kind, e.imdb_id.clone())) {
-                    continue;
-                }
-                let from_mem = cache_guard.as_ref().and_then(|cache| {
-                    let (at, ttl, p) = cache.get(&(e.kind, e.imdb_id.clone()))?.get()?;
-                    if at.elapsed() >= *ttl {
-                        return None;
-                    }
-                    Some(p.as_ref()?.profile.clone())
-                });
-                let prof =
-                    from_mem.or_else(|| self.library.get(e.kind, &e.imdb_id).map(|p| (*p).clone()));
-                if let Some(p) = prof {
-                    profiles.push((e.clone(), p));
-                }
-            }
-        }
+        let taste = self.local_taste(history, kind, now, settings);
         let w = settings.weights;
-        let taste = TasteProfile::learn_weighted(
-            &profiles,
-            kind,
-            now,
-            w,
-            settings.cross_kind,
-            &settings.pinned,
-        );
         phoenix_catalog::SimilarPreferences {
             genres: if w.genres > 0.0 {
                 taste.top_genres(3).into_iter().collect()
@@ -1038,6 +1003,69 @@ impl Recommender {
             cast_weight: w.cast,
             familiarity_shift: w.familiarity,
         }
+    }
+
+    /// The themes this history is most about, strongest first: curated keys and
+    /// single keywords. Asks nobody, so it knows only what the device has
+    /// looked up by now. Empty when themes are turned off.
+    pub fn local_themes(
+        &self,
+        history: &[HistoryEntry],
+        kind: ContentKind,
+        now: i64,
+        settings: &RecommendSettings,
+    ) -> Vec<String> {
+        if settings.weights.themes <= 0.0 {
+            return Vec::new();
+        }
+        self.local_taste(history, kind, now, settings)
+            .top_themes(usize::MAX)
+    }
+
+    /// The taste in `history`, from the profiles this device has.
+    fn local_taste(
+        &self,
+        history: &[HistoryEntry],
+        kind: ContentKind,
+        now: i64,
+        settings: &RecommendSettings,
+    ) -> TasteProfile {
+        let _ = self.sync_generation();
+        let filtered: Vec<HistoryEntry> = history
+            .iter()
+            .filter(|e| !e.signals.seen_only && !settings.ignored.contains(&e.imdb_id))
+            .cloned()
+            .collect();
+        let mut profiles: Vec<(HistoryEntry, TitleProfile)> = Vec::new();
+        let mut seen = HashSet::new();
+        {
+            let cache_guard = self.profiles.lock().ok();
+            for e in &filtered {
+                if !seen.insert((e.kind, e.imdb_id.clone())) {
+                    continue;
+                }
+                let from_mem = cache_guard.as_ref().and_then(|cache| {
+                    let (at, ttl, p) = cache.get(&(e.kind, e.imdb_id.clone()))?.get()?;
+                    if at.elapsed() >= *ttl {
+                        return None;
+                    }
+                    Some(p.as_ref()?.profile.clone())
+                });
+                let prof =
+                    from_mem.or_else(|| self.library.get(e.kind, &e.imdb_id).map(|p| (*p).clone()));
+                if let Some(p) = prof {
+                    profiles.push((e.clone(), p));
+                }
+            }
+        }
+        TasteProfile::learn_weighted(
+            &profiles,
+            kind,
+            now,
+            settings.weights,
+            settings.cross_kind,
+            &settings.pinned,
+        )
     }
 
     /// Personal picks of `kind` for this history, best first (empty when the

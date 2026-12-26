@@ -327,6 +327,17 @@ class PhoenixGlassAlert extends StatelessWidget {
   }
 }
 
+/// The fading artworks on top of each other, each only once: going back to the
+/// one before while it still fades out would put the same key in the stack twice.
+Widget _wallpaperLayers(Widget? current, List<Widget> previous) {
+  final seen = {current?.key};
+  final layers = [
+    for (final layer in previous.reversed)
+      if (seen.add(layer.key)) layer,
+  ];
+  return Stack(alignment: Alignment.center, children: [...layers.reversed, ?current]);
+}
+
 /// A screen's background: its artwork, heavily blurred and darkened, under the
 /// whole page. Frosted [PhoenixGlass] surfaces take their colour from it, so
 /// every screen is tinted by what it shows.
@@ -361,6 +372,7 @@ class PhoenixWallpaper extends StatelessWidget {
             child: IgnorePointer(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 700),
+                layoutBuilder: _wallpaperLayers,
                 child: _WallpaperArt(key: ValueKey(imageUrl ?? tint.toARGB32()), url: imageUrl, tint: tint),
               ),
             ),

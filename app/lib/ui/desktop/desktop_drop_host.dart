@@ -12,8 +12,9 @@ import '../../app/shortcut_keys.dart';
 import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/downloads/application/drop_providers.dart';
+import '../../features/search/presentation/search_actions.dart' show kSearchRoute;
 import '../theme/phoenix_theme.dart';
-import 'desktop_shell.dart';
+import 'desktop_search_window.dart';
 import 'mini_player_window.dart';
 import 'desktop_shortcuts_dialog.dart';
 import 'window_chrome.dart';
@@ -77,7 +78,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
       case 'openSettings':
         _openSettings(path);
       case 'focusSearch':
-        _focusCatalogSearch(path);
+        _toggleSearch();
     }
   }
 
@@ -164,18 +165,22 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
     return false;
   }
 
-  void _focusCatalogSearch(String path) {
-    if (path != '/movies' && path != '/shows') {
-      widget.router.go('/movies');
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) activeDesktopSearchFocusHandler?.call();
-      });
-      Timer(const Duration(milliseconds: 80), () {
-        if (mounted) activeDesktopSearchFocusHandler?.call();
-      });
-    } else {
-      activeDesktopSearchFocusHandler?.call();
-    }
+  /// Opens the search window over the page, or closes it.
+  void _toggleSearch() {
+    if (isDesktopSearchOpen) return closeDesktopSearch();
+    final navigator = widget.router.routerDelegate.navigatorKey.currentState;
+    if (navigator == null) return;
+    // Not over a dialog: it would stay open above the page the search opens.
+    Route<Object?>? top;
+    navigator.popUntil((route) {
+      top = route;
+      return true;
+    });
+    if (top is PopupRoute) return;
+    final uri = widget.router.routerDelegate.currentConfiguration.uri;
+    // From the search page: with what was searched for.
+    final text = topRoutePath(widget.router) == kSearchRoute ? uri.queryParameters['q'] : null;
+    unawaited(showDesktopSearch(navigator.context, text: text ?? ''));
   }
 
   void _toggleShortcutsDialog() {
@@ -200,6 +205,10 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
     final editing = _isEditingText();
 
     if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (isDesktopSearchOpen) {
+        closeDesktopSearch();
+        return true;
+      }
       if (editing) {
         FocusManager.instance.primaryFocus?.unfocus();
         return true;
@@ -213,10 +222,12 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
     // ⌘ on macOS, Ctrl on Windows / Linux (`shortcut_keys.dart`).
     final modifier = isShortcutModifierPressed();
 
-    if (modifier && event.logicalKey == LogicalKeyboardKey.keyF) {
-      _focusCatalogSearch(path);
+    if (modifier && (event.logicalKey == LogicalKeyboardKey.keyS || event.logicalKey == LogicalKeyboardKey.keyF)) {
+      _toggleSearch();
       return true;
     }
+    // The search window is on top of everything else.
+    if (isDesktopSearchOpen) return false;
     if (modifier && event.logicalKey == LogicalKeyboardKey.comma) {
       _openSettings(path);
       return true;

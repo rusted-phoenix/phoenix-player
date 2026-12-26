@@ -74,6 +74,7 @@ import 'downloaded_parts.dart';
 import '../../../l10n/l10n.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../../diagnostics/presentation/phoenix_error_text.dart';
+import '../../search/application/title_list.dart';
 
 /// What to play, along with optional resume, persistence, custom torrent file
 /// index, and next-episode queue metadata.
@@ -515,6 +516,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // The wheel sets the volume one step per notch here: keep notches raw.
     SmoothWheel.suspend();
     _openPlayers.add(this);
+    pauseTitleList(true);
     activePlayerSubtitleDropHandler = _subtitleDropCallback;
     final settings = ref.read(settingsProvider);
     _keepCacheAfterPlayback = keepsDownloadedFiles(settings);
@@ -2903,6 +2905,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _mini.leave(closing: true);
     SmoothWheel.resume();
     _openPlayers.remove(this);
+    pauseTitleList(_openPlayers.isNotEmpty);
     _keepAwake.set(false);
     if (identical(activePlayerSubtitleDropHandler, _subtitleDropCallback)) {
       activePlayerSubtitleDropHandler = null;

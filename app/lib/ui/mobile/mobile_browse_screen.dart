@@ -20,8 +20,8 @@ import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
 import '../../l10n/l10n.dart';
 
-/// iOS-first Liquid Glass browse screen (Movies / Series) with floating glass
-/// search pill, sort selector, scrollable genre capsules, and 3-column poster grid.
+/// iOS-first Liquid Glass browse screen (Movies / Series) with a sort selector,
+/// scrollable genre capsules, and 3-column poster grid.
 class MobileBrowseScreen extends ConsumerStatefulWidget {
   const MobileBrowseScreen({super.key, required this.kind});
 
@@ -32,20 +32,6 @@ class MobileBrowseScreen extends ConsumerStatefulWidget {
 }
 
 class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
-  final _searchCtrl = TextEditingController();
-
-  @override
-  void initState() {
-    super.initState();
-    _searchCtrl.text = ref.read(browseFilterProvider(widget.kind)).keywords;
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
-  }
-
   /// A choice as a bottom sheet (thumb-reachable, matches the other sheets).
   /// Answers null when dismissed.
   Future<T?> _pickOption<T>({
@@ -200,24 +186,8 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-            child: _MobileSearchBar(
-              controller: _searchCtrl,
-              hintText: widget.kind == BrowseKind.movies ? l.searchMoviesHint : l.searchSeriesHint,
-              showClear: filter.keywords.isNotEmpty || _searchCtrl.text.isNotEmpty,
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (v) =>
-                  ref.read(browseFilterProvider(widget.kind).notifier).setKeywords(v.trim()),
-              onClear: () {
-                _searchCtrl.clear();
-                ref.read(browseFilterProvider(widget.kind).notifier).clearSearch();
-              },
-            ),
-          ),
           // Legacy's Newest takes a year instead of a genre (a year is required: no "All").
           if (!tmdb && filter.showsYear(tmdb: false) && years.isNotEmpty) ...[
-            const SizedBox(height: 12),
             MobileChipStrip(
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
               children: [
@@ -230,10 +200,17 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               ],
             ),
           ] else if (filter.showsGenres(tmdb: tmdb) && (genres.isNotEmpty || tmdb)) ...[
-            const SizedBox(height: 12),
             MobileChipStrip(
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
               children: [
+                // Picked in the search; a tap removes it.
+                if (query.theme case final theme?)
+                  MobileChip(
+                    label: themeLabel(l, theme) ?? theme,
+                    active: true,
+                    trailingIcon: Icons.close_rounded,
+                    onTap: () => ref.read(browseFilterProvider(widget.kind).notifier).setTheme(null),
+                  ),
                 // TMDB: every sort takes a year or decade too, picked from a sheet.
                 if (tmdb)
                   MobileChip(
@@ -290,15 +267,11 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                 ahead: (_) => 700,
                 onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
                 child: GridView.builder(
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: EdgeInsets.fromLTRB(
                     kMobilePagePadding,
                     headerHeight,
                     kMobilePagePadding,
-                    math.max(
-                      mobileDockClearance(context),
-                      MediaQuery.viewInsetsOf(context).bottom + 20,
-                    ),
+                    mobileDockClearance(context),
                   ),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 3,
@@ -307,30 +280,33 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                     mainAxisSpacing: 14,
                   ),
                   itemCount: p.items.length,
-                  itemBuilder: (context, i) => switch (p.items[i]) {
-                    MovieItem m => MobilePosterTile(
-                      title: m.title,
-                      poster: m.poster,
-                      rating: m.rating,
-                      release: m.comesOut,
-                      imdbId: m.imdbId,
-                      onTap: () => context.push('/movie', extra: m),
-                    ),
-                    ShowItem s => MobilePosterTile(
-                      title: s.title,
-                      poster: s.poster,
-                      rating: s.rating,
-                      imdbId: s.imdbId,
-                      onTap: () => context.push('/show', extra: s),
-                    ),
-                    _ => const SizedBox.shrink(),
-                  },
+                  itemBuilder: (context, i) => buildMobilePosterTile(context, p.items[i]),
                 ),
               ),
       ),
     );
   }
 }
+
+/// Poster of a list item (`MovieItem` or `ShowItem`) that opens its page.
+Widget buildMobilePosterTile(BuildContext context, Object item) => switch (item) {
+  MovieItem m => MobilePosterTile(
+    title: m.title,
+    poster: m.poster,
+    rating: m.rating,
+    release: m.comesOut,
+    imdbId: m.imdbId,
+    onTap: () => context.push('/movie', extra: m),
+  ),
+  ShowItem s => MobilePosterTile(
+    title: s.title,
+    poster: s.poster,
+    rating: s.rating,
+    imdbId: s.imdbId,
+    onTap: () => context.push('/show', extra: s),
+  ),
+  _ => const SizedBox.shrink(),
+};
 
 /// iOS-first Liquid Glass Library screen with Favorites / Watched segmented control.
 class MobileLibraryScreen extends ConsumerStatefulWidget {
@@ -448,106 +424,6 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
                 );
               },
             ),
-    );
-  }
-}
-
-class _MobileSearchBar extends StatefulWidget {
-  const _MobileSearchBar({
-    required this.controller,
-    required this.hintText,
-    required this.showClear,
-    required this.onChanged,
-    required this.onSubmitted,
-    required this.onClear,
-  });
-
-  final TextEditingController controller;
-  final String hintText;
-  final bool showClear;
-  final ValueChanged<String> onChanged;
-  final ValueChanged<String> onSubmitted;
-  final VoidCallback onClear;
-
-  @override
-  State<_MobileSearchBar> createState() => _MobileSearchBarState();
-}
-
-class _MobileSearchBarState extends State<_MobileSearchBar> {
-  final _focus = FocusNode();
-  bool _focused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(_onFocusChange);
-  }
-
-  void _onFocusChange() {
-    if (mounted) setState(() => _focused = _focus.hasFocus);
-  }
-
-  @override
-  void dispose() {
-    _focus.removeListener(_onFocusChange);
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _focus.requestFocus,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        height: 46,
-        padding: EdgeInsets.only(left: 14, right: widget.showClear ? 4 : 14),
-        decoration: BoxDecoration(
-          color: PhoenixColors.glassIsland,
-          borderRadius: BorderRadius.circular(PhoenixRadius.md),
-          border: Border.all(color: _focused ? PhoenixColors.borderStrong : PhoenixGlass.rim),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.search_rounded,
-              size: 20,
-              color: _focused ? PhoenixColors.textSecondary : PhoenixColors.textMuted,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                focusNode: _focus,
-                controller: widget.controller,
-                style: const TextStyle(
-                  color: PhoenixColors.textPrimary,
-                  fontSize: PhoenixType.bodyLarge,
-                ),
-                textInputAction: TextInputAction.search,
-                onChanged: widget.onChanged,
-                onSubmitted: widget.onSubmitted,
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  hintText: widget.hintText,
-                  hintStyle: const TextStyle(
-                    color: PhoenixColors.textMuted,
-                    fontSize: PhoenixType.bodyLarge,
-                  ),
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ),
-            if (widget.showClear)
-              IconButton(
-                tooltip: context.l10n.clearSearch,
-                icon: const Icon(Icons.close_rounded, size: 19, color: PhoenixColors.textMuted),
-                onPressed: widget.onClear,
-              ),
-          ],
-        ),
-      ),
     );
   }
 }
