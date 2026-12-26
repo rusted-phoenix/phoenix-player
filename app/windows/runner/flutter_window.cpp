@@ -41,7 +41,12 @@ bool CoversItsMonitor(HWND hwnd) {
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
-FlutterWindow::~FlutterWindow() {}
+// Leaving through Flutter ends the message loop with the window still open. It
+// has to go before the members do: their destructors destroy the engine without
+// clearing flutter_controller_, and the window's last messages would reach it.
+FlutterWindow::~FlutterWindow() {
+  Destroy();
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {

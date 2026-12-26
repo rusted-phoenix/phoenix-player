@@ -31,7 +31,7 @@ also its release notes on GitHub.
 - When your internet connection was gone for a few minutes, the film goes on within seconds of it being back. It could take several more minutes before.
 - Continue Watching no longer shows a black screen without any sign of life while the spot where you stopped is still being downloaded. The loading ring is there again, and so is the offer to switch to another source when nothing arrives.
 - A film nobody had any data of for a long time starts once there is some, instead of loading forever.
-- The last seconds before leaving the player are saved in every case, for example when another title is picked on the TV's home screen.
+- The last seconds are also saved when you leave the player by picking another title on the TV's home screen.
 - Trakt takes only one change per second. When Phoenix sent several at once, Trakt could refuse some until the next sync, or lose that you finished a movie. Phoenix now sends them one after another, and again if Trakt asks to wait.
 - Top picks, Hidden gems and New episodes no longer disappear from Home when your PC, phone or TV wakes up on a new day before its network is back. They stay, and Phoenix asks for the new ones again shortly after.
 - Without a network, pages say to check your internet connection. They used to show a technical message with a web address, which for an addon could include your personal key.
@@ -47,6 +47,7 @@ also its release notes on GitHub.
 - Android TV: the eye and heart no longer cover the name of a title that has no picture.
 - Android TV: the remote reaches every source that plays, also when a dozen above it don't play on this TV or don't fit. The list opens on the source that Play would use, however far down it is.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
+- Windows: closing Phoenix with the **✕** in its window no longer ends in a crash that Windows records. Closing it with Alt+F4 or from the taskbar was fine.
 - Windows and macOS with large text: the buttons of a movie or series no longer cover what is below them, and menus and buttons stay in the window.
 - Legacy mode: the year menu of Movies and Series is back once your network is. When Phoenix had started without one, it stayed away until a restart.
 - A title whose sources couldn't be looked up, for example without a network, looks for them again when you open it again. It used to say for three minutes that there were none.

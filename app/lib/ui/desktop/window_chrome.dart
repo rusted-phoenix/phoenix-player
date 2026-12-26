@@ -1,8 +1,10 @@
 import 'dart:io' show Platform;
 
 import 'dart:async';
+import 'dart:ui' show AppExitType;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nativeapi/nativeapi.dart' as na show DisplayManager;
 import 'package:window_manager/window_manager.dart';
@@ -106,6 +108,11 @@ void setDesktopFullScreen(bool enabled) {
     }
   } catch (_) {}
 }
+
+/// Leaves the app, like Alt+F4. Not with [Window.close]: on Windows it
+/// destroys the window, and the engine with it, while that call is still
+/// running, and Flutter aborts the process.
+void closeDesktopApp() => unawaited(ServicesBinding.instance.exitApplication(AppExitType.cancelable));
 
 /// Configures the native desktop window for a seamless hidden-titlebar frame
 /// on Windows, macOS, and Linux. Safe no-op on mobile and inside widget tests.
@@ -623,7 +630,7 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
           tooltip: context.l10n.close,
           isClose: true,
           compact: widget.compact,
-          onTap: () => _window?.close(),
+          onTap: closeDesktopApp,
         ),
       ],
       ),
