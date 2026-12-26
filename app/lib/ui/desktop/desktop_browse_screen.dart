@@ -534,7 +534,8 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                     ? (e.year?.toString() ?? '')
                     : [
                         if (e.year != null) '${e.year}',
-                        l.seasonCount(e.numSeasons),
+                        // Trakt doesn't say how many.
+                        if (e.numSeasons > 0) l.seasonCount(e.numSeasons),
                       ].join(' · ');
                 return _LibraryAwareMediaCard(
                   imdbId: e.id,

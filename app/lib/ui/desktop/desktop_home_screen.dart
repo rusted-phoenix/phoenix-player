@@ -1519,7 +1519,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                   ? custom[i]
                   : [
                       if (s.year != null) '${s.year}',
-                      context.l10n.seasonCount(s.numSeasons),
+                      if (s.numSeasons > 0) context.l10n.seasonCount(s.numSeasons),
                     ].join(' · ');
               final card = SizedBox(
                 width: 166,
