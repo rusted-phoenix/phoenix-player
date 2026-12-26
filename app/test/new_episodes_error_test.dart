@@ -37,7 +37,10 @@ void main() {
     final container = ProviderContainer(overrides: [continueWatchingProvider.overrideWith(_NoProgress.new)]);
     addTearDown(container.dispose);
 
-    expect(await container.read(newEpisodesProvider.future), isEmpty);
+    container.listen(newEpisodesProvider, (_, _) {});
+    await Future<void>.delayed(Duration.zero);
+
+    expect(container.read(newEpisodesProvider).value, isNull);
     expect(api.logged.map((e) => e.$1), contains('home'));
   });
 }

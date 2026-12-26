@@ -207,14 +207,17 @@ List<MovieItem> _withThemes(List<MovieItem> movies) {
   return movies;
 }
 
+/// Home's other rows try again for about a minute after a failure. They load on every
+/// new day, for a PC that slept right as it wakes up and has no network yet. A row that
+/// was there stays meanwhile, and afterwards if nothing answers.
+Duration? homeRowRetry(int retryCount, Object error) =>
+    retryCount < 4 ? Duration(seconds: const [2, 5, 10, 30][retryCount]) : null;
+
 /// Home "New Releases": popular movies released in the last ~5 months.
-final newReleasesProvider = FutureProvider<List<MovieItem>>((ref) async {
-  try {
-    return _withThemes(await discover.newReleaseMovies());
-  } catch (_) {
-    return const [];
-  }
-});
+final newReleasesProvider = FutureProvider<List<MovieItem>>(
+  retry: homeRowRetry,
+  (ref) async => _withThemes(await discover.newReleaseMovies()),
+);
 
 /// Reloads every list that comes from the metadata source (after the user
 /// changes the catalog addon, or the source switches by itself).
@@ -239,13 +242,10 @@ void invalidateCatalogQueries(Ref ref) {
 
 /// Home "Top rated": well-voted classics by their rating (IMDb's with the
 /// Stremio catalog, TMDB's with TMDB).
-final topRatedMoviesProvider = FutureProvider<List<MovieItem>>((ref) async {
-  try {
-    return _withThemes(await discover.topRatedMovies());
-  } catch (_) {
-    return const [];
-  }
-});
+final topRatedMoviesProvider = FutureProvider<List<MovieItem>>(
+  retry: homeRowRetry,
+  (ref) async => _withThemes(await discover.topRatedMovies()),
+);
 
 /// Local feedback is independent of library sync. Serialize rapid toggles and
 /// update the rails only after the write succeeds.
@@ -399,48 +399,57 @@ final libraryProgressProvider =
     NotifierProvider<LibraryProgressNotifier, discover.LibraryProgress?>(LibraryProgressNotifier.new);
 
 /// Personal movie picks learned on-device from this user's own activity only.
-final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>>((ref) async {
+final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>>(retry: homeRowRetry, (ref) async {
   ref.watch(tasteSignatureProvider);
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(libraryLearnedProvider);
   ref.watch(todayProvider); // A movie joins on its release day.
-  try {
-    return await loadReleased(ref, discover.recommendedMovies, (p) => p.movie);
-  } catch (_) {
-    return const [];
-  }
+  return loadReleased(ref, discover.recommendedMovies, (p) => p.movie);
 });
 
 /// Personal series picks (same learned taste).
-final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>((ref) async {
+final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(retry: homeRowRetry, (ref) async {
   ref.watch(tasteSignatureProvider);
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(libraryLearnedProvider);
-  try {
-    return await discover.recommendedShows();
-  } catch (_) {
-    return const [];
-  }
+  return discover.recommendedShows();
 });
 
 /// TMDB Home "Hidden gems": a different set each day (empty in Legacy mode),
 /// carrying optional truthful personal reasons when scored against taste.
-final hiddenGemsProvider = FutureProvider<List<discover.HiddenGemItem>>((ref) async {
+final hiddenGemsProvider = FutureProvider<List<discover.HiddenGemItem>>(retry: homeRowRetry, (ref) async {
   ref.watch(tasteSignatureProvider);
   ref.watch(_discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(todayProvider);
-  try {
-    return await loadReleased(ref, discover.hiddenGemMovies, (g) => g.movie);
-  } catch (_) {
-    return const [];
-  }
+  return loadReleased(ref, discover.hiddenGemMovies, (g) => g.movie);
 });
+
+/// The personal rows as Home shows them: without what the user hid. A new row leaves that
+/// out by itself, but the old one stays while the source doesn't answer.
+final shownMoviePicksProvider = Provider<AsyncValue<List<discover.RecommendedMovie>>>(
+  (ref) => _without(ref.watch(recommendedMoviesProvider), ref.watch(recommendationFeedbackProvider), (p) => p.movie.imdbId),
+);
+final shownShowPicksProvider = Provider<AsyncValue<List<discover.RecommendedShow>>>(
+  (ref) => _without(ref.watch(recommendedShowsProvider), ref.watch(recommendationFeedbackProvider), (p) => p.show_.imdbId),
+);
+final shownHiddenGemsProvider = Provider<AsyncValue<List<discover.HiddenGemItem>>>(
+  (ref) => _without(ref.watch(hiddenGemsProvider), ref.watch(recommendationFeedbackProvider), (g) => g.movie.imdbId),
+);
+final shownNewEpisodesProvider = Provider<AsyncValue<List<discover.NewEpisodeItem>>>(
+  (ref) => _without(ref.watch(newEpisodesProvider), ref.watch(newEpisodesHiddenProvider), (e) => e.show_.imdbId),
+);
+
+AsyncValue<List<T>> _without<T>(AsyncValue<List<T>> row, Set<String> hidden, String Function(T) id) {
+  final items = row.value;
+  if (items == null || !items.any((i) => hidden.contains(id(i)))) return row;
+  return AsyncData([for (final i in items) if (!hidden.contains(id(i))) i]);
+}
 
 /// Asks at launch, and on every new day, whether saved movies that aren't out
 /// yet have a new release date (Rust asks for few, see `refresh_saved_releases`).
@@ -532,32 +541,29 @@ final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, S
 const emptySourceResults = SourceResultsItem(sources: [], coolingDownHosts: [], webOnlyAddons: []);
 
 final movieSourcesProvider = FutureProvider.autoDispose.family<SourceResultsItem, String>(
-  (ref, imdbId) async {
-    ref.cacheFor(perTitleCacheDuration);
-    try {
-      return await catalog.fetchMovieSources(imdbId: imdbId);
-    } catch (_) {
-      return emptySourceResults;
-    }
-  },
+  (ref, imdbId) => _foundSources(ref, () => catalog.fetchMovieSources(imdbId: imdbId)),
 );
+
+/// What [look] finds, kept for a while. Nothing found isn't kept: the network may just
+/// have been away, and opening the page again looks again.
+Future<SourceResultsItem> _foundSources(Ref ref, Future<SourceResultsItem> Function() look) async {
+  try {
+    final found = await look();
+    if (ref.mounted && found.sources.isNotEmpty) ref.cacheFor(perTitleCacheDuration);
+    return found;
+  } catch (_) {
+    return emptySourceResults;
+  }
+}
 
 /// Query key for live multi-provider episode torrent lookup.
 typedef EpisodeSourcesQuery = ({String imdbId, int season, int episode});
 
 final episodeSourcesProvider = FutureProvider.autoDispose.family<SourceResultsItem, EpisodeSourcesQuery>(
-  (ref, q) async {
-    ref.cacheFor(perTitleCacheDuration);
-    try {
-      return await catalog.fetchEpisodeSources(
-        imdbId: q.imdbId,
-        season: q.season,
-        episode: q.episode,
-      );
-    } catch (_) {
-      return emptySourceResults;
-    }
-  },
+  (ref, q) => _foundSources(
+    ref,
+    () => catalog.fetchEpisodeSources(imdbId: q.imdbId, season: q.season, episode: q.episode),
+  ),
 );
 
 /// Locally installed external players (VLC, mpv) — strictly separate from network Cast.
@@ -1173,9 +1179,8 @@ final _newEpisodesSignatureProvider = Provider<String>((ref) {
   return '${shows.join(',')}|${episodes.join(',')}|${started.join(',')}';
 });
 
-/// Home "New episodes" (built in Rust, `new_episodes`); empty on error or while
-/// loading, which hides the row.
-final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>((ref) async {
+/// Home "New episodes" (built in Rust, `new_episodes`). Without cards the row is hidden.
+final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>(retry: homeRowRetry, (ref) async {
   ref.watch(_discoveryDayProvider);
   ref.watch(newEpisodesHiddenProvider);
   ref.watch(_newEpisodesSignatureProvider);
@@ -1183,9 +1188,9 @@ final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>((ref) 
   try {
     return await discover.newEpisodes();
   } catch (e) {
-    // The row just stays hidden, but the error log records why.
+    // The row just stays as it is, but the error log records why.
     logError('home', e);
-    return const [];
+    rethrow;
   }
 });
 

@@ -203,6 +203,11 @@ impl TmdbProvider {
         self.rejected.load(Ordering::Acquire)
     }
 
+    /// Requests that got no usable answer in this run.
+    pub(crate) fn unanswered(&self) -> u64 {
+        self.cooldown.unanswered()
+    }
+
     /// Clears what is kept in memory (cached answers on disk stay).
     pub(crate) fn clear_memory(&self) {
         self.cache.clear_memory();

@@ -493,6 +493,8 @@ const MAX_COOLDOWN_SECS: u64 = 600;
 pub(crate) struct HostCooldown {
     until: Mutex<HashMap<String, Instant>>,
     per_second: bool,
+    /// Requests without a usable answer so far, see [`crate::CatalogClient::unanswered`].
+    unanswered: AtomicU64,
 }
 
 impl HostCooldown {
@@ -503,6 +505,16 @@ impl HostCooldown {
             per_second: true,
             ..Self::default()
         }
+    }
+
+    /// Counts a request that got no usable answer.
+    pub(crate) fn note_unanswered(&self) {
+        self.unanswered.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many there were.
+    pub(crate) fn unanswered(&self) -> u64 {
+        self.unanswered.load(Ordering::Relaxed)
     }
 
     /// Extracts a lowercase host key from an HTTP(S) URL.

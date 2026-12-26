@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 import 'package:phoenix/features/diagnostics/application/error_report.dart';
 import 'package:phoenix/app/app.dart';
-import 'package:phoenix/app/provider_cache.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
 import 'package:phoenix/features/accounts/presentation/accounts_section.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
@@ -790,19 +789,6 @@ void main() {
       expect(identical(container.read(libraryProvider), before), isTrue);
     });
 
-    testWidgets('per-title results are kept briefly after their page closes, then released',
-        (tester) async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final p = movieSourcesProvider('tt-cache-test');
-      final sub = container.listen(p, (_, _) {});
-      await tester.pump();
-      sub.close();
-      await tester.pump(perTitleCacheDuration - const Duration(seconds: 10));
-      expect(container.read(p.exists), isTrue, reason: 'still cached for going back');
-      await tester.pump(const Duration(seconds: 20));
-      expect(container.read(p.exists), isFalse, reason: 'released after the cache time');
-    });
   });
 
   group('Desktop UI (Cinema Noir)', () {

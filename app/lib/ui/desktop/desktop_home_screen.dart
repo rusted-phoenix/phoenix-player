@@ -230,7 +230,7 @@ class _HomeForYouMoviesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final hasHistory = ref.watch(hasTasteHistoryProvider);
     if (!hasHistory) return const SizedBox.shrink();
-    final forYouMovies = ref.watch(recommendedMoviesProvider);
+    final forYouMovies = ref.watch(shownMoviePicksProvider);
     final library = ref.watch(libraryProvider);
     return _asyncRailSlot(
       value: forYouMovies,
@@ -301,7 +301,7 @@ class _HomeForYouShowsSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final hasHistory = ref.watch(hasTasteHistoryProvider);
     if (!hasHistory) return const SizedBox.shrink();
-    final forYouShows = ref.watch(recommendedShowsProvider);
+    final forYouShows = ref.watch(shownShowPicksProvider);
     final library = ref.watch(libraryProvider);
     return _asyncRailSlot(
       value: forYouShows,
@@ -347,7 +347,7 @@ class _HomeHiddenGemsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
-    final d = ref.watch(hiddenGemsProvider).value;
+    final d = ref.watch(shownHiddenGemsProvider).value;
     if (d == null || d.isEmpty) return const SizedBox.shrink();
     final l = context.l10n;
     final hasPersonal = d.any((g) => g.reasonKind != null);
@@ -419,7 +419,7 @@ class _HomeNewEpisodesSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(newEpisodesProvider).value ?? const [];
+    final items = ref.watch(shownNewEpisodesProvider).value ?? const [];
     if (items.isEmpty) return const SizedBox.shrink();
     final library = ref.watch(libraryProvider);
     final notifier = ref.read(libraryProvider.notifier);

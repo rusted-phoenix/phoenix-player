@@ -186,8 +186,8 @@ final searchSuggestionsProvider = Provider.autoDispose<List<SearchSection>>((ref
   ];
   if (themes.isEmpty) {
     // Legacy or a custom catalog.
-    final movies = history ? ref.watch(recommendedMoviesProvider).value : null;
-    final shows = history ? ref.watch(recommendedShowsProvider).value : null;
+    final movies = history ? ref.watch(shownMoviePicksProvider).value : null;
+    final shows = history ? ref.watch(shownShowPicksProvider).value : null;
     final picks = _inTurn([...?movies?.map((p) => p.movie)], [...?shows?.map((p) => p.show_)]);
     sections.add(picks.isEmpty ? trending() : SearchSection(SearchSectionKind.topPicks, picks));
   } else {

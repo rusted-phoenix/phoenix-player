@@ -287,7 +287,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
       [for (final p in continueWatchingCards(ref.watch(continueWatchingProvider))) _progressItem(l, p)],
     );
     add('newEpisodes', l.homeNewEpisodes, _CardShape.poster, [
-      for (final item in ref.watch(newEpisodesProvider).value ?? const <discover.NewEpisodeItem>[])
+      for (final item in ref.watch(shownNewEpisodesProvider).value ?? const <discover.NewEpisodeItem>[])
         _newEpisodeItem(l, item),
     ]);
     add('spotlight', l.homeSpotlight, _CardShape.landscape, [
@@ -296,7 +296,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     final hasHistory = ref.watch(hasTasteHistoryProvider);
     if (hasHistory) {
       add('picks', l.homeTopPicks, _CardShape.poster, [
-        for (final r in ref.watch(recommendedMoviesProvider).value ?? const <discover.RecommendedMovie>[])
+        for (final r in ref.watch(shownMoviePicksProvider).value ?? const <discover.RecommendedMovie>[])
           _movieItem(l, r.movie, pickReasonShort(l, r.reasonKind, r.reasonValues, r.reason)),
       ]);
     }
@@ -310,7 +310,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     ]);
     if (hasHistory) {
       add('showPicks', l.homeSeriesForYou, _CardShape.poster, [
-        for (final r in ref.watch(recommendedShowsProvider).value ?? const <discover.RecommendedShow>[])
+        for (final r in ref.watch(shownShowPicksProvider).value ?? const <discover.RecommendedShow>[])
           _showItem(l, r.show_, pickReasonShort(l, r.reasonKind, r.reasonValues, r.reason)),
       ]);
     }
@@ -319,7 +319,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     ]);
     if (tmdb) {
       add('gems', l.homeHiddenGems, _CardShape.poster, [
-        for (final g in ref.watch(hiddenGemsProvider).value ?? const <discover.HiddenGemItem>[])
+        for (final g in ref.watch(shownHiddenGemsProvider).value ?? const <discover.HiddenGemItem>[])
           _movieItem(
             l,
             g.movie,

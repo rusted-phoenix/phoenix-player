@@ -827,13 +827,14 @@ impl Recommender {
                 // Clearing the map detaches outstanding requests from future lookups.
                 slot.get_or_init(|| async {
                     let _permit = permits.acquire().await.ok();
-                    let result = catalog.profiled_title(kind, &id).await.ok().map(Arc::new);
-                    let ttl = if result.is_some() {
-                        PROFILE_TTL
-                    } else {
-                        NEGATIVE_TTL
+                    let result = catalog.profiled_title(kind, &id).await;
+                    let ttl = match &result {
+                        Ok(_) => PROFILE_TTL,
+                        // The network may be back in a moment.
+                        Err(e) if e.is_no_answer() => Duration::ZERO,
+                        Err(_) => NEGATIVE_TTL,
                     };
-                    (Instant::now(), ttl, result)
+                    (Instant::now(), ttl, result.ok().map(Arc::new))
                 })
                 .await;
             });
@@ -882,9 +883,10 @@ impl Recommender {
             }
             let catalog = Arc::clone(&self.catalog);
             set.spawn(async move {
+                let unanswered = catalog.unanswered();
                 let items = catalog.discover(kind, &src).await;
-                let items = Arc::new(items);
-                (idx, key, items)
+                let failed = items.is_empty() && catalog.unanswered() != unanswered;
+                (idx, key, Arc::new(items), failed)
             });
         }
         // Count distinct usable results once when the deadline fires. If a
@@ -923,13 +925,15 @@ impl Recommender {
             let Some(joined) = joined else {
                 break;
             };
-            if let Ok((idx, key, items)) = joined {
+            if let Ok((idx, key, items, failed)) = joined {
                 // Never publish a late completion from an older provider generation.
                 if self.catalog.generation() != generation {
                     self.sync_generation();
                     continue;
                 }
-                let ttl = if items.is_empty() {
+                let ttl = if failed {
+                    Duration::ZERO
+                } else if items.is_empty() {
                     NEGATIVE_TTL
                 } else {
                     LISTING_TTL

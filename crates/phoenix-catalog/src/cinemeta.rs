@@ -612,6 +612,19 @@ pub(crate) async fn request_bytes(
     timeout: Option<Duration>,
     make: impl Fn() -> reqwest::RequestBuilder,
 ) -> Result<Arc<[u8]>, CatalogError> {
+    let answer = request_bytes_uncounted(cooldown, url, timeout, make).await;
+    if answer.as_ref().is_err_and(CatalogError::is_no_answer) {
+        cooldown.note_unanswered();
+    }
+    answer
+}
+
+async fn request_bytes_uncounted(
+    cooldown: &HostCooldown,
+    url: &str,
+    timeout: Option<Duration>,
+    make: impl Fn() -> reqwest::RequestBuilder,
+) -> Result<Arc<[u8]>, CatalogError> {
     let host = HostCooldown::host_key(url);
     if let Some(ref h) = host
         && let Some(rem) = cooldown.remaining_secs(h)

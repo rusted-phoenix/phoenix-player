@@ -184,6 +184,19 @@ impl CatalogError {
     pub fn is_unreadable(&self) -> bool {
         matches!(self, Self::Parse(_))
     }
+
+    /// The source couldn't be asked: no network, it is down, or it wants a pause.
+    pub fn is_no_answer(&self) -> bool {
+        use reqwest::StatusCode;
+        match self {
+            Self::Upstream(_) => true,
+            Self::Http(e) => e.status().is_none_or(|s| {
+                s.is_server_error()
+                    || matches!(s, StatusCode::TOO_MANY_REQUESTS | StatusCode::FORBIDDEN)
+            }),
+            _ => false,
+        }
+    }
 }
 
 /// A title from the user's own history, for the TMDB Home rows (ADR 0055).
@@ -603,6 +616,14 @@ impl CatalogClient {
         } else {
             Some(result)
         }
+    }
+
+    /// How many requests got no answer so far ([`CatalogError::is_no_answer`]). Lists
+    /// leave out what couldn't be loaded; when this moves while one comes back empty,
+    /// there may well be something to show, and asking again soon can help.
+    pub fn unanswered(&self) -> u64 {
+        let tmdb = self.active_tmdb().map_or(0, |t| t.unanswered());
+        self.cooldown.unanswered() + tmdb
     }
 
     /// Updates the active Stremio catalog base URL live (e.g. after saving
