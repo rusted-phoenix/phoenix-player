@@ -2132,7 +2132,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get traktDescription =>
-      'Meldet Trakt, was du schaust, und hält Favoriten mit deiner Trakt-Watchlist und Gesehen mit deinem Trakt-Verlauf synchron. Titel, die du auf einem Gerät oder auf Trakt entfernst, werden überall entfernt.';
+      'Meldet Trakt, was du schaust, und hält Favoriten mit deiner Trakt-Watchlist und Gesehen mit deinem Trakt-Verlauf synchron. Titel, die du auf einem Gerät oder auf Trakt entfernst, werden überall entfernt. Trakt nimmt einen Favoriten von deiner Watchlist, sobald du ihn schaust. Hier bleibt er in den Favoriten. Entferne ihn auf jedem Gerät, wenn du ihn nicht mehr möchtest.';
 
   @override
   String get syncNow => 'Jetzt synchronisieren';

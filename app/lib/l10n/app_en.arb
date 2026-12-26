@@ -1351,7 +1351,7 @@
   "traktUser": "Trakt user",
   "readyToConnect": "Ready to connect",
   "notSetUp": "Not set up",
-  "traktDescription": "Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. Titles you remove on one device or on Trakt are removed everywhere.",
+  "traktDescription": "Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. Titles you remove on one device or on Trakt are removed everywhere. Trakt takes a favorite off your watchlist once you watch it. It stays in Favorites here, so remove it on each device if you no longer want it.",
   "syncNow": "Sync now",
   "disconnect": "Disconnect",
   "connectTrakt": "Connect Trakt",

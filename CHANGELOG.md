@@ -23,6 +23,7 @@ also its release notes on GitHub.
 ### Fixed
 
 - Windows and macOS: the buttons at the top of the window react at once. Every click used to wait a third of a second.
+- A favorite no longer disappears from Favorites after a Trakt sync just because you watched it. Trakt takes watched titles off your watchlist by itself, a series after a single episode, and Phoenix took that for a removal. This also happened when you marked a favorite as watched by mistake and undid it. Favorites that are already gone don't come back by themselves.
 
 ## [2.0.1] - 2026-12-26
 

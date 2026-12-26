@@ -3689,7 +3689,7 @@ abstract class AppLocalizations {
   /// No description provided for @traktDescription.
   ///
   /// In en, this message translates to:
-  /// **'Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. Titles you remove on one device or on Trakt are removed everywhere.'**
+  /// **'Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. Titles you remove on one device or on Trakt are removed everywhere. Trakt takes a favorite off your watchlist once you watch it. It stays in Favorites here, so remove it on each device if you no longer want it.'**
   String get traktDescription;
 
   /// No description provided for @syncNow.

@@ -597,7 +597,7 @@
   "traktUser": "utilisateur Trakt",
   "readyToConnect": "Prêt à se connecter",
   "notSetUp": "Non configuré",
-  "traktDescription": "Indique à Trakt ce que vous regardez et synchronise les Favoris avec votre liste Trakt et Vus avec votre historique Trakt. Les titres que vous supprimez sur un appareil ou sur Trakt sont supprimés partout.",
+  "traktDescription": "Indique à Trakt ce que vous regardez et synchronise les Favoris avec votre liste Trakt et Vus avec votre historique Trakt. Les titres que vous supprimez sur un appareil ou sur Trakt sont supprimés partout. Trakt retire un favori de votre liste dès que vous le regardez. Il reste ici dans les Favoris : supprimez-le sur chaque appareil si vous n’en voulez plus.",
   "syncNow": "Synchroniser",
   "disconnect": "Déconnecter",
   "connectTrakt": "Connecter Trakt",

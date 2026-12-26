@@ -2133,7 +2133,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get traktDescription =>
-      'Comunica a Trakt cosa guardi e sincronizza i Preferiti con la tua watchlist Trakt e i Visti con la tua cronologia Trakt. I titoli che rimuovi su un dispositivo o su Trakt vengono rimossi ovunque.';
+      'Comunica a Trakt cosa guardi e sincronizza i Preferiti con la tua watchlist Trakt e i Visti con la tua cronologia Trakt. I titoli che rimuovi su un dispositivo o su Trakt vengono rimossi ovunque. Trakt toglie un preferito dalla tua watchlist appena lo guardi. Qui resta tra i Preferiti, quindi rimuovilo su ogni dispositivo se non lo vuoi più.';
 
   @override
   String get syncNow => 'Sincronizza ora';

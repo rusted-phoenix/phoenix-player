@@ -218,6 +218,12 @@ pub struct SyncedSets {
     pub account: String,
     /// Bookmarked titles (IMDb ids).
     pub favorites: BTreeSet<String>,
+    /// Bookmarked titles that were on the watchlist or accepted for it, with
+    /// the date (`added_at`) each had here. One that is here and not in
+    /// `favorites` has left the watchlist since, which Trakt does by itself once
+    /// a title is watched: it is not removed here, nor sent again while it is
+    /// watched.
+    pub watchlisted: BTreeMap<String, i64>,
     /// Watched movies (IMDb ids).
     pub movies: BTreeSet<String>,
     /// Shows marked watched as a whole (IMDb ids).
@@ -2997,6 +3003,7 @@ mod tests {
 
         let sets = SyncedSets {
             account: "someone".into(),
+            watchlisted: [("tt3".to_owned(), 7)].into(),
             movies: ["tt2".to_owned()].into(),
             episodes: ["tt9:S01E01".to_owned()].into(),
             refused: [("history:tt9:S02E01".to_owned(), 77)].into(),

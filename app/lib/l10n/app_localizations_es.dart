@@ -2128,7 +2128,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get traktDescription =>
-      'Informa a Trakt de lo que ves y sincroniza Favoritos con tu lista de Trakt y Vistos con tu historial de Trakt. Los títulos que elimines en un dispositivo o en Trakt se eliminan en todas partes.';
+      'Informa a Trakt de lo que ves y sincroniza Favoritos con tu lista de Trakt y Vistos con tu historial de Trakt. Los títulos que elimines en un dispositivo o en Trakt se eliminan en todas partes. Trakt quita un favorito de tu lista en cuanto lo ves. Aquí sigue en Favoritos, así que elimínalo en cada dispositivo si ya no lo quieres.';
 
   @override
   String get syncNow => 'Sincronizar ahora';
