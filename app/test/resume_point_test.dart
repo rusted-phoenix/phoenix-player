@@ -85,4 +85,52 @@ void main() {
     resume.open(null);
     expect(resume.trusted, isTrue);
   });
+
+  test('a file the player gave up on is opened again once there is more of it', () {
+    final gaveUp = GaveUpCheck();
+    bool tick(int downloaded, {bool idle = true}) => gaveUp.openAgain(idle: idle, downloaded: downloaded);
+    expect([tick(0, idle: false), tick(5, idle: false)], everyElement(isFalse), reason: 'it still tries');
+    expect([for (var i = 0; i < 20; i++) tick(5)], everyElement(isFalse), reason: 'nothing new');
+    expect(tick(6), isTrue);
+    // Data flows but it is no use to the player: not again every second.
+    expect([for (var i = 0; i < 10; i++) tick(10 + i)].where((again) => again), hasLength(2));
+    // It was only between two files.
+    expect([tick(30), tick(31, idle: false), tick(32)], everyElement(isFalse));
+  });
+
+  group('the end of a video', () {
+    final start = DateTime(2026);
+    VideoEnd check(VideoEndCheck ends, int position, {int duration = 6000, bool complete = false, int after = 0}) =>
+        ends.check(
+          positionSecs: position,
+          durationSecs: duration,
+          complete: complete,
+          now: start.add(Duration(seconds: after)),
+        );
+
+    test('a stream that breaks off midway was not played out', () {
+      expect(check(VideoEndCheck(), 2310), VideoEnd.brokeOff);
+      expect(check(VideoEndCheck(), 5399), VideoEnd.brokeOff);
+      expect(check(VideoEndCheck(), 0), VideoEnd.brokeOff);
+    });
+
+    test('the last tenth counts as the end, as everywhere', () {
+      expect(check(VideoEndCheck(), 5400), VideoEnd.playedOut);
+      expect(check(VideoEndCheck(), 6000), VideoEnd.playedOut);
+    });
+
+    test('a file that is all here ends where it ends, whatever length it claims', () {
+      expect(check(VideoEndCheck(), 2310, complete: true), VideoEnd.playedOut);
+      expect(check(VideoEndCheck(), 2310, duration: 0), VideoEnd.playedOut);
+    });
+
+    test('it is not opened again and again where it stops at once', () {
+      final ends = VideoEndCheck();
+      expect(check(ends, 2310), VideoEnd.brokeOff);
+      expect(check(ends, 2311, after: 12), VideoEnd.stuck);
+      // Minutes of waiting are fine, and so is another spot.
+      expect(check(ends, 2311, after: 700), VideoEnd.brokeOff);
+      expect(check(ends, 2400, after: 720), VideoEnd.brokeOff);
+    });
+  });
 }

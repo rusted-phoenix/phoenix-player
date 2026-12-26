@@ -279,11 +279,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   ListenerId? _windowListenerId;
 
   final ResumePoint _resume = ResumePoint();
+  VideoEndCheck _ends = VideoEndCheck();
+  GaveUpCheck _gaveUp = GaveUpCheck();
+  MpvTrackFacts? _tracksToRestore;
   final _scrobbles = ScrobbleTracker(); // Trakt scrobbles of the current item
   bool _disposed = false;
   bool _closing = false;
   bool _streamFinalized = false;
   bool _keepCacheAfterPlayback = false;
+
+  /// Read once: the last save runs in [dispose], where `ref` can't be used.
+  late final ContinueWatchingNotifier _progressSaves;
+  late final LibraryNotifier _library;
   bool _downloadNextEpisode = true;
   String _preferredLanguage = 'English';
   String? _defaultSubtitleLanguage;
@@ -518,6 +525,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _openPlayers.add(this);
     pauseTitleList(true);
     activePlayerSubtitleDropHandler = _subtitleDropCallback;
+    _progressSaves = ref.read(continueWatchingProvider.notifier);
+    _library = ref.read(libraryProvider.notifier);
     final settings = ref.read(settingsProvider);
     _keepCacheAfterPlayback = keepsDownloadedFiles(settings);
     _downloadNextEpisode = downloadsNextEpisode(settings);
@@ -641,6 +650,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _chosenFileIndex = null;
     _lastSavedProgress = null;
     _resume.open(null);
+    _ends = VideoEndCheck();
+    _gaveUp = GaveUpCheck();
+    _tracksToRestore = null;
     _stall.reset();
     _stallReason = null;
     _recovery.reset();
@@ -1733,6 +1745,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         break;
       case ResumeCheck.resumed:
         unawaited(pauseAtEnd(_player, true));
+        final tracks = _tracksToRestore;
+        _tracksToRestore = null;
+        if (tracks != null) {
+          unawaited(reselectTracks(_player, tracks, title: _lastSubTrack?.title, language: _activeOnlineSubLang));
+        }
         _showOsd(currentL10n.osdResumedAt(formatTimestamp(at.inSeconds)));
       case ResumeCheck.startOver:
         unawaited(_startOver());
@@ -1855,10 +1872,48 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   void _onCompleted(bool completed) {
     if (_disposed || _closing) return;
     if (completed && !_resume.trusted) return;
+    final end = completed ? _checkEnd() : null;
+    if (end != null && end != VideoEnd.playedOut) {
+      unawaited(_waitForTheRest(play: end == VideoEnd.brokeOff));
+      return;
+    }
     if (completed != _playbackEnded && mounted) setState(() => _playbackEnded = completed);
     if (!completed) return;
     _scrobble(_scrobbles.completed(), progress: 100);
     unawaited(_persistProgress(forceCompleted: true));
+  }
+
+  VideoEnd _checkEnd() {
+    var complete = false;
+    try {
+      final progress = stream.streamProgress(id: _info!.id);
+      complete = progress.size > 0 && progress.downloaded >= progress.size;
+    } catch (_) {}
+    return _ends.check(
+      positionSecs: _player.state.position.inSeconds,
+      durationSecs: _player.state.duration.inSeconds,
+      complete: complete,
+    );
+  }
+
+  /// The stream broke off midway: opens the file again where it stopped. It waits there,
+  /// with the offer to switch source, and goes on when somebody has the rest.
+  Future<void> _waitForTheRest({required bool play}) async {
+    final info = _info;
+    if (info == null) return;
+    if (_mediaTracksReady) _tracksToRestore = _trackFacts;
+    await openToResume(_player, info.url, _resume.open(_player.state.position.inSeconds), play: play);
+  }
+
+  /// The player gives up on a file nobody has the beginning of, after some minutes. Opens it
+  /// again when there is something to read: the user may have chosen to keep waiting.
+  Future<void> _openGivenUp(StreamInfo info, int downloaded) async {
+    final mpv = _player.platform;
+    if (mpv is! NativePlayer) return;
+    final idle = await mpv.getProperty('idle-active') == 'yes';
+    if (_disposed || _closing || _castSession != null || !identical(info, _info)) return;
+    if (!_gaveUp.openAgain(idle: idle, downloaded: downloaded)) return;
+    await openToResume(_player, info.url, _resume.open(_resume.openedAt.inSeconds), play: _player.state.playing);
   }
 
   /// Looks up the episode after [req] (show's episode list + that episode's addon
@@ -2220,6 +2275,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if ((reason != _stallReason || reason != null) && mounted) {
         setState(() => _stallReason = reason);
       }
+      if (_mediaOpened && state.duration == Duration.zero) unawaited(_openGivenUp(_info!, progress.downloaded));
       _tendBackup(playing: state.playing && !state.buffering && state.duration > Duration.zero);
     }
     _tendPriority(
@@ -2301,7 +2357,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       forceCompleted: forceCompleted,
     );
     if (snapshot == null) return;
-    final continueWatching = ref.read(continueWatchingProvider.notifier);
     try {
       final result = await persistPlaybackProgress(
         snapshot: snapshot,
@@ -2314,9 +2369,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   durationSecs: BigInt.from(durationSecs),
                 )
             : null,
-        saveProgress: continueWatching.save,
+        saveProgress: _progressSaves.save,
       );
-      if (!result.saved || _disposed || !mounted) return;
+      if (!result.saved) return;
       if (snapshot.request == _active) _lastSavedProgress = snapshot.signature;
       final item = snapshot.item;
       // Past 90 % the store marks the title / episode watched: reload the
@@ -2324,7 +2379,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if ((item.positionSecs / item.durationSecs >= 0.90 && _libraryReloadedFor != item.key) ||
           result.recordedCompletion) {
         _libraryReloadedFor = item.key;
-        final library = ref.read(libraryProvider.notifier)..reload();
+        final library = _library..reload();
         // An episode played to the end may finish the whole show.
         if (snapshot.request.season != null) unawaited(library.syncShowWatched(item.media.imdbId));
       }
@@ -2910,7 +2965,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (identical(activePlayerSubtitleDropHandler, _subtitleDropCallback)) {
       activePlayerSubtitleDropHandler = null;
     }
-    // Save progress BEFORE setting _disposed (never read Riverpod ref after super/unmount).
+    // Save progress BEFORE setting _disposed. `ref` is of no use here any more: it throws.
     if (!_closing) {
       _leaveScrobble();
       unawaited(_persistProgress());
