@@ -38,6 +38,7 @@ also its release notes on GitHub.
 - Keyboards no longer change what you type into Settings (addon addresses, keys and names), or into the search on Android TV with the TV's own keyboard, where "severa" became "several".
 - Series that came from Trakt no longer say "0 seasons" in Favorites and Watched on Windows and macOS.
 - Android TV: the eye and heart no longer cover the name of a title that has no picture.
+- iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
 - Legacy mode: the year menu of Movies and Series is back once your network is. When Phoenix had started without one, it stayed away until a restart.
 - A title whose sources couldn't be looked up, for example without a network, looks for them again when you open it again. It used to say for three minutes that there were none.
 - Movies and Series no longer end early, or say that nothing was found, when TMDB doesn't answer for a moment. Scrolling on loads the rest.

@@ -252,29 +252,32 @@ class _LiquidGlassTab extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(icon, size: 21, color: ink),
-              // The label folds away with the dock.
-              AnimatedSize(
-                duration: _dockMotion,
-                curve: Curves.easeOutCubic,
-                child: compact
-                    ? const SizedBox(width: double.infinity)
-                    : Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        // Five tabs on a narrow phone: a long name ("Bibliothèque")
-                        // gets a little smaller rather than cut.
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            style: TextStyle(
-                              color: ink,
-                              fontSize: PhoenixType.micro,
-                              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              // The label folds away with the dock, and never takes more than
+              // the room under the icon (large text, or a dock still unfolding).
+              Flexible(
+                child: AnimatedSize(
+                  duration: _dockMotion,
+                  curve: Curves.easeOutCubic,
+                  child: compact
+                      ? const SizedBox(width: double.infinity)
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          // Five tabs on a narrow phone: a long name ("Bibliothèque")
+                          // gets a little smaller rather than cut.
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              label,
+                              maxLines: 1,
+                              style: TextStyle(
+                                color: ink,
+                                fontSize: PhoenixType.micro,
+                                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                              ),
                             ),
                           ),
                         ),
-                      ),
+                ),
               ),
             ],
           ),

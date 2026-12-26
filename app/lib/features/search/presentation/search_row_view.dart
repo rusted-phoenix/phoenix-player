@@ -119,15 +119,29 @@ class SearchRowView extends StatelessWidget {
       color: PhoenixColors.textSecondary,
       fontSize: large ? PhoenixType.small : PhoenixType.caption,
     );
+    // A phone has little room beside the page buttons: a long name takes a
+    // second line, and with large text the buttons go below it.
+    final twoLines = large && row is SearchTopicRow;
+    final stacked = twoLines && MediaQuery.textScalerOf(context).scale(1) > 1.5;
     final name = Text.rich(
       TextSpan(
         text: searchRowTitle(l, row),
         style: nameStyle,
         children: [if (art.year != null) TextSpan(text: '  ${art.year}', style: noteStyle)],
       ),
-      maxLines: 1,
+      maxLines: twoLines ? 2 : 1,
       overflow: TextOverflow.ellipsis,
     );
+    final pages = [
+      if (row is SearchTopicRow)
+        for (final kind in row.topic.pages)
+          _PageButton(
+            label: kind == BrowseKind.movies ? l.navMovies : l.navSeries,
+            active: selected && page == kind,
+            large: large,
+            onTap: () => onOpen(kind),
+          ),
+    ];
 
     return Semantics(
       button: true,
@@ -169,6 +183,16 @@ class SearchRowView extends StatelessWidget {
                           Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: noteStyle),
                         ],
                       )
+                    : stacked
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          name,
+                          const SizedBox(height: 6),
+                          Wrap(spacing: 8, runSpacing: 6, children: pages),
+                        ],
+                      )
                     : name,
               ),
               if (busy)
@@ -180,22 +204,15 @@ class SearchRowView extends StatelessWidget {
                     child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textSecondary),
                   ),
                 )
-              else if (row is SearchTopicRow)
-                for (final kind in row.topic.pages)
+              else ...[
+                if (!stacked)
+                  for (final button in pages) Padding(padding: EdgeInsets.only(left: large ? 8 : 4), child: button),
+                if (note != null && !large)
                   Padding(
-                    padding: EdgeInsets.only(left: large ? 8 : 4),
-                    child: _PageButton(
-                      label: kind == BrowseKind.movies ? l.navMovies : l.navSeries,
-                      active: selected && page == kind,
-                      large: large,
-                      onTap: () => onOpen(kind),
-                    ),
-                  )
-              else if (note != null && !large)
-                Padding(
-                  padding: const EdgeInsets.only(left: 12),
-                  child: Text(note, style: noteStyle),
-                ),
+                    padding: const EdgeInsets.only(left: 12),
+                    child: Text(note, style: noteStyle),
+                  ),
+              ],
             ],
           ),
         ),

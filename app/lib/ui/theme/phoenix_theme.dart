@@ -978,13 +978,20 @@ class _PhoenixGoldButtonState extends State<PhoenixGoldButton> {
                 ),
                 const SizedBox(width: 6),
               ],
-              Text(
-                widget.label,
-                style: TextStyle(
-                  color: enabled ? PhoenixColors.ctaPrimaryOn : Colors.white30,
-                  fontWeight: FontWeight.w600,
-                  fontSize: widget.compact ? 12.5 : 13.5,
-                  letterSpacing: -0.1,
+              // Large text on a narrow phone: smaller rather than over the edge.
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: enabled ? PhoenixColors.ctaPrimaryOn : Colors.white30,
+                      fontWeight: FontWeight.w600,
+                      fontSize: widget.compact ? 12.5 : 13.5,
+                      letterSpacing: -0.1,
+                    ),
+                  ),
                 ),
               ),
             ],

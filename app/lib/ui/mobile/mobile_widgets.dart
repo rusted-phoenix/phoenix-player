@@ -57,19 +57,23 @@ class MobilePageTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      text,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: PhoenixColors.textPrimary,
-        fontSize: PhoenixType.display,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -0.6,
-        // A fixed line box (36), lower than the 42 px Settings button, so
-        // every tab's header row is the button's height and the button sits
-        // in the same spot on Home, Movies, Series and Library.
-        height: 1.2,
+    // With large text beside a button: smaller rather than cut to "Mov…".
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        text,
+        maxLines: 1,
+        style: const TextStyle(
+          color: PhoenixColors.textPrimary,
+          fontSize: PhoenixType.display,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.6,
+          // A fixed line box (36), lower than the 42 px Settings button, so
+          // every tab's header row is the button's height and the button sits
+          // in the same spot on Home, Movies, Series and Library.
+          height: 1.2,
+        ),
       ),
     );
   }
@@ -143,7 +147,8 @@ class MobileChipStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 36,
+      // Higher for large text: a chip's line and its padding.
+      height: math.max(36, MediaQuery.textScalerOf(context).scale(PhoenixType.small) * 1.5 + 16),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: padding,
