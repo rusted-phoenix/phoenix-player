@@ -777,13 +777,13 @@ impl JsonFileStore {
         let data = if path.exists() {
             // A read error (file locked by another process, permissions) is returned instead
             // of starting empty: the next save would overwrite the user's real data.
-            let raw = std::fs::read_to_string(&path)?;
-            match serde_json::from_str::<StoreData>(&raw) {
+            let raw = std::fs::read(&path)?;
+            match serde_json::from_slice::<StoreData>(&raw) {
                 Ok(mut data) => {
                     // Migrate legacy `enable_stremio_subtitles: true` with empty `subtitle_addons`
                     // into the unified `subtitle_addons` list.
                     if data.settings.subtitle_addons.is_empty()
-                        && serde_json::from_str::<serde_json::Value>(&raw)
+                        && serde_json::from_slice::<serde_json::Value>(&raw)
                             .ok()
                             .and_then(|v| {
                                 v.get("settings")?
@@ -800,7 +800,7 @@ impl JsonFileStore {
                     // `true` was a choice; `false` was the old default and now means "not
                     // chosen", so Android TVs get their own default (on).
                     if data.settings.software_video_rendering.is_none()
-                        && serde_json::from_str::<serde_json::Value>(&raw)
+                        && serde_json::from_slice::<serde_json::Value>(&raw)
                             .ok()
                             .and_then(|v| {
                                 v.get("settings")?
@@ -1900,6 +1900,31 @@ mod tests {
             release: Release::default(),
             release_from: ReleaseSource::default(),
         }
+    }
+
+    #[test]
+    fn a_file_that_is_no_text_is_backed_up_too_and_does_not_stop_the_app() {
+        let dir = temp_path("no-text");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        // Cut off in the middle of a letter, and other bytes that are no text.
+        for damaged in [
+            &b"{\"watched\":{\"tt1\":{\"title\":\"Am\xc3"[..],
+            b"\xff\xfe\x00\x81",
+        ] {
+            std::fs::write(&path, damaged).unwrap();
+            let store = JsonFileStore::open(&path).unwrap();
+            assert!(store.list_watched().is_empty());
+            let kept = std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| p.to_string_lossy().contains(".corrupt-"))
+                .unwrap();
+            assert_eq!(std::fs::read(&kept).unwrap(), damaged);
+            std::fs::remove_file(kept).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

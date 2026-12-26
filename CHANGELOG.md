@@ -25,6 +25,7 @@ also its release notes on GitHub.
 - Windows and macOS: the buttons at the top of the window react at once. Every click used to wait a third of a second.
 - A favorite no longer disappears from Favorites after a Trakt sync just because you watched it. Trakt takes watched titles off your watchlist by itself, a series after a single episode, and Phoenix took that for a removal. This also happened when you marked a favorite as watched by mistake and undid it. Favorites that are already gone don't come back by themselves.
 - A title you remove on one device and add again on another stays. The next Trakt sync of the first device used to remove it everywhere, and sometimes the two devices went on adding and removing it at every sync.
+- Phoenix starts again after its library file was damaged in a way that used to keep it from opening at all. A copy of the damaged file is kept.
 - Trakt takes only one change per second. When Phoenix sent several at once, Trakt could refuse some until the next sync, or lose that you finished a movie. Phoenix now sends them one after another, and again if Trakt asks to wait.
 - Movies and Series no longer end early, or say that nothing was found, when TMDB doesn't answer for a moment. Scrolling on loads the rest.
 
