@@ -3446,6 +3446,12 @@ abstract class AppLocalizations {
   /// **'HTTP 404 Not Found — no Stremio /manifest.json at that URL'**
   String get errorNoManifest;
 
+  /// No description provided for @errorAddonNoAnswer.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing answers at this address. Check the address and your internet connection.'**
+  String get errorAddonNoAnswer;
+
   /// No description provided for @operationFailed.
   ///
   /// In en, this message translates to:

@@ -557,6 +557,7 @@
   "reset": "Zurücksetzen",
   "removeSource": "Quelle entfernen",
   "errorNoManifest": "HTTP 404 Not Found – unter dieser URL gibt es kein Stremio-/manifest.json",
+  "errorAddonNoAnswer": "Unter dieser Adresse antwortet nichts. Prüfe die Adresse und deine Internetverbindung.",
   "operationFailed": "Vorgang fehlgeschlagen.",
   "importNothingNew": "Alle Einträge dieser Konfiguration waren schon installiert.",
   "importedSources": "{count, plural, =1{1 Quelle importiert.} other{{count} Quellen importiert.}}",

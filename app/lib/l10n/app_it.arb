@@ -557,6 +557,7 @@
   "reset": "Ripristina",
   "removeSource": "Rimuovi fonte",
   "errorNoManifest": "HTTP 404 Not Found: nessun /manifest.json di Stremio a quell'URL",
+  "errorAddonNoAnswer": "Nessuna risposta da questo indirizzo. Controlla l'indirizzo e la connessione a internet.",
   "operationFailed": "Operazione non riuscita.",
   "importNothingNew": "Tutte le voci di questa configurazione erano già installate.",
   "importedSources": "{count, plural, =1{1 fonte importata.} other{{count} fonti importate.}}",

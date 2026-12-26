@@ -91,6 +91,9 @@ void main() {
       'http client: error sending request for url ($url)',
       'http client: error sending request for url ($url)\n\nCaused by:\n    dns error',
       'sources network error: error sending request for url ($url)',
+      'subtitle network error: error sending request for url ($url)',
+      'Trakt network error: error sending request for url ($url)',
+      'update check request failed: error sending request for url ($url)',
     ]) {
       expect(friendlyError(AnyhowException(raw)), 'Check your internet connection and try again.');
     }
@@ -100,6 +103,13 @@ void main() {
     final err = AnyhowException('catalog request failed: HTTP 404 Not Found');
     expect(friendlyError(err), 'catalog request failed: HTTP 404 Not Found');
     expect(addonErrorText(friendlyError(err)), contains('manifest.json'));
+  });
+
+  test('an addon that cannot be reached may also have a wrong address', () {
+    final err = AnyhowException(
+      'sources network error: error sending request for url (https://adon.example.test/manifest.json)',
+    );
+    expect(addonErrorText(friendlyError(err)), 'Nothing answers at this address. Check the address and your internet connection.');
   });
 
   test('a string error shown again is not logged again', () {

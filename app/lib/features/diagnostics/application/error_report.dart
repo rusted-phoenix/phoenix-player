@@ -52,7 +52,7 @@ String friendlyError(Object err) {
       // An addon's address can hold a personal key, and says nothing to the user.
       .replaceFirst(RegExp(r' for url \(.*\)'), '')
       .trim();
-  if (RegExp(r'^(http client: )?error sending request$').hasMatch(msg)) return currentL10n.loadErrorMessage;
+  if (RegExp(r'(^|: )error sending request$').hasMatch(msg)) return currentL10n.loadErrorMessage;
   return msg.isEmpty ? currentL10n.operationFailed : msg;
 }
 

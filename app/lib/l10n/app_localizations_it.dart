@@ -1878,6 +1878,10 @@ class AppLocalizationsIt extends AppLocalizations {
       'HTTP 404 Not Found: nessun /manifest.json di Stremio a quell\'URL';
 
   @override
+  String get errorAddonNoAnswer =>
+      'Nessuna risposta da questo indirizzo. Controlla l\'indirizzo e la connessione a internet.';
+
+  @override
   String get operationFailed => 'Operazione non riuscita.';
 
   @override
