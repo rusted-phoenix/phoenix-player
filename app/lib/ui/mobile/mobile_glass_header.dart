@@ -32,16 +32,26 @@ class _MobileGlassHeaderPageState extends State<MobileGlassHeaderPage> {
   // A notifier, so scrolling only rebuilds the header's glass, never the page.
   final _scrolledUnder = ValueNotifier<bool>(false);
 
+  /// The frost is fully there, so the glass buttons on it need no blur of their own.
+  final _frosted = ValueNotifier<bool>(false);
+
+  /// While the header is clear its glass buttons are blurs of their own. They
+  /// sit side by side with the same blur, so one copy of the screen does for all.
+  final _buttons = BackdropKey();
+
   @override
   void dispose() {
     _scrolledUnder.dispose();
+    _frosted.dispose();
     super.dispose();
   }
 
   bool _onScroll(ScrollNotification n) {
     // Only the page's own vertical list, not horizontal strips inside it.
     if (n.depth == 0 && n.metrics.axis == Axis.vertical) {
-      _scrolledUnder.value = n.metrics.pixels > n.metrics.minScrollExtent + 0.5;
+      final under = n.metrics.pixels > n.metrics.minScrollExtent + 0.5;
+      _scrolledUnder.value = under;
+      if (!under) _frosted.value = false;
     }
     return false;
   }
@@ -82,14 +92,24 @@ class _MobileGlassHeaderPageState extends State<MobileGlassHeaderPage> {
                   left: 0,
                   right: 0,
                   bottom: -_HeaderFrost.fade,
-                  child: _HeaderFrost(visible: under),
+                  child: _HeaderFrost(visible: under, onShown: () => _frosted.value = _scrolledUnder.value),
                 ),
                 child!,
               ],
             ),
             child: Padding(
               padding: EdgeInsets.only(top: top),
-              child: _SizeReporter(onSize: _onHeaderSize, child: widget.header),
+              child: _SizeReporter(
+                onSize: _onHeaderSize,
+                child: BackdropGroup(
+                  backdropKey: _buttons,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _frosted,
+                    builder: (context, frosted, child) => PhoenixFrostedBehind(frosted: frosted, child: child!),
+                    child: widget.header,
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -103,9 +123,12 @@ class _MobileGlassHeaderPageState extends State<MobileGlassHeaderPage> {
 /// into glass instead of growing a bar. Fully faded out, it paints nothing (no
 /// blur cost at the top of the list).
 class _HeaderFrost extends StatelessWidget {
-  const _HeaderFrost({required this.visible});
+  const _HeaderFrost({required this.visible, required this.onShown});
 
   final bool visible;
+
+  /// The fade in or out is over.
+  final VoidCallback onShown;
 
   /// How far below the header the frost dissolves.
   static const fade = 30.0;
@@ -120,6 +143,7 @@ class _HeaderFrost extends StatelessWidget {
         opacity: visible ? 1 : 0,
         duration: const Duration(milliseconds: 180),
         curve: Curves.easeOut,
+        onEnd: onShown,
         child: Column(
           children: [
             const Expanded(

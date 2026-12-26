@@ -49,6 +49,7 @@ also its release notes on GitHub.
 - Windows and macOS: every season of a long series can be picked. The season buttons ran out of the window when there were many, so the later ones were out of reach.
 - Android TV: the eye and heart no longer cover the name of a title that has no picture.
 - Android TV: the remote reaches every source that plays, also when a dozen above it don't play on this TV or don't fit. The list opens on the source that Play would use, however far down it is.
+- iPhone and Android: scrolling takes much less work, so the phone stays cooler and the battery lasts longer. The glass buttons at the top made the phone blur the whole screen again for each of them, in every frame.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
 - Windows: starting Phoenix while it's already open brings its window to the front, and a `.torrent` file you double-click opens there. A second copy used to open and could undo what the first one saved, such as favorites or your place in a film.
 - Windows: closing Phoenix with the **✕** in its window no longer ends in a crash that Windows records. Closing it with Alt+F4 or from the taskbar was fine.

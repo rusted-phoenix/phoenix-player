@@ -24,6 +24,12 @@ import 'phoenix_baked_blur.dart';
 ///   controls, anything over video) keeps a live GPU blur, capped to a size
 ///   Impeller computes at 1/4 resolution or finer ([phoenixLiveSigma]), with a
 ///   denser tint to make up for it ([phoenixLiveTint]).
+///
+/// Every live blur makes Impeller stop, copy the screen and blur all of it, in
+/// every frame and however small the surface is: a phone gets hot from the
+/// number of blurs, not from their size. So glass on a surface that is frosted
+/// already has none ([PhoenixFrostedBehind]), and glass side by side shares one
+/// copy (a [BackdropGroup] around it).
 
 /// Whether GPU blurs are drawn by Impeller (every platform but Windows).
 /// `--dart-define=PHOENIX_IMPELLER_BLUR=true` takes the Impeller path on
@@ -154,6 +160,22 @@ Future<_Snapshot?> _capture(ModalRoute<dynamic> route) async {
   }
 }
 
+/// Says that what lies behind the glass below it is frosted already, as behind
+/// the buttons on a frosted header: with [frosted] they keep their tint and rim
+/// but blur nothing. A blur of a blur looks the same, and each one costs a phone
+/// a blur of the whole screen per frame.
+class PhoenixFrostedBehind extends InheritedWidget {
+  const PhoenixFrostedBehind({super.key, required this.frosted, required super.child});
+
+  final bool frosted;
+
+  static bool of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<PhoenixFrostedBehind>()?.frosted ?? false;
+
+  @override
+  bool updateShouldNotify(PhoenixFrostedBehind oldWidget) => oldWidget.frosted != frosted;
+}
+
 /// Frosted glass: [child] on [decoration] over a blur of what is behind,
 /// passed through [colorMatrix], clipped to [borderRadius]. Still under popups,
 /// live and capped over moving content; see the top of this file.
@@ -258,10 +280,12 @@ class _PhoenixFrostBackdropState extends State<PhoenixFrostBackdrop> with Single
   @override
   Widget build(BuildContext context) {
     final decoration = widget.decoration;
+    final blurs = !PhoenixFrostedBehind.of(context);
     if (!phoenixImpellerBlur) {
       return ClipRRect(
         borderRadius: widget.borderRadius,
         child: BackdropFilter(
+          enabled: blurs,
           filter: _filter(widget.sigma),
           child: DecoratedBox(decoration: decoration, child: widget.child),
         ),
@@ -289,7 +313,12 @@ class _PhoenixFrostBackdropState extends State<PhoenixFrostBackdrop> with Single
               // when the still backdrop arrives.
               Positioned.fill(
                 child: t < 1
-                    ? BackdropFilter(filter: _filter(liveSigma), child: const SizedBox.expand())
+                    ? BackdropFilter(
+                        enabled: blurs,
+                        backdropGroupKey: BackdropGroup.of(context)?.backdropKey,
+                        filter: _filter(liveSigma),
+                        child: const SizedBox.expand(),
+                      )
                     : const SizedBox.shrink(),
               ),
               Positioned.fill(

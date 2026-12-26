@@ -181,8 +181,8 @@ class _LiquidGlassDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The shared frost (saturated blur, quiet rim): the dock is small, so its
-    // live blur is cheap even while the page scrolls beneath it.
+    // The shared frost (saturated blur, quiet rim). Its live blur is one of the
+    // two that run while a page scrolls (the other: the header's).
     return PhoenixFrost(
       radius: PhoenixRadius.pill,
       sigma: 28,
