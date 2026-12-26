@@ -37,6 +37,8 @@ also its release notes on GitHub.
 - Without a network, pages say to check your internet connection. They used to show a technical message with a web address, which for an addon could include your personal key.
 - Keyboards no longer change what you type into Settings (addon addresses, keys and names), or into the search on Android TV with the TV's own keyboard, where "severa" became "several".
 - Series that came from Trakt no longer say "0 seasons" in Favorites and Watched on Windows and macOS.
+- A double-click or double tap on a poster no longer presses a button of the page it opens. It could mark a movie as watched or add it to Favorites without you noticing.
+- An episode whose sources take a while no longer starts by itself when you went on to something else and came back later. A movie from Favorites, Watched or Continue Watching no longer opens over what you did meanwhile, or twice.
 - Windows and macOS: every season of a long series can be picked. The season buttons ran out of the window when there were many, so the later ones were out of reach.
 - Android TV: the eye and heart no longer cover the name of a title that has no picture.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.

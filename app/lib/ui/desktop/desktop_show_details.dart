@@ -154,6 +154,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
   }
 
   void _selectEpisode({int? season, int? episode}) => setState(() {
+        _playWhenReady = false;
         if (season != null) _season = season;
         _episodeNum = episode;
         _manualSelection = null;
@@ -281,7 +282,9 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     }
 
     // Double-clicked episode: start it once its sources have loaded (or give
-    // up quietly if none were found; the sources section says why).
+    // up quietly if none were found; the sources section says why). Not when
+    // the user went on to another page: it would start when they come back.
+    if (!TickerMode.valuesOf(context).enabled) _playWhenReady = false;
     if (_playWhenReady && activeEp != null && !extraAsync.isLoading) {
       _playWhenReady = false;
       if (selected != null) {

@@ -23,9 +23,23 @@ import '../../l10n/l10n.dart';
 import '../../features/diagnostics/application/error_report.dart';
 import '../../features/diagnostics/presentation/phoenix_error_text.dart';
 
+/// Counts the titles chosen to be opened: only the last one still may.
+int _chosen = 0;
+
+/// Tells, once a title is looked up, whether the user still waits for it: on
+/// the same page and with nothing else chosen since.
+bool Function() whileWaitingFor(BuildContext context) {
+  final chosen = ++_chosen;
+  final router = GoRouter.of(context).routerDelegate;
+  final page = router.currentConfiguration;
+  return () => context.mounted && chosen == _chosen && router.currentConfiguration == page;
+}
+
 /// Opens a persisted [LibraryEntry], fetching full live movie torrents when
-/// loaded from disk after an app restart.
+/// loaded from disk after an app restart. Such a movie is given up when the
+/// user goes on with something else meanwhile.
 Future<void> openLibraryEntry(BuildContext context, LibraryEntry entry) async {
+  final waiting = whileWaitingFor(context);
   if (entry.movie != null) {
     await context.push('/movie', extra: entry.movie!);
     return;
@@ -36,7 +50,7 @@ Future<void> openLibraryEntry(BuildContext context, LibraryEntry entry) async {
   }
   if (entry.isMovie) {
     final full = await loadStoredMovie(ProviderScope.containerOf(context, listen: false), entry.stored);
-    if (full != null && context.mounted) await context.push('/movie', extra: full);
+    if (full != null && waiting() && context.mounted) await context.push('/movie', extra: full);
   }
 }
 

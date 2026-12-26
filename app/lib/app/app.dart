@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -81,8 +82,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
   // with the drag from the left edge to go back. The player keeps the fade: an
   // edge drag there would close the video instead of seeking.
   final iosPages = mode == UiMode.mobile && defaultTargetPlatform == TargetPlatform.iOS;
-  Page<void> subpage(LocalKey key, Widget child) =>
-      iosPages ? MaterialPage<void>(key: key, child: child) : _cinemaTransition(key, child);
+  Page<void> subpage(LocalKey key, Widget child) => iosPages
+      ? MaterialPage<void>(key: key, child: _OpeningPage(child: child))
+      : _cinemaTransition(key, child);
 
   final branches = <StatefulShellBranch>[
     StatefulShellBranch(
@@ -277,13 +279,51 @@ GoRouter createPhoenixRouter(UiMode mode) {
   );
 }
 
+/// A page that takes no clicks for a moment after it opened. The second one of a
+/// double-click on a poster would press what is there on the new page, such as
+/// Mark watched.
+class _OpeningPage extends StatefulWidget {
+  const _OpeningPage({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_OpeningPage> createState() => _OpeningPageState();
+}
+
+class _OpeningPageState extends State<_OpeningPage> with SingleTickerProviderStateMixin {
+  late final AnimationController _opening = AnimationController(
+    vsync: this,
+    duration: kDoubleTapTimeout,
+    // As long with the system's animations turned off.
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _opening
+      ..addStatusListener((_) => setState(() {}))
+      ..forward();
+  }
+
+  @override
+  void dispose() {
+    _opening.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AbsorbPointer(absorbing: !_opening.isCompleted, child: widget.child);
+}
+
 /// Crisp, restrained fade + subtle 14px glide (no heavy full-screen scale).
 CustomTransitionPage<void> _cinemaTransition(LocalKey key, Widget child) {
   return CustomTransitionPage<void>(
     key: key,
     transitionDuration: const Duration(milliseconds: 220),
     reverseTransitionDuration: const Duration(milliseconds: 160),
-    child: child,
+    child: _OpeningPage(child: child),
     transitionsBuilder: (_, animation, _, child) {
       final fade = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
       final slide = Tween<Offset>(

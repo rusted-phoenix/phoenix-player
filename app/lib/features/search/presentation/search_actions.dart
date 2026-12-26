@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/types.dart';
-import '../../../ui/desktop/desktop_browse_screen.dart' show loadStoredMovie;
+import '../../../ui/desktop/desktop_browse_screen.dart' show loadStoredMovie, whileWaitingFor;
 import '../../../ui/desktop/desktop_home_screen.dart' show resumeWatchProgress;
 import '../../browse/application/browse_providers.dart';
 import '../../browse/application/library_providers.dart';
@@ -23,21 +23,11 @@ String searchPageLocation(UiMode mode, String text) => Uri(
   queryParameters: {'q': text},
 ).toString();
 
-/// Counts the titles looked up to be opened: only the last one still may.
-int _lookups = 0;
-
-/// Tells, once a title is looked up, whether the user still waits for it: on
-/// the same page, with the same text, and with nothing else chosen since.
+/// [whileWaitingFor] a title, and with the same text in the search.
 bool Function() _whileWaiting(BuildContext context, WidgetRef ref) {
-  final lookup = ++_lookups;
-  final router = GoRouter.of(context).routerDelegate;
-  final page = router.currentConfiguration;
+  final waiting = whileWaitingFor(context);
   final text = ref.read(searchProvider).query;
-  return () =>
-      context.mounted &&
-      lookup == _lookups &&
-      router.currentConfiguration == page &&
-      ref.read(searchProvider).query == text;
+  return () => waiting() && ref.read(searchProvider).query == text;
 }
 
 /// Opens what [row] stands for; [page] is the chosen page of a theme, genre
