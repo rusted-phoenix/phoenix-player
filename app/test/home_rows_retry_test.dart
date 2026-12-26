@@ -56,7 +56,7 @@ class _Api implements RustLibApi {
   Future<List<MovieItem>> crateApiDiscoverTopRatedMovies() async => const [];
 
   @override
-  Future<List<NewEpisodeItem>> crateApiDiscoverNewEpisodes() async => const [];
+  Future<NewEpisodes> crateApiDiscoverNewEpisodes() async => const NewEpisodes(items: [], complete: true);
 
   @override
   List<String> crateApiDiscoverNewEpisodesHidden() => const [];

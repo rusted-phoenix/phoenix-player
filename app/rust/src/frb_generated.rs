@@ -5904,6 +5904,18 @@ impl SseDecode for crate::api::discover::NewEpisodeItem {
     }
 }
 
+impl SseDecode for crate::api::discover::NewEpisodes {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_items = <Vec<crate::api::discover::NewEpisodeItem>>::sse_decode(deserializer);
+        let mut var_complete = <bool>::sse_decode(deserializer);
+        return crate::api::discover::NewEpisodes {
+            items: var_items,
+            complete: var_complete,
+        };
+    }
+}
+
 impl SseDecode for crate::api::accounts::OpenSubtitlesStatusItem {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -8245,6 +8257,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::discover::NewEpisodeItem>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::discover::NewEpisodes {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.items.into_into_dart().into_dart(),
+            self.complete.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::discover::NewEpisodes
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::discover::NewEpisodes>
+    for crate::api::discover::NewEpisodes
+{
+    fn into_into_dart(self) -> crate::api::discover::NewEpisodes {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::accounts::OpenSubtitlesStatusItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -10257,6 +10290,14 @@ impl SseEncode for crate::api::discover::NewEpisodeItem {
         <Option<i64>>::sse_encode(self.first_aired, serializer);
         <u32>::sse_encode(self.more_count, serializer);
         <bool>::sse_encode(self.premiere, serializer);
+    }
+}
+
+impl SseEncode for crate::api::discover::NewEpisodes {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::discover::NewEpisodeItem>>::sse_encode(self.items, serializer);
+        <bool>::sse_encode(self.complete, serializer);
     }
 }
 

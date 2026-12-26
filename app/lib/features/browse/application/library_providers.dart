@@ -185,7 +185,29 @@ class HomeFeed {
 /// kept a spinner up for a minute before Home said the source was down.
 Duration? homeFeedRetry(int retryCount, Object error) => retryCount < 1 ? const Duration(seconds: 1) : null;
 
-final homeFeedProvider = FutureProvider<HomeFeed>(retry: homeFeedRetry, (ref) async {
+final homeFeedProvider = FutureProvider<HomeFeed>(retry: homeFeedRetry, (ref) {
+  // On a new day the lists load beside the ones on screen, which stay for good if nobody
+  // answers: a PC that slept has no network yet. The reload then finds them cached.
+  Timer? again;
+  ref.onDispose(() => again?.cancel());
+  Future<void> renew(int tries) async {
+    try {
+      await _loadHomeFeed();
+      if (ref.mounted) ref.invalidateSelf();
+    } catch (e) {
+      final wait = homeRowRetry(tries, e);
+      if (ref.mounted && wait != null) again = Timer(wait, () => unawaited(renew(tries + 1)));
+    }
+  }
+
+  ref.listen(todayProvider, (_, _) {
+    again?.cancel();
+    unawaited(renew(0));
+  });
+  return _loadHomeFeed();
+});
+
+Future<HomeFeed> _loadHomeFeed() async {
   final results = await Future.wait([
     catalog.listMovies(page: 1, sort: SortBy.popular),
     catalog.listShows(page: 1, sort: SortBy.popular),
@@ -199,7 +221,7 @@ final homeFeedProvider = FutureProvider<HomeFeed>(retry: homeFeedRetry, (ref) as
     topTenMovies: trending.take(10).toList(),
     trendingShows: shows.take(16).toList(),
   );
-});
+}
 
 /// [movies] after starting a background theme lookup for them.
 List<MovieItem> _withThemes(List<MovieItem> movies) {
@@ -216,7 +238,10 @@ Duration? homeRowRetry(int retryCount, Object error) =>
 /// Home "New Releases": popular movies released in the last ~5 months.
 final newReleasesProvider = FutureProvider<List<MovieItem>>(
   retry: homeRowRetry,
-  (ref) async => _withThemes(await discover.newReleaseMovies()),
+  (ref) async {
+    ref.watch(todayProvider);
+    return _withThemes(await discover.newReleaseMovies());
+  },
 );
 
 /// Reloads every list that comes from the metadata source (after the user
@@ -244,7 +269,10 @@ void invalidateCatalogQueries(Ref ref) {
 /// Stremio catalog, TMDB's with TMDB).
 final topRatedMoviesProvider = FutureProvider<List<MovieItem>>(
   retry: homeRowRetry,
-  (ref) async => _withThemes(await discover.topRatedMovies()),
+  (ref) async {
+    ref.watch(todayProvider);
+    return _withThemes(await discover.topRatedMovies());
+  },
 );
 
 /// Local feedback is independent of library sync. Serialize rapid toggles and
@@ -282,15 +310,6 @@ class RecommendationFeedback extends Notifier<Set<String>> {
 
 final recommendationFeedbackProvider =
     NotifierProvider<RecommendationFeedback, Set<String>>(RecommendationFeedback.new);
-
-/// Rotate discovery slots once a day, even if Home stays open overnight.
-final _discoveryDayProvider = Provider<DateTime>((ref) {
-  final now = DateTime.now().toUtc();
-  final next = DateTime.utc(now.year, now.month, now.day + 1);
-  final timer = Timer(next.difference(now) + const Duration(seconds: 1), ref.invalidateSelf);
-  ref.onDispose(timer.cancel);
-  return next;
-});
 
 /// Changes whenever the user's in-app history changes (favorites, watched
 /// titles & episodes, or Continue Watching), so the personal rails re-learn.
@@ -401,7 +420,7 @@ final libraryProgressProvider =
 /// Personal movie picks learned on-device from this user's own activity only.
 final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>>(retry: homeRowRetry, (ref) async {
   ref.watch(tasteSignatureProvider);
-  ref.watch(_discoveryDayProvider);
+  ref.watch(discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(libraryLearnedProvider);
@@ -412,7 +431,7 @@ final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>
 /// Personal series picks (same learned taste).
 final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(retry: homeRowRetry, (ref) async {
   ref.watch(tasteSignatureProvider);
-  ref.watch(_discoveryDayProvider);
+  ref.watch(discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(libraryLearnedProvider);
@@ -423,7 +442,7 @@ final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(
 /// carrying optional truthful personal reasons when scored against taste.
 final hiddenGemsProvider = FutureProvider<List<discover.HiddenGemItem>>(retry: homeRowRetry, (ref) async {
   ref.watch(tasteSignatureProvider);
-  ref.watch(_discoveryDayProvider);
+  ref.watch(discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(todayProvider);
@@ -1179,14 +1198,38 @@ final _newEpisodesSignatureProvider = Provider<String>((ref) {
   return '${shows.join(',')}|${episodes.join(',')}|${started.join(',')}';
 });
 
+/// How often in a row "New episodes" was asked again for series that got no answer.
+final _newEpisodesTriesProvider = Provider<_Tries>((_) => _Tries());
+
+class _Tries {
+  var count = 0;
+  var again = false;
+}
+
 /// Home "New episodes" (built in Rust, `new_episodes`). Without cards the row is hidden.
+/// While series are missing in it because nobody answered for them, it shows the others
+/// and asks again as often as after a failure ([homeRowRetry]).
 final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>(retry: homeRowRetry, (ref) async {
-  ref.watch(_discoveryDayProvider);
+  ref.watch(discoveryDayProvider);
   ref.watch(newEpisodesHiddenProvider);
   ref.watch(_newEpisodesSignatureProvider);
   if (!RustLib.instance.initialized) return const [];
   try {
-    return await discover.newEpisodes();
+    final tries = ref.read(_newEpisodesTriesProvider);
+    if (!tries.again) tries.count = 0;
+    tries.again = false;
+    final row = await discover.newEpisodes();
+    final wait = row.complete ? null : homeRowRetry(tries.count, 'series without an answer');
+    if (wait != null && ref.mounted) {
+      final timer = Timer(wait, () {
+        tries
+          ..count += 1
+          ..again = true;
+        ref.invalidateSelf();
+      });
+      ref.onDispose(timer.cancel);
+    }
+    return row.items;
   } catch (e) {
     // The row just stays as it is, but the error log records why.
     logError('home', e);
@@ -1196,7 +1239,7 @@ final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>(retry:
 
 /// The Home "Rediscover" row ([rediscoverEntries]); empty hides it.
 final rediscoverProvider = Provider<List<LibraryEntry>>((ref) {
-  ref.watch(_discoveryDayProvider);
+  ref.watch(discoveryDayProvider);
   final started = ref.watch(_startedIdsProvider);
   return rediscoverEntries(
     ref.watch(libraryProvider),

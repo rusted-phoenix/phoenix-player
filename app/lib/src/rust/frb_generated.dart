@@ -277,7 +277,7 @@ abstract class RustLibApi extends BaseApi {
 
   Future<MovieItem> crateApiCatalogMovieDetail({required String imdbId});
 
-  Future<List<NewEpisodeItem>> crateApiDiscoverNewEpisodes();
+  Future<NewEpisodes> crateApiDiscoverNewEpisodes();
 
   List<String> crateApiDiscoverNewEpisodesHidden();
 
@@ -2213,7 +2213,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "movie_detail", argNames: ["imdbId"]);
 
   @override
-  Future<List<NewEpisodeItem>> crateApiDiscoverNewEpisodes() {
+  Future<NewEpisodes> crateApiDiscoverNewEpisodes() {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
@@ -2226,7 +2226,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
         },
         codec: SseCodec(
-          decodeSuccessData: sse_decode_list_new_episode_item,
+          decodeSuccessData: sse_decode_new_episodes,
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiDiscoverNewEpisodesConstMeta,
@@ -5463,6 +5463,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  NewEpisodes dco_decode_new_episodes(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return NewEpisodes(
+      items: dco_decode_list_new_episode_item(arr[0]),
+      complete: dco_decode_bool(arr[1]),
+    );
+  }
+
+  @protected
   OpenSubtitlesStatusItem dco_decode_open_subtitles_status_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -7468,6 +7480,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       moreCount: var_moreCount,
       premiere: var_premiere,
     );
+  }
+
+  @protected
+  NewEpisodes sse_decode_new_episodes(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_items = sse_decode_list_new_episode_item(deserializer);
+    var var_complete = sse_decode_bool(deserializer);
+    return NewEpisodes(items: var_items, complete: var_complete);
   }
 
   @protected
@@ -9776,6 +9796,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_i_64(self.firstAired, serializer);
     sse_encode_u_32(self.moreCount, serializer);
     sse_encode_bool(self.premiere, serializer);
+  }
+
+  @protected
+  void sse_encode_new_episodes(NewEpisodes self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_new_episode_item(self.items, serializer);
+    sse_encode_bool(self.complete, serializer);
   }
 
   @protected

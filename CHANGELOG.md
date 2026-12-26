@@ -34,6 +34,8 @@ also its release notes on GitHub.
 - The last seconds are also saved when you leave the player by picking another title on the TV's home screen.
 - Trakt takes only one change per second. When Phoenix sent several at once, Trakt could refuse some until the next sync, or lose that you finished a movie. Phoenix now sends them one after another, and again if Trakt asks to wait.
 - Top picks, Hidden gems and New episodes no longer disappear from Home when your PC, phone or TV wakes up on a new day before its network is back. They stay, and Phoenix asks for the new ones again shortly after.
+- Home shows the new day's Spotlight, Top 10, New Releases and Top rated when Phoenix stays open overnight or your phone was asleep at midnight. They used to change only after a restart.
+- New episodes no longer leaves out a series for the rest of the day because its episode list didn't load once. Phoenix asks for it again shortly after.
 - Without a network, pages say to check your internet connection. They used to show a technical message with a web address, which for an addon could include your personal key.
 - Keyboards no longer change what you type into Settings (addon addresses, keys and names), or into the search on Android TV with the TV's own keyboard, where "severa" became "several".
 - Series that came from Trakt no longer say "0 seasons" in Favorites and Watched on Windows and macOS.

@@ -291,6 +291,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   NewEpisodeItem dco_decode_new_episode_item(dynamic raw);
 
   @protected
+  NewEpisodes dco_decode_new_episodes(dynamic raw);
+
+  @protected
   OpenSubtitlesStatusItem dco_decode_open_subtitles_status_item(dynamic raw);
 
   @protected
@@ -886,6 +889,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   NewEpisodeItem sse_decode_new_episode_item(SseDeserializer deserializer);
+
+  @protected
+  NewEpisodes sse_decode_new_episodes(SseDeserializer deserializer);
 
   @protected
   OpenSubtitlesStatusItem sse_decode_open_subtitles_status_item(
@@ -1656,6 +1662,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
     NewEpisodeItem self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_new_episodes(NewEpisodes self, SseSerializer serializer);
 
   @protected
   void sse_encode_open_subtitles_status_item(

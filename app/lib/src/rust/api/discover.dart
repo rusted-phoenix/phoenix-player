@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_hidden`, `card_items`, `followed_shows`, `history`, `kind_of`, `library_history_from`, `merge_history`, `movies_only`, `new_episodes_permits`, `now_unix`, `reason_kind`, `reason_values`
+// These functions are ignored because they are not marked as `pub`: `apply_hidden`, `card_items`, `followed_shows`, `history`, `kind_of`, `library_history_from`, `merge_history`, `movies_only`, `new_episode_cards`, `new_episodes_permits`, `now_unix`, `reason_kind`, `reason_values`, `row`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Followed`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Home "Hidden gems" (TMDB mode; empty in Legacy mode): reuses the shared
 /// recommender history/preferences snapshot, rotates deterministically over up
@@ -90,8 +90,8 @@ Future<BecauseYouWatchedRail?> becauseYouWatched() =>
 
 /// Home "New episodes": followed shows with a newly aired episode to watch.
 /// Fetches only each show's catalog episode list (cached), a few at a time;
-/// a show that fails to load is left out.
-Future<List<NewEpisodeItem>> newEpisodes() =>
+/// a show that fails to load is left out and leaves the row incomplete.
+Future<NewEpisodes> newEpisodes() =>
     RustLib.instance.api.crateApiDiscoverNewEpisodes();
 
 /// Shows kept out of "New episodes" (local only, never synced).
@@ -261,6 +261,28 @@ class NewEpisodeItem {
           firstAired == other.firstAired &&
           moreCount == other.moreCount &&
           premiere == other.premiere;
+}
+
+/// The Home "New episodes" row.
+class NewEpisodes {
+  final List<NewEpisodeItem> items;
+
+  /// Whether every followed show answered. Otherwise the row may lack some,
+  /// and Home asks again soon.
+  final bool complete;
+
+  const NewEpisodes({required this.items, required this.complete});
+
+  @override
+  int get hashCode => items.hashCode ^ complete.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NewEpisodes &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          complete == other.complete;
 }
 
 /// A personal movie pick and why it was picked ("Because you watched Dune").

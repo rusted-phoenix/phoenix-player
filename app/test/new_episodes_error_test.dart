@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show AnyhowException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
-import 'package:phoenix/src/rust/api/discover.dart' show NewEpisodeItem;
+import 'package:phoenix/src/rust/api/discover.dart' show NewEpisodes;
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/src/rust/frb_generated.dart';
 
@@ -17,7 +17,7 @@ class _FailingApi implements RustLibApi {
   List<String> crateApiDiscoverNewEpisodesHidden() => const [];
 
   @override
-  Future<List<NewEpisodeItem>> crateApiDiscoverNewEpisodes() async =>
+  Future<NewEpisodes> crateApiDiscoverNewEpisodes() async =>
       throw AnyhowException('catalog request failed: connection refused');
 
   @override

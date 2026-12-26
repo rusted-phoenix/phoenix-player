@@ -587,6 +587,15 @@ pub struct NewEpisodeItem {
     pub premiere: bool,
 }
 
+/// The Home "New episodes" row.
+#[derive(Debug, Clone)]
+pub struct NewEpisodes {
+    pub items: Vec<NewEpisodeItem>,
+    /// Whether every followed show answered. Otherwise the row may lack some,
+    /// and Home asks again soon.
+    pub complete: bool,
+}
+
 /// A show "New episodes" looks at, with what the user has done with it.
 #[derive(Debug, Clone)]
 struct Followed {
@@ -703,8 +712,8 @@ fn card_items(cards: Vec<(Followed, ShowSummary, NewEpisode)>) -> Vec<NewEpisode
 
 /// Home "New episodes": followed shows with a newly aired episode to watch.
 /// Fetches only each show's catalog episode list (cached), a few at a time;
-/// a show that fails to load is left out.
-pub async fn new_episodes() -> Result<Vec<NewEpisodeItem>> {
+/// a show that fails to load is left out and leaves the row incomplete.
+pub async fn new_episodes() -> Result<NewEpisodes> {
     let st = state()?;
     let store = st.store.clone();
     let catalog = st.catalog.clone();
@@ -719,37 +728,49 @@ pub async fn new_episodes() -> Result<Vec<NewEpisodeItem>> {
         now,
     );
     run(async move {
-        let cards = row(&catalog, new_episode_cards(&catalog, followed, now)).await?;
-        Ok(card_items(cards))
+        let (cards, complete) = new_episode_cards(&catalog, followed, now).await;
+        if cards.is_empty() && !complete {
+            bail!("the metadata source does not answer");
+        }
+        Ok(NewEpisodes {
+            items: card_items(cards),
+            complete,
+        })
     })
     .await
 }
 
-/// A card for each of these shows that has a new episode.
+/// A card for each of these shows that has a new episode, and whether all of
+/// them could be looked at.
 async fn new_episode_cards(
     catalog: &Arc<CatalogClient>,
     followed: Vec<Followed>,
     now: i64,
-) -> Vec<(Followed, ShowSummary, NewEpisode)> {
+) -> (Vec<(Followed, ShowSummary, NewEpisode)>, bool) {
     let permits = new_episodes_permits();
     let mut tasks = tokio::task::JoinSet::new();
     for f in followed {
         let catalog = catalog.clone();
         let permits = permits.clone();
         tasks.spawn(async move {
-            let _permit = permits.acquire_owned().await.ok()?;
-            let show = catalog.catalog_show(&f.imdb_id).await.ok()?;
-            let card = new_episode(&show.episodes, &f.progress, now)?;
-            Some((f, show.summary, card))
+            let _permit = permits.acquire_owned().await;
+            let show = match catalog.catalog_show(&f.imdb_id).await {
+                Ok(show) => show,
+                Err(e) => return (None, !e.is_no_answer() && !e.is_unreadable()),
+            };
+            let card = new_episode(&show.episodes, &f.progress, now);
+            (card.map(|card| (f, show.summary, card)), true)
         });
     }
     let mut cards = Vec::new();
+    let mut complete = true;
     while let Some(done) = tasks.join_next().await {
-        if let Ok(Some(card)) = done {
-            cards.push(card);
+        if let Ok((card, answered)) = done {
+            cards.extend(card);
+            complete &= answered;
         }
     }
-    cards
+    (cards, complete)
 }
 
 /// Shows kept out of "New episodes" (local only, never synced).
@@ -803,6 +824,73 @@ mod tests {
         assert!(row(&catalog, releases()).await.is_err());
         up.store(true, Ordering::Relaxed);
         assert!(row(&catalog, releases()).await.unwrap().is_empty());
+    }
+
+    /// A series the source gave no answer for is missing in the row: Home has to know,
+    /// to ask again. One the source doesn't have is not missing.
+    #[tokio::test]
+    async fn new_episodes_says_when_a_series_got_no_answer() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        let up = Arc::new(AtomicBool::new(false));
+        let all = Arc::clone(&up);
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = server.accept().await {
+                let mut ask = [0u8; 4096];
+                let n = socket.read(&mut ask).await.unwrap_or(0);
+                let ask = String::from_utf8_lossy(&ask[..n]).into_owned();
+                let id = |id: &str| ask.contains(id);
+                let (status, body) = if id("tt0000003") {
+                    ("404 Not Found", String::new())
+                } else if id("tt0000002") && !all.load(Ordering::Relaxed) {
+                    ("500 Internal Server Error", String::new())
+                } else {
+                    let id = if id("tt0000001") {
+                        "tt0000001"
+                    } else {
+                        "tt0000002"
+                    };
+                    let episode = r#"{"season":1,"episode":1,"title":"One","released":"2027-01-10T00:00:00.000Z"}"#;
+                    let show = format!(
+                        r#"{{"meta":{{"id":"{id}","type":"series","name":"Show {id}","videos":[{episode}]}}}}"#
+                    );
+                    ("200 OK", show)
+                };
+                let size = body.len();
+                let head = format!(
+                    "HTTP/1.1 {status}\r\ncontent-length: {size}\r\nconnection: close\r\n\r\n"
+                );
+                let _ = socket.write_all(format!("{head}{body}").as_bytes()).await;
+            }
+        });
+        let catalog = Arc::new(CatalogClient::with_options(Some(&base), None).unwrap());
+        let shows = || {
+            let ids = ["tt0000001", "tt0000002", "tt0000003"];
+            let favorites = ids.map(|id| ne_media(id, MediaKind::Show));
+            followed_shows(
+                &favorites,
+                &BTreeMap::new(),
+                &[],
+                &[],
+                &HashSet::new(),
+                NE_NOW,
+            )
+        };
+        let ids = |cards: &[(Followed, ShowSummary, NewEpisode)]| {
+            let mut ids: Vec<_> = cards.iter().map(|(f, ..)| f.imdb_id.clone()).collect();
+            ids.sort();
+            ids
+        };
+
+        let (cards, complete) = new_episode_cards(&catalog, shows(), NE_NOW).await;
+        assert_eq!(ids(&cards), ["tt0000001"]);
+        assert!(!complete);
+        up.store(true, Ordering::Relaxed);
+        let (cards, complete) = new_episode_cards(&catalog, shows(), NE_NOW).await;
+        assert_eq!(ids(&cards), ["tt0000001", "tt0000002"]);
+        assert!(complete);
     }
 
     const NE_NOW: i64 = 1_800_000_000;
