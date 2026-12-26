@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:phoenix/features/player/application/resume_point.dart';
+import 'package:phoenix/features/player/application/stall_monitor.dart';
 import 'package:phoenix/features/player/application/track_labels.dart';
 
 /// 60 seconds of silence.
@@ -116,6 +117,47 @@ void main() {
     expect(player.state.playing, isTrue);
     expect(player.state.completed, isFalse);
     expect(player.state.position.inSeconds, inInclusiveRange(at, at + 5));
+  }, skip: mpv == null ? 'needs libmpv' : false);
+
+  test('waits when it opens a file where there is nothing yet', () async {
+    final file = File(clip).readAsBytesSync();
+    const some = 44 + 8000 * 20;
+    final missing = Completer<void>();
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      final range = RegExp(r'bytes=(\d+)-').firstMatch(request.headers.value('range') ?? '');
+      final from = int.parse(range?.group(1) ?? '0');
+      final response = request.response
+        ..bufferOutput = false
+        ..statusCode = HttpStatus.partialContent
+        ..headers.contentType = ContentType('audio', 'wav')
+        ..headers.set('Accept-Ranges', 'bytes')
+        ..headers.set('Content-Range', 'bytes $from-${file.length - 1}/${file.length}')
+        ..contentLength = file.length - from;
+      try {
+        if (from < some) response.add(Uint8List.sublistView(file, from, some));
+        await missing.future;
+        response.add(Uint8List.sublistView(file, from < some ? some : from));
+        await response.close();
+      } catch (_) {
+        // The player went elsewhere.
+      }
+    });
+    final player = await newPlayer();
+    await openToResume(player, 'http://127.0.0.1:${server.port}/silence.wav', const Duration(seconds: 40));
+    await until(() => player.state.duration > Duration.zero);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(player.state.playing, isTrue);
+    expect(player.state.buffering, isFalse, reason: 'media_kit does not notice');
+    expect(await waitsForData(player), isTrue);
+    await player.pause();
+    expect(await waitsForData(player), isFalse, reason: 'paused');
+    await player.play();
+    missing.complete();
+    await until(() => player.state.position.inSeconds > 40);
+    expect(player.state.position.inSeconds, greaterThan(40));
+    expect(await waitsForData(player), isFalse);
   }, skip: mpv == null ? 'needs libmpv' : false);
 
   test('opens a file it gave up on once there is data', () async {

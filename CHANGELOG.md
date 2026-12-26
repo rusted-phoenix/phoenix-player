@@ -28,6 +28,7 @@ also its release notes on GitHub.
 - Phoenix starts again after its library file was damaged in a way that used to keep it from opening at all. A copy of the damaged file is kept.
 - Windows: the library is written out to the disk before it takes the place of the old one, so a power cut just after a change can't damage it.
 - A film or episode whose stream breaks off midway, because nobody had the rest for minutes, is no longer marked watched and started over. Phoenix keeps your place, waits there and goes on when the rest arrives.
+- Continue Watching no longer shows a black screen without any sign of life while the spot where you stopped is still being downloaded. The loading ring is there again, and so is the offer to switch to another source when nothing arrives.
 - A film nobody had any data of for a long time starts once there is some, instead of loading forever.
 - The last seconds before leaving the player are saved in every case, for example when another title is picked on the TV's home screen.
 - Trakt takes only one change per second. When Phoenix sent several at once, Trakt could refuse some until the next sync, or lose that you finished a movie. Phoenix now sends them one after another, and again if Trakt asks to wait.

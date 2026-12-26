@@ -265,6 +265,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   StreamSubscription<Duration>? _durationSub;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<bool>? _playingSub;
+  StreamSubscription<bool>? _bufferingSub;
+  final _waiting = ValueNotifier(false);
   StreamSubscription<PlayerLog>? _logSub;
   StreamSubscription<Tracks>? _tracksSub;
   StreamSubscription<Track>? _trackSub;
@@ -566,10 +568,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (playing) {
         _scheduleHideControls();
       } else if (mounted) {
+        unawaited(_checkWaiting());
         _hideControlsTimer?.cancel();
         setState(() => _controlsVisible = true);
       }
     });
+    _bufferingSub = _player.stream.buffering.listen((_) => unawaited(_checkWaiting()));
     _tracksSub = _player.stream.tracks.listen((_) => unawaited(_refreshTrackFacts()));
     // Volume boost up to 200 % (mpv's own ceiling is 130 %); set once, before
     // any volume change (media_kit runs both after the player is ready, in order).
@@ -2206,9 +2210,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (next != null && !listEquals(next, _piecesNotifier.value)) _piecesNotifier.value = next;
   }
 
+  Future<void> _checkWaiting() async {
+    if (_disposed) return;
+    final waiting = await waitsForData(_player);
+    if (!_disposed) _waiting.value = waiting;
+  }
+
   void _refresh() {
     final id = _info?.id;
     if (id == null || _disposed || _closing) return;
+    unawaited(_checkWaiting());
     final cast = _castSession;
     // The decoder may still have been opening at track-selection time.
     if (cast == null && _boost != DialogueBoost.off) unawaited(_dialogue?.refresh(_boost));
@@ -2265,7 +2276,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         downloaded: progress.downloaded,
         size: progress.size,
         peersLive: progress.peersLive,
-        waiting: state.buffering || state.duration == Duration.zero,
+        waiting: _waiting.value || state.duration == Duration.zero,
         // Checking existing data, or paused on purpose, isn't a stall.
         blocked: _killSwitchTripped ||
             progress.state == 'initializing' ||
@@ -2276,10 +2287,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         setState(() => _stallReason = reason);
       }
       if (_mediaOpened && state.duration == Duration.zero) unawaited(_openGivenUp(_info!, progress.downloaded));
-      _tendBackup(playing: state.playing && !state.buffering && state.duration > Duration.zero);
+      _tendBackup(playing: state.playing && !_waiting.value && state.duration > Duration.zero);
     }
     _tendPriority(
-      waiting: _player.state.buffering || _player.state.duration == Duration.zero,
+      waiting: _waiting.value || _player.state.duration == Duration.zero,
       allowed: _castSession == null,
     );
     final next = _nextRequest;
@@ -2324,7 +2335,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       final st = _player.state;
       _completion.onPositionSample(
         positionSecs: st.position.inSeconds,
-        playing: st.playing && !st.buffering && st.duration > Duration.zero,
+        playing: st.playing && !_waiting.value && st.duration > Duration.zero,
       );
     }
     if (_ticks % 5 == 0) {
@@ -2990,6 +3001,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _durationSub?.cancel();
     _completedSub?.cancel();
     _playingSub?.cancel();
+    _bufferingSub?.cancel();
     _logSub?.cancel();
     _tracksSub?.cancel();
     _trackSub?.cancel();
@@ -3029,6 +3041,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _progressNotifier.dispose();
     _statsNotifier.dispose();
     _piecesNotifier.dispose();
+    _waiting.dispose();
     super.dispose();
   }
 
@@ -3115,11 +3128,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
               // Buffering spinner when stream is active and mpv is waiting on pieces
               if (_info != null && _error == null)
-                StreamBuilder<bool>(
-                  stream: _player.stream.buffering,
-                  initialData: _player.state.buffering,
-                  builder: (_, snap) {
-                    if (snap.data != true) return const SizedBox.shrink();
+                ValueListenableBuilder<bool>(
+                  valueListenable: _waiting,
+                  builder: (_, waiting, _) {
+                    if (!waiting) return const SizedBox.shrink();
                     return const Center(
                       child: SizedBox(
                         width: 40,
