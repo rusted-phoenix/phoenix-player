@@ -45,6 +45,7 @@ also its release notes on GitHub.
 - Windows and macOS: on the Downloads page, the files of a torrent that answers late no longer appear under the one you opened after it.
 - Windows and macOS: every season of a long series can be picked. The season buttons ran out of the window when there were many, so the later ones were out of reach.
 - Android TV: the eye and heart no longer cover the name of a title that has no picture.
+- Android TV: the remote reaches every source that plays, also when a dozen above it don't play on this TV or don't fit. The list opens on the source that Play would use, however far down it is.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
 - Windows and macOS with large text: the buttons of a movie or series no longer cover what is below them, and menus and buttons stay in the window.
 - Legacy mode: the year menu of Movies and Series is back once your network is. When Phoenix had started without one, it stayed away until a restart.
