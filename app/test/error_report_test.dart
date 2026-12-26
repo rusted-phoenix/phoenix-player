@@ -77,6 +77,25 @@ void main() {
     );
   });
 
+  test('friendlyError never shows an address, which can hold an addon key', () {
+    const url = 'https://addon.example.test/privateKey42/catalog/movie/top/search=alien (1979).json';
+    for (final raw in [
+      'http client: HTTP status server error (502 Bad Gateway) for url ($url)',
+      'sources network error: HTTP status server error (502 Bad Gateway) for url ($url)',
+    ]) {
+      expect(friendlyError(AnyhowException(raw)), endsWith('HTTP status server error (502 Bad Gateway)'));
+      expect(friendlyError('AnyhowException($raw)'), endsWith('HTTP status server error (502 Bad Gateway)'));
+    }
+    // Nobody could be reached.
+    for (final raw in [
+      'http client: error sending request for url ($url)',
+      'http client: error sending request for url ($url)\n\nCaused by:\n    dns error',
+      'sources network error: error sending request for url ($url)',
+    ]) {
+      expect(friendlyError(AnyhowException(raw)), 'Check your internet connection and try again.');
+    }
+  });
+
   test('a 404 means "no manifest" only for addon addresses', () {
     final err = AnyhowException('catalog request failed: HTTP 404 Not Found');
     expect(friendlyError(err), 'catalog request failed: HTTP 404 Not Found');

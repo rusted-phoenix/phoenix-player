@@ -49,7 +49,10 @@ String friendlyError(Object err) {
       .replaceFirst(RegExp(r'^sources parse error:\s*', caseSensitive: false), '')
       .replaceFirst(RegExp(r'^invalid source query:\s*', caseSensitive: false), '')
       .replaceFirst(RegExp(r'^(Exception|PlatformException):\s*'), '')
+      // An addon's address can hold a personal key, and says nothing to the user.
+      .replaceFirst(RegExp(r' for url \(.*\)'), '')
       .trim();
+  if (RegExp(r'^(http client: )?error sending request$').hasMatch(msg)) return currentL10n.loadErrorMessage;
   return msg.isEmpty ? currentL10n.operationFailed : msg;
 }
 
