@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -84,9 +85,46 @@ BOOL CALLBACK FindCopy(HWND window, LPARAM param) {
   return FALSE;
 }
 
-// Brings the window of an open copy to the front; the first one holds |mutex|.
-// Waits for one that has no window yet; false when the last one closed instead.
-bool ShowOpenCopy(HANDLE mutex, const std::wstring& library) {
+// The torrent file a start is asked to open, with its whole path: the open copy
+// has another working folder. Empty when it is asked for anything else.
+std::wstring TorrentToOpen(const std::vector<std::string>& arguments) {
+  if (arguments.size() != 1) {
+    return std::wstring();
+  }
+  int count = 0;
+  wchar_t** args = ::CommandLineToArgvW(::GetCommandLineW(), &count);
+  const std::wstring file = args != nullptr && count > 1 ? args[1] : L"";
+  ::LocalFree(args);
+  constexpr wchar_t kExtension[] = L".torrent";
+  constexpr size_t kLength = std::size(kExtension) - 1;
+  if (file.size() <= kLength || file.front() == L'-' ||
+      _wcsicmp(file.c_str() + file.size() - kLength, kExtension) != 0) {
+    return std::wstring();
+  }
+  std::wstring path(::GetFullPathNameW(file.c_str(), 0, nullptr, nullptr), L'\0');
+  path.resize(::GetFullPathNameW(file.c_str(), static_cast<DWORD>(path.size()),
+                                 path.data(), nullptr));
+  return path;
+}
+
+// Hands |torrent| to an open copy. False when it doesn't take it.
+bool SendTorrent(HWND window, const std::wstring& torrent) {
+  COPYDATASTRUCT data = {};
+  data.dwData = kOpenTorrentMessage;
+  data.cbData = static_cast<DWORD>(torrent.size() * sizeof(wchar_t));
+  data.lpData = const_cast<wchar_t*>(torrent.data());
+  DWORD_PTR taken = FALSE;
+  return ::SendMessageTimeoutW(window, WM_COPYDATA, 0,
+                               reinterpret_cast<LPARAM>(&data),
+                               SMTO_ABORTIFHUNG, 5000, &taken) != 0 &&
+         taken == TRUE;
+}
+
+// Brings the window of an open copy to the front, with |torrent| if there is
+// one; the first copy holds |mutex|. Waits for one that has no window yet; false
+// when the last one closed instead.
+bool ShowOpenCopy(HANDLE mutex, const std::wstring& library,
+                  const std::wstring& torrent) {
   for (int i = 0; i < 100; ++i) {
     CopySearch search{library.c_str(), nullptr};
     ::EnumWindows(FindCopy, reinterpret_cast<LPARAM>(&search));
@@ -97,6 +135,11 @@ bool ShowOpenCopy(HANDLE mutex, const std::wstring& library) {
       // Not yet visible: it shows itself with its first frame.
       if (::IsWindowVisible(search.window)) {
         ::SetForegroundWindow(search.window);
+      }
+      if (!torrent.empty() && !SendTorrent(search.window, torrent)) {
+        // Most likely closing: its end comes first.
+        ::WaitForSingleObject(mutex, 2000);
+        return false;
       }
       // It may have been about to close. A free mutex alone doesn't say so: the
       // copy found may have been opened with a file next to the first one.
@@ -147,9 +190,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   HANDLE mutex = ::CreateMutexW(nullptr, TRUE, library.c_str());
   const bool is_open =
       mutex != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS;
-  // What a start is asked to open has no way to the open copy.
-  if (is_open && command_line_arguments.empty() &&
-      ShowOpenCopy(mutex, library)) {
+  const std::wstring torrent = TorrentToOpen(command_line_arguments);
+  // Anything else a start is asked for has no way to the open copy.
+  if (is_open && (command_line_arguments.empty() || !torrent.empty()) &&
+      ShowOpenCopy(mutex, library, torrent)) {
     return EXIT_SUCCESS;
   }
 

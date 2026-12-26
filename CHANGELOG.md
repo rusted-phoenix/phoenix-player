@@ -47,7 +47,7 @@ also its release notes on GitHub.
 - Android TV: the eye and heart no longer cover the name of a title that has no picture.
 - Android TV: the remote reaches every source that plays, also when a dozen above it don't play on this TV or don't fit. The list opens on the source that Play would use, however far down it is.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
-- Windows: starting Phoenix while it's already open brings its window to the front. A second copy used to open and could undo what the first one saved, such as favorites or your place in a film.
+- Windows: starting Phoenix while it's already open brings its window to the front, and a `.torrent` file you double-click opens there. A second copy used to open and could undo what the first one saved, such as favorites or your place in a film.
 - Windows: closing Phoenix with the **✕** in its window no longer ends in a crash that Windows records. Closing it with Alt+F4 or from the taskbar was fine.
 - Windows and macOS with large text: the buttons of a movie or series no longer cover what is below them, and menus and buttons stay in the window.
 - Legacy mode: the year menu of Movies and Series is back once your network is. When Phoenix had started without one, it stayed away until a restart.

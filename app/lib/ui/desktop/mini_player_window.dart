@@ -49,6 +49,9 @@ class MiniPlayerWindow {
     }
   }
 
+  /// Makes the window whole again for a page that opens over the player.
+  static void leaveForPage() => _owner?.leave(closing: true);
+
   bool _wasFullscreen = false;
 
   void drag() {

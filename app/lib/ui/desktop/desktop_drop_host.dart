@@ -47,6 +47,10 @@ class DesktopDropHost extends ConsumerStatefulWidget {
 /// the menu bar's "Settings…" (`openSettings`) and "Find…" (`focusSearch`).
 const kMacMenuChannel = MethodChannel('phoenix/menu');
 
+/// Channel on which `windows/runner/flutter_window.cpp` hands over the `.torrent`
+/// file (`openTorrent`) that a second start of the app was asked to open.
+const kOpenChannel = MethodChannel('phoenix/open');
+
 class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
   bool _dragging = false;
   String? _toast;
@@ -66,7 +70,16 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
       _keyHandlerRegistered = true;
       _attachWindowBoundsListener();
       kMacMenuChannel.setMethodCallHandler(_handleMenuCommand);
+      kOpenChannel.setMethodCallHandler(_handleOpen);
     }
+  }
+
+  /// A file opened from outside: the same as one dropped onto the window.
+  Future<void> _handleOpen(MethodCall call) async {
+    final torrent = call.arguments;
+    if (!mounted || call.method != 'openTorrent' || torrent is! String) return;
+    MiniPlayerWindow.leaveForPage();
+    _openInDownloads(torrent);
   }
 
   /// A menu bar command: the same as its keyboard shortcut.
@@ -93,6 +106,7 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
     if (_keyHandlerRegistered) {
       HardwareKeyboard.instance.removeHandler(_handleGlobalKey);
       kMacMenuChannel.setMethodCallHandler(null);
+      kOpenChannel.setMethodCallHandler(null);
     }
     final id = _windowListenerId;
     if (id != null) {
