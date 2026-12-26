@@ -944,6 +944,7 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
         const SizedBox(height: 12),
         TextField(
           controller: _searchCtrl,
+          autocorrect: false,
           onChanged: _scheduleSearch,
           style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
           decoration: InputDecoration(

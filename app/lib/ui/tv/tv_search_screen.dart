@@ -362,6 +362,7 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
                   focusNode: _editNode,
                   canRequestFocus: !isTvUi || _typing,
                   textInputAction: TextInputAction.search,
+                  autocorrect: false,
                   style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.lead),
                   cursorColor: PhoenixColors.accent,
                   onChanged: _searchLive,

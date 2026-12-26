@@ -65,6 +65,9 @@ void main() {
     await tester.tap(find.text('Import JSON / URL'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '{"stream_addons": []}');
+    final keyboard = tester.testTextInput.setClientArgs!;
+    expect(keyboard['autocorrect'], isFalse);
+    expect(keyboard['smartQuotesType'], '0', reason: 'curly quotes are no JSON');
     await tester.tap(find.text('Import'));
     await tester.pumpAndSettle();
 

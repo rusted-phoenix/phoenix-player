@@ -474,6 +474,10 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
                 canRequestFocus: !isTvUi || _typing,
                 controller: widget.controller,
                 obscureText: widget.obscureText,
+                // Addresses, keys, names and folders: typed as they are.
+                autocorrect: false,
+                smartDashesType: SmartDashesType.disabled,
+                smartQuotesType: SmartQuotesType.disabled,
                 onSubmitted: (v) {
                   _stopTyping();
                   widget.onSubmitted?.call(v);

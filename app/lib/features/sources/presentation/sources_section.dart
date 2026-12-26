@@ -379,6 +379,9 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
             const SizedBox(height: 12),
             TextField(
               controller: _inputCtrl,
+              autocorrect: false,
+              smartDashesType: SmartDashesType.disabled,
+              smartQuotesType: SmartQuotesType.disabled,
               minLines: 4,
               maxLines: 9,
               style: const TextStyle(
