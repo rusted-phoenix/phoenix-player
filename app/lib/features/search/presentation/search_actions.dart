@@ -23,10 +23,28 @@ String searchPageLocation(UiMode mode, String text) => Uri(
   queryParameters: {'q': text},
 ).toString();
 
+/// Counts the titles looked up to be opened: only the last one still may.
+int _lookups = 0;
+
+/// Tells, once a title is looked up, whether the user still waits for it: on
+/// the same page, with the same text, and with nothing else chosen since.
+bool Function() _whileWaiting(BuildContext context, WidgetRef ref) {
+  final lookup = ++_lookups;
+  final router = GoRouter.of(context).routerDelegate;
+  final page = router.currentConfiguration;
+  final text = ref.read(searchProvider).query;
+  return () =>
+      context.mounted &&
+      lookup == _lookups &&
+      router.currentConfiguration == page &&
+      ref.read(searchProvider).query == text;
+}
+
 /// Opens what [row] stands for; [page] is the chosen page of a theme, genre
 /// or studio. [leave] runs right before the app goes there (the desktop closes
 /// its window). Ends when the user is back from a title's page, or after
-/// telling them that it couldn't be loaded.
+/// telling them that it couldn't be loaded. A title that has to be looked up
+/// first is given up when the user goes on with something else.
 Future<void> openSearchRow(
   BuildContext context,
   WidgetRef ref,
@@ -34,6 +52,7 @@ Future<void> openSearchRow(
   BrowseKind? page,
   VoidCallback? leave,
 }) async {
+  final waiting = _whileWaiting(context, ref);
   switch (row) {
     case SearchResumeRow(:final progress) when progress.magnet?.isNotEmpty ?? false:
       leave?.call();
@@ -46,7 +65,7 @@ Future<void> openSearchRow(
       context.go(searchPageLocation(ref.read(uiModeProvider), text));
     default:
       final title = await loadSearchTitle(ref, row);
-      if (title == null || !context.mounted) return;
+      if (title == null || !waiting() || !context.mounted) return;
       leave?.call();
       await context.push(title is MovieItem ? '/movie' : '/show', extra: title);
   }
@@ -64,11 +83,15 @@ void openSearchTopic(BuildContext context, WidgetRef ref, SearchTopic topic, Bro
   context.go(page == BrowseKind.movies ? '/movies' : '/shows');
 }
 
-/// The library entry of a title row, for its actions (Favorites, Watched).
-Future<LibraryEntry?> loadSearchEntry(WidgetRef ref, SearchRow row) async {
+/// The library entry of a title row, for its actions (Favorites, Watched);
+/// `null` once the user went on while it was looked up.
+Future<LibraryEntry?> loadSearchEntry(BuildContext context, WidgetRef ref, SearchRow row) async {
   final stored = _storedOf(row);
   if (stored != null) return LibraryEntry.fromStored(stored);
-  return switch (await loadSearchTitle(ref, row)) {
+  final waiting = _whileWaiting(context, ref);
+  final title = await loadSearchTitle(ref, row);
+  if (!waiting()) return null;
+  return switch (title) {
     MovieItem m => LibraryEntry.movie(m),
     ShowItem s => LibraryEntry.show(s),
     _ => null,

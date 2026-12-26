@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -110,6 +112,31 @@ void main() {
     await tester.tap(find.byType(SearchRowView).first);
     await settleTitles(tester);
     expect(find.byType(MobileMovieDetailsScreen), findsOneWidget);
+    await finishTitles(tester);
+  });
+
+  testWidgets('a title that is still looked up opens over no other text or tab', (tester) async {
+    final router = await app(tester);
+    await openTab(tester);
+    var answer = Completer<Object>();
+    backend.opened = (_) => answer.future;
+    await type(tester, 'sin');
+    await tester.tap(find.byType(SearchRowView).first);
+    await settleTitles(tester);
+    await type(tester, 'sinx');
+    answer.complete(titleMovies.first);
+    await settleTitles(tester);
+    expect(find.byType(MobileMovieDetailsScreen), findsNothing);
+
+    answer = Completer<Object>();
+    await tester.tap(find.byType(SearchRowView).first);
+    await settleTitles(tester);
+    router.go('/movies');
+    await settleTitles(tester);
+    answer.complete(titleMovies.first);
+    await settleTitles(tester);
+    expect(find.byType(MobileMovieDetailsScreen), findsNothing);
+    expect(_path(router), '/movies');
     await finishTitles(tester);
   });
 

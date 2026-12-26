@@ -4,6 +4,7 @@ import 'package:phoenix/features/search/application/search_topics.dart';
 import 'package:phoenix/l10n/app_localizations_de.dart';
 import 'package:phoenix/l10n/app_localizations_en.dart';
 import 'package:phoenix/l10n/app_localizations_fr.dart';
+import 'package:phoenix/l10n/l10n.dart' show AppLocalizations;
 
 import 'support/search_backend.dart';
 
@@ -31,6 +32,19 @@ void main() {
     expect(found('politics'), ['War & Politics']);
     expect(found('avel'), isEmpty, reason: 'inside a word');
     expect(found('xyz'), isEmpty);
+  });
+
+  test('accents pasted as marks of their own, and names typed without their apostrophe', () {
+    SearchTopic theme(String key) => SearchTopic(kind: SearchTopicKind.theme, key: key, movies: true, shows: true);
+    final themes = [theme('heist'), theme('valentines-day'), theme('ancient-world'), theme('workplace')];
+    List<String> of(String text, AppLocalizations l) => [for (final t in matchTopics(themes, text, l)) t.key];
+    expect(of('Diebe und Raubzu\u0308ge', AppLocalizationsDe()), ['heist']);
+    expect(of("L'Antiquite\u0301", AppLocalizationsFr()), ['ancient-world']);
+    for (final text in ["valentine's day", 'valentine’s day', 'valentines day', 'valentines', 'valentine']) {
+      expect(of(text, en), ['valentines-day'], reason: text);
+    }
+    expect(of('lantiquité', AppLocalizationsFr()), ['ancient-world']);
+    expect(of('antiquité', AppLocalizationsFr()), ['ancient-world'], reason: 'a word of its own');
   });
 
   test('from the third letter on, and never by a word like "and"', () {

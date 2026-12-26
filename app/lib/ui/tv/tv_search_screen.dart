@@ -244,7 +244,7 @@ class _TvSearchScreenState extends ConsumerState<TvSearchScreen> {
     final entry = switch (item) {
       MovieItem m => LibraryEntry.movie(m),
       ShowItem s => LibraryEntry.show(s),
-      SearchRow row => await loadSearchEntry(ref, row),
+      SearchRow row => await loadSearchEntry(context, ref, row),
       _ => null,
     };
     if (entry != null && mounted) await showTvTitleActions(context, ref, entry);

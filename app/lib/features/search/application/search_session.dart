@@ -286,7 +286,7 @@ class SearchNotifier extends Notifier<SearchState> {
       return;
     }
     // Titles found online for the text before stay until the next answer.
-    state = SearchState(text: state.text, found: _fromOnline ? state.found : const [], asking: true);
+    state = SearchState(text: state.text, found: (_fromOnline ? state.found : null) ?? const [], asking: true);
     _ask = Timer(kSearchAskAfter, () => unawaited(_askOnline(query, turn)));
   }
 

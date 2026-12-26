@@ -64,7 +64,7 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
   final _pages = <String, BrowseKind>{};
 
   /// The row being opened (a title may have to be looked up first).
-  String? _opening;
+  SearchRow? _opening;
 
   /// To scroll the picked row into view.
   final _keys = <String, GlobalKey>{};
@@ -106,7 +106,10 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
 
   void _onChanged(String text) {
     ref.read(searchProvider.notifier).setText(text);
-    setState(() => _selected = null);
+    setState(() {
+      _selected = null;
+      _opening = null;
+    });
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
@@ -152,7 +155,7 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
 
   Future<void> _open(SearchRow row, [BrowseKind? page]) async {
     if (_opening != null) return;
-    setState(() => _opening = row.id);
+    setState(() => _opening = row);
     await openSearchRow(
       context,
       ref,
@@ -160,7 +163,8 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
       page: page ?? (row is SearchTopicRow ? _pageOf(row) : null),
       leave: _close,
     );
-    if (mounted) setState(() => _opening = null);
+    // Not another one, chosen after typing on.
+    if (mounted && identical(_opening, row)) setState(() => _opening = null);
   }
 
   /// Opens the picked row; a theme, genre or studio with [series] on Series.
@@ -234,7 +238,7 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
         row: row,
         selected: row.id == _selected,
         page: row is SearchTopicRow ? _pageOf(row) : null,
-        busy: row.id == _opening || row is SearchPageRow && search.asking,
+        busy: row.id == _opening?.id || row is SearchPageRow && search.asking,
         onOpen: (page) => unawaited(_open(row, page)),
       ),
     );

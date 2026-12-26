@@ -280,6 +280,33 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  testWidgets('typing on gives up a title that is still looked up', (tester) async {
+    final answers = [Completer<Object>(), Completer<Object>()];
+    var lookups = 0;
+    backend.opened = (_) => answers[lookups++].future;
+    final router = await app(tester);
+    await open(tester);
+    await type(tester, 'sin');
+    await tester.tap(find.text('Sintel  2010', findRichText: true));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.enterText(find.byType(TextField), 'sink');
+    await tester.pumpAndSettle();
+    answers.first.complete(titleMovies.first);
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopMovieDetailsScreen), findsNothing, reason: 'nobody waits for it any more');
+    expect(isDesktopSearchOpen, isTrue);
+    // Enter works meanwhile, too.
+    await tester.tap(find.text('Sintel  2010', findRichText: true));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.enterText(find.byType(TextField), 'sinki');
+    await tester.pumpAndSettle();
+    await press(tester, LogicalKeyboardKey.enter);
+    expect(_path(router), '/search?q=sinki');
+    answers.last.complete(titleMovies.first);
+    await tester.pumpAndSettle();
+    expect(find.byType(DesktopMovieDetailsScreen), findsNothing);
+  });
+
   testWidgets('closing it twice never closes the page below', (tester) async {
     final router = await app(tester);
     unawaited(router.push('/movie', extra: titleMovies.first));

@@ -51,7 +51,7 @@ class _MobileSearchScreenState extends ConsumerState<MobileSearchScreen> {
   final _scroll = ScrollController();
 
   /// The row being opened (a title may have to be looked up first).
-  String? _opening;
+  SearchRow? _opening;
 
   @override
   void dispose() {
@@ -63,6 +63,7 @@ class _MobileSearchScreenState extends ConsumerState<MobileSearchScreen> {
 
   void _setText(String text) {
     ref.read(searchProvider.notifier).setText(text);
+    if (_opening != null) setState(() => _opening = null);
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
@@ -74,14 +75,15 @@ class _MobileSearchScreenState extends ConsumerState<MobileSearchScreen> {
 
   Future<void> _open(SearchRow row, [BrowseKind? page]) async {
     if (_opening != null) return;
-    setState(() => _opening = row.id);
+    setState(() => _opening = row);
     void done() {
       _focus.unfocus();
       if (mounted) setState(() => _opening = null);
     }
 
     await openSearchRow(context, ref, row, page: page, leave: done);
-    if (mounted && _opening != null) setState(() => _opening = null);
+    // Not another one, chosen after typing on.
+    if (mounted && identical(_opening, row)) setState(() => _opening = null);
   }
 
   @override
@@ -96,7 +98,7 @@ class _MobileSearchScreenState extends ConsumerState<MobileSearchScreen> {
     Widget view(SearchRow row) => SearchRowView(
       row: row,
       large: true,
-      busy: row.id == _opening || row is SearchPageRow && search.asking,
+      busy: row.id == _opening?.id || row is SearchPageRow && search.asking,
       onOpen: (page) => unawaited(_open(row, page)),
     );
 

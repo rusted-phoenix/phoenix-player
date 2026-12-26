@@ -205,6 +205,22 @@ void main() {
       expect(shown(c).last, startsWith('popularThemes'));
     });
 
+    test('after titles from the internet and an emptied field, nothing found is nothing again', () async {
+      final backend = FakeSearchBackend(internet: (_) => foundHits(movies: [foundTitle('Rare', tmdbId: 7)]));
+      final c = app(backend);
+      await _settle();
+      final search = c.read(searchProvider.notifier)..setText('rare');
+      await _pause();
+      expect(shown(c), ['movies: movie:7']);
+      search.setText('');
+      await _settle();
+      expect(shown(c).last, startsWith('popularThemes'));
+      backend.internet = (_) => Completer<SearchHits>().future;
+      search.setText('other');
+      await _settle();
+      expect(shown(c), isEmpty, reason: 'suggestions are no answer to "other"');
+    });
+
     test('a space changes nothing', () async {
       final backend = FakeSearchBackend(device: (_) => foundHits(movies: [foundTitle('A', tmdbId: 1)]));
       final c = app(backend);

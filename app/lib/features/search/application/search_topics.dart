@@ -126,16 +126,16 @@ List<SearchTopic> matchTopics(List<SearchTopic> topics, String text, AppLocaliza
   final en = AppLocalizationsEn();
   final found = <(int, int, SearchTopic)>[];
   for (final (i, topic) in topics.indexed) {
-    final names = {_foldName(topic.label(l)), _foldName(topic.label(en))};
+    final names = {..._foldName(topic.label(l)), ..._foldName(topic.label(en))};
     final fit = names.contains(typed)
         ? 0
         : names.any((n) => n.startsWith(typed))
         ? 1
         : names.any((n) => _hasWord(n, typed))
         ? 2
-        : topic.words.any((w) => _foldName(w) == typed)
+        : topic.words.any((w) => _foldName(w).contains(typed))
         ? 3
-        : topic.words.any((w) => _foldName(w).startsWith(typed))
+        : topic.words.any((w) => _foldName(w).any((n) => n.startsWith(typed)))
         ? 4
         : null;
     if (fit != null) found.add((fit, i, topic));
@@ -144,7 +144,7 @@ List<SearchTopic> matchTopics(List<SearchTopic> topics, String text, AppLocaliza
     final one = _singulars(typed);
     bool names(String word) => one.any((s) => word == s || word.startsWith('$s '));
     for (final (i, topic) in topics.indexed) {
-      if (topic.words.any((w) => names(_foldName(w)))) found.add((0, i, topic));
+      if (topic.words.any((w) => _foldName(w).any(names))) found.add((0, i, topic));
     }
   }
   // Equal ones keep their order: themes, genres, studios.
@@ -153,14 +153,19 @@ List<SearchTopic> matchTopics(List<SearchTopic> topics, String text, AppLocaliza
   final named = <String>{};
   return [
     for (final f in found)
-      if (named.add(_foldName(f.$3.label(l)))) f.$3,
+      if (named.add(_foldName(f.$3.label(l)).first)) f.$3,
   ].take(max).toList();
 }
 
-/// [foldSearchText] of a topic's name or word, remembered: a few thousand are
+/// [foldSearchText] of a topic's name or word, and what it is when typed
+/// without its apostrophe ("valentines day"). Remembered: a few thousand are
 /// compared with every letter typed.
-String _foldName(String name) => _folded[name] ??= foldSearchText(name);
-final _folded = <String, String>{};
+List<String> _foldName(String name) => _folded[name] ??= {
+  foldSearchText(name),
+  foldSearchText(name.replaceAll(_apostrophe, '')),
+}.toList();
+final _folded = <String, List<String>>{};
+final _apostrophe = RegExp("['’]");
 
 /// What the English plural [word] may be the plural of.
 List<String> _singulars(String word) => [
@@ -196,6 +201,8 @@ String foldSearchText(String text) {
   final out = StringBuffer();
   var gap = false;
   for (final rune in text.toLowerCase().runes) {
+    // The accent of the letter before it, in text copied from some apps.
+    if (rune >= 0x300 && rune <= 0x36f) continue;
     final c = String.fromCharCode(rune);
     final plain = _plain[c] ?? c;
     final letter = rune > 0x7f && !_plain.containsKey(c)

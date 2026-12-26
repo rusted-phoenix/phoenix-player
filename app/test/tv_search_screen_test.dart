@@ -227,6 +227,42 @@ void main() {
       await finishTv(tester);
     });
 
+    testWidgets('a title that is still looked up does not open once the remote went elsewhere', (tester) async {
+      final router = await open(tester, movies: 6);
+      final answer = Completer<Object>();
+      backend.opened = (_) => answer.future;
+      await type(tester);
+      await backTv(tester);
+      await pressTv(tester, remoteDown);
+      await pressTv(tester, remoteOk);
+      router.go('/movies');
+      await settleTv(tester);
+      answer.complete(tvMovie(0, prefix: 'Found'));
+      await settleTv(tester);
+      expect(find.byType(TvMovieScreen), findsNothing);
+      expect(_path(router), '/movies');
+      await finishTv(tester);
+    });
+
+    testWidgets('nor do its actions, for OK held', (tester) async {
+      final router = await open(tester, movies: 6);
+      final answer = Completer<Object>();
+      backend.opened = (_) => answer.future;
+      await type(tester);
+      await backTv(tester);
+      await pressTv(tester, remoteDown);
+      await tester.sendKeyDownEvent(remoteOk);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.sendKeyUpEvent(remoteOk);
+      await settleTv(tester);
+      router.go('/movies');
+      await settleTv(tester);
+      answer.complete(tvMovie(0, prefix: 'Found'));
+      await settleTv(tester);
+      expect(find.text('Add to Favorites'), findsNothing);
+      await finishTv(tester);
+    });
+
     testWidgets('the last tile asks the internet', (tester) async {
       final router = await open(tester, movies: 2, answer: _finds(movies: 3));
       await type(tester);
