@@ -154,7 +154,8 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
   }
 
   Future<void> _open(SearchRow row, [BrowseKind? page]) async {
-    if (_opening != null) return;
+    // Another row takes the place of one that is still looked up.
+    if (_opening?.id == row.id) return;
     setState(() => _opening = row);
     await openSearchRow(
       context,
@@ -163,7 +164,7 @@ class _SearchWindowState extends ConsumerState<_SearchWindow> {
       page: page ?? (row is SearchTopicRow ? _pageOf(row) : null),
       leave: _close,
     );
-    // Not another one, chosen after typing on.
+    // Not another one, chosen since.
     if (mounted && identical(_opening, row)) setState(() => _opening = null);
   }
 

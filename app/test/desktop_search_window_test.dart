@@ -28,13 +28,15 @@ import 'support/title_app.dart';
 import 'support/tv_app.dart' show browsePage, tvMovies;
 
 class _Browse extends BrowseNotifier {
-  _Browse(super.query, this.asked, this.movies);
+  _Browse(super.query, this.asked, this.movies, this.failing);
   final List<BrowseQuery> asked;
   final List<Object> movies;
+  final BrowseKind? failing;
 
   @override
   Future<BrowsePage> build() async {
     asked.add(query);
+    if (query.kind == failing) throw StateError('offline');
     return browsePage(query.kind == BrowseKind.movies ? movies : titleShows);
   }
 }
@@ -47,9 +49,11 @@ void main() {
   late FakeSearchBackend backend;
   late List<BrowseQuery> asked;
   late List<Object> movies;
+  BrowseKind? failing;
 
   setUp(() {
     asked = [];
+    failing = null;
     movies = titleMovies;
     backend = FakeSearchBackend(
       device: (text) => text.startsWith('s')
@@ -74,7 +78,7 @@ void main() {
         genresProvider.overrideWith((ref, kind) async => const []),
         studiosProvider.overrideWith((ref, kind) async => const [StudioItem(key: 'marvel', name: 'Marvel Studios')]),
         yearsProvider.overrideWith((ref, kind) async => const ['2026', '1980s']),
-        browseProvider.overrideWith2((q) => _Browse(q, asked, movies)),
+        browseProvider.overrideWith2((q) => _Browse(q, asked, movies, failing)),
       ],
     );
     tester.view.physicalSize = size;
@@ -305,6 +309,54 @@ void main() {
     answers.last.complete(titleMovies.first);
     await tester.pumpAndSettle();
     expect(find.byType(DesktopMovieDetailsScreen), findsNothing);
+  });
+
+  testWidgets('another choice takes the place of a title that is still looked up', (tester) async {
+    final slow = Completer<Object>();
+    final lookups = <int>[];
+    backend.opened = (id) {
+      lookups.add(id);
+      return id == 1 ? slow.future : Future.value(titleMovies[1]);
+    };
+    final router = await app(tester);
+    await open(tester);
+    await type(tester, 'sin');
+    // The same row twice is still one choice.
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Sintel  2010', findRichText: true));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(lookups, [1]);
+    await tester.tap(find.text('Sinking', findRichText: true));
+    await tester.pumpAndSettle();
+    expect(lookups, [1, 2]);
+    MovieItem shown() => tester.widget<DesktopMovieDetailsScreen>(find.byType(DesktopMovieDetailsScreen)).movie;
+    expect(shown().title, titleMovies[1].title);
+    slow.complete(titleMovies.first);
+    await tester.pumpAndSettle();
+    expect(shown().title, titleMovies[1].title);
+    router.pop();
+    await tester.pumpAndSettle();
+    expect(_path(router), '/home');
+  });
+
+  testWidgets('a search page without an answer offers the known titles; the last one chosen opens', (tester) async {
+    failing = BrowseKind.movies;
+    final slow = Completer<Object>();
+    backend.opened = (id) => id == 1 ? slow.future : Future.value(titleMovies[1]);
+    final router = await app(tester);
+    router.go('/search?q=sin');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('may be missing'), findsOneWidget);
+    await tester.tap(find.text('Sintel  2010', findRichText: true));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.text('Sinking', findRichText: true));
+    await tester.pumpAndSettle();
+    MovieItem shown() => tester.widget<DesktopMovieDetailsScreen>(find.byType(DesktopMovieDetailsScreen)).movie;
+    expect(shown().title, titleMovies[1].title);
+    slow.complete(titleMovies.first);
+    await tester.pumpAndSettle();
+    expect(shown().title, titleMovies[1].title);
   });
 
   testWidgets('a title found twice breaks nothing', (tester) async {

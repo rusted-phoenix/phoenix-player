@@ -140,6 +140,23 @@ void main() {
     await finishTitles(tester);
   });
 
+  testWidgets("the keyboard's Search key works while a title is still looked up", (tester) async {
+    final router = await app(tester);
+    await openTab(tester);
+    final answer = Completer<Object>();
+    backend.opened = (_) => answer.future;
+    await type(tester, 'sin');
+    await tester.tap(find.byType(SearchRowView).first);
+    await settleTitles(tester);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await settleTitles(tester);
+    expect(_path(router), '/search/results?q=sin');
+    answer.complete(titleMovies.first);
+    await settleTitles(tester);
+    expect(find.byType(MobileMovieDetailsScreen), findsNothing);
+    await finishTitles(tester);
+  });
+
   testWidgets("the keyboard's Search key opens the page with posters; Back returns to the text", (tester) async {
     final router = await app(tester);
     await openTab(tester);

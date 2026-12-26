@@ -30,10 +30,11 @@ class _SearchKnownTitlesState extends ConsumerState<SearchKnownTitles> {
   String? _opening;
 
   Future<void> _open(SearchRow row) async {
-    if (_opening != null) return;
+    // Another row takes the place of one that is still looked up.
+    if (_opening == row.id) return;
     setState(() => _opening = row.id);
     void done() {
-      if (mounted) setState(() => _opening = null);
+      if (mounted && _opening == row.id) setState(() => _opening = null);
     }
 
     await openSearchRow(context, ref, row, leave: done);

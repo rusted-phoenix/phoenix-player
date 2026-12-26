@@ -74,7 +74,8 @@ class _MobileSearchScreenState extends ConsumerState<MobileSearchScreen> {
   }
 
   Future<void> _open(SearchRow row, [BrowseKind? page]) async {
-    if (_opening != null) return;
+    // Another row takes the place of one that is still looked up.
+    if (_opening?.id == row.id) return;
     setState(() => _opening = row);
     void done() {
       _focus.unfocus();
@@ -82,7 +83,7 @@ class _MobileSearchScreenState extends ConsumerState<MobileSearchScreen> {
     }
 
     await openSearchRow(context, ref, row, page: page, leave: done);
-    // Not another one, chosen after typing on.
+    // Not another one, chosen since.
     if (mounted && identical(_opening, row)) setState(() => _opening = null);
   }
 
