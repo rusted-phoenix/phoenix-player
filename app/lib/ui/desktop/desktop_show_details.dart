@@ -1007,17 +1007,22 @@ class _EpisodeRowState extends State<_EpisodeRow> {
             children: [
               SizedBox(
                 width: 26,
-                child: Text(
-                  e.episode.toString().padLeft(2, '0'),
-                  style: TextStyle(
-                    color: active
-                        ? PhoenixColors.accent
-                        : watched
-                            ? const Color(0xB834C759)
-                            : PhoenixColors.textDim,
-                    fontSize: PhoenixType.small,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                // Four digits or large text: smaller rather than on two lines.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    e.episode.toString().padLeft(2, '0'),
+                    style: TextStyle(
+                      color: active
+                          ? PhoenixColors.accent
+                          : watched
+                              ? const Color(0xB834C759)
+                              : PhoenixColors.textDim,
+                      fontSize: PhoenixType.small,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ),

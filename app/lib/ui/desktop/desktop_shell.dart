@@ -146,11 +146,16 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
               top: 0,
               left: 0,
               right: 0,
-              child: _TopNavBar(
-                location: widget.location,
-                query: widget.query,
-                homeTabFocus: _homeTabFocus,
-                onSelectBranch: widget.onSelectBranch,
+              // One line of a fixed height that has to fit the smallest window,
+              // with the window's own buttons at its end.
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.5,
+                child: _TopNavBar(
+                  location: widget.location,
+                  query: widget.query,
+                  homeTabFocus: _homeTabFocus,
+                  onSelectBranch: widget.onSelectBranch,
+                ),
               ),
             ),
           ],

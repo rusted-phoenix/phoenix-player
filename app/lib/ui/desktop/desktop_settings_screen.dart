@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1224,7 +1225,8 @@ class SettingsActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
-        if (SettingsControlRow.stacks(c.maxWidth)) {
+        // Large text makes the buttons wider: less room for the text beside them.
+        if (SettingsControlRow.stacks(c.maxWidth / math.max(1, MediaQuery.textScalerOf(context).scale(1)))) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

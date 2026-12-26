@@ -309,7 +309,7 @@ const detailsEyebrowStyle = TextStyle(
   letterSpacing: 1.4,
 );
 
-/// Full-bleed 430px hero shared by Movie and Show details: crisp fanart with
+/// Full-bleed hero shared by Movie and Show details: crisp fanart with
 /// readability gradients, 192x288 poster on the 36px rail, gold eyebrow,
 /// 42px title, meta line, 3-line synopsis, and an action row.
 class DetailsHeroStage extends StatelessWidget {
@@ -338,47 +338,50 @@ class DetailsHeroStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: credits != null ? 492 : 470,
+    // Higher only when the text and buttons need it: large text, small window.
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: credits != null ? 492 : 470),
       child: Stack(
-        fit: StackFit.expand,
+        fit: StackFit.passthrough,
         children: [
           // The art and its text shade fade out over the lower part (mask), so
           // the hero melts into the screen's blurred wallpaper with no edge.
-          RepaintBoundary(
-            child: ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (rect) => const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0.0, 0.5, 0.78, 1.0],
-                colors: [Color(0xFF000000), Color(0xFF000000), Color(0x8C000000), Color(0x00000000)],
-              ).createShader(rect),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (heroArt != null)
-                    PhoenixNetworkImage(
-                      imageUrl: heroArt!,
-                      alignment: const Alignment(0.2, -0.25),
-                      memCacheWidth: 1600,
-                      errorWidget: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                  // Left-to-right shade so the title stays readable.
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        stops: [0.0, 0.45, 0.80, 1.0],
-                        colors: [
-                          Color(0xE6070709),
-                          Color(0x99070709),
-                          Color(0x1F070709),
-                          Color(0x00070709),
-                        ],
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.0, 0.5, 0.78, 1.0],
+                  colors: [Color(0xFF000000), Color(0xFF000000), Color(0x8C000000), Color(0x00000000)],
+                ).createShader(rect),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (heroArt != null)
+                      PhoenixNetworkImage(
+                        imageUrl: heroArt!,
+                        alignment: const Alignment(0.2, -0.25),
+                        memCacheWidth: 1600,
+                        errorWidget: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    // Left-to-right shade so the title stays readable.
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          stops: [0.0, 0.45, 0.80, 1.0],
+                          colors: [
+                            Color(0xE6070709),
+                            Color(0x99070709),
+                            Color(0x1F070709),
+                            Color(0x00070709),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -705,49 +708,57 @@ class DetailsSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(eyebrow, style: detailsEyebrowStyle),
-            const SizedBox(height: 3),
-            Row(
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.title,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                if (titleAction != null) ...[
-                  const SizedBox(width: 14),
-                  titleAction!,
-                ],
-                if (loadingText != null) ...[
-                  const SizedBox(width: 12),
-                  const SizedBox(
-                    width: 13,
-                    height: 13,
-                    child: CircularProgressIndicator(strokeWidth: 1.8, color: PhoenixColors.accent),
-                  ),
-                  const SizedBox(width: 7),
+    // Controls that don't fit beside the title (a series with many seasons) go
+    // below it, over the whole width.
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        spacing: 24,
+        runSpacing: 12,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(eyebrow, style: detailsEyebrowStyle),
+              const SizedBox(height: 3),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    loadingText!,
-                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                    title,
+                    style: const TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.title,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.3,
+                    ),
                   ),
+                  if (titleAction != null) ...[
+                    const SizedBox(width: 14),
+                    titleAction!,
+                  ],
+                  if (loadingText != null) ...[
+                    const SizedBox(width: 12),
+                    const SizedBox(
+                      width: 13,
+                      height: 13,
+                      child: CircularProgressIndicator(strokeWidth: 1.8, color: PhoenixColors.accent),
+                    ),
+                    const SizedBox(width: 7),
+                    Text(
+                      loadingText!,
+                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-          ],
-        ),
-        const Spacer(),
-        ?trailing,
-      ],
+              ),
+            ],
+          ),
+          ?trailing,
+        ],
+      ),
     );
   }
 }

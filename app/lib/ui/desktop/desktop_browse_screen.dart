@@ -195,52 +195,43 @@ class DesktopBrowseScreen extends ConsumerWidget {
                   tab: tab,
                   url: first == null ? null : browseFanartOf(first) ?? browsePosterOf(first),
                 ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          PhoenixEyebrow(kicker),
-                          const SizedBox(height: 4),
-                          Text(
-                            heading,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: PhoenixColors.textPrimary,
-                              fontSize: PhoenixType.display,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.8,
-                            ),
-                          ),
-                        ],
+                _BrowseHeader(
+                  title: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      PhoenixEyebrow(kicker),
+                      const SizedBox(height: 4),
+                      Text(
+                        heading,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.display,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.8,
+                        ),
                       ),
-                    ),
-                    if (query.theme case final theme?) ...[
+                    ],
+                  ),
+                  menus: [
+                    if (query.theme case final theme?)
                       BrowseThemeChip(
                         label: themeLabel(l, theme) ?? theme,
                         onRemove: () => filterNotifier.setTheme(null),
                       ),
-                      const SizedBox(width: 8),
-                    ],
-                    if (studios.isNotEmpty) ...[
+                    if (studios.isNotEmpty)
                       BrowseStudioMenu(
                         studios: studios,
                         selected: query.studio,
                         onSelected: filterNotifier.setStudio,
                       ),
-                      const SizedBox(width: 8),
-                    ],
-                    if (showsYear && (tmdb || year != null)) ...[
+                    if (showsYear && (tmdb || year != null))
                       BrowseYearMenu(
                         years: [if (tmdb) null, ...years],
                         selected: year,
                         onSelected: filterNotifier.setYear,
                       ),
-                      const SizedBox(width: 8),
-                    ],
                     BrowseSortMenu(selected: sort, tmdb: tmdb, onSelected: filterNotifier.setSort),
                   ],
                 ),
@@ -301,6 +292,38 @@ class DesktopBrowseScreen extends ConsumerWidget {
       ahead: (m) => math.max(900.0, m.viewportDimension * 1.5),
       onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
       child: scroll,
+    );
+  }
+}
+
+/// The heading of Movies and Series with its menus at the end of the line, or
+/// below it where large text leaves the heading no room beside them.
+class _BrowseHeader extends StatelessWidget {
+  const _BrowseHeader({required this.title, required this.menus});
+
+  final Widget title;
+  final List<Widget> menus;
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    return LayoutBuilder(
+      builder: (context, c) => scale > 1 && c.maxWidth < 560 * scale
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                title,
+                const SizedBox(height: 14),
+                Wrap(spacing: 8, runSpacing: 8, children: menus),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(child: title),
+                for (final (i, menu) in menus.indexed) ...[if (i > 0) const SizedBox(width: 8), menu],
+              ],
+            ),
     );
   }
 }
@@ -453,53 +476,56 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                     ),
                   ],
                 ),
-                const Spacer(),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    for (final kind in LibraryKind.values)
-                      FilterPill(
-                        label: libraryKindLabel(l, kind, all),
-                        active: _filter == kind,
-                        onTap: () => setState(() => _filter = kind),
-                      ),
-                    const SizedBox(width: 6),
-                    PhoenixMenuButton<LibrarySort>(
-                      tooltip: l.sortLibrary,
-                      selected: _sort,
-                      onSelected: (s) => setState(() => _sort = s),
-                      items: [for (final s in LibrarySort.values) PhoenixMenuItem(value: s, label: librarySortLabel(l, s))],
-                      child: Container(
-                        height: 34,
-                        padding: const EdgeInsets.only(left: 14, right: 10),
-                        decoration: BoxDecoration(
-                          color: PhoenixColors.glassIsland,
-                          borderRadius: BorderRadius.circular(PhoenixRadius.pill),
-                          border: Border.all(color: const Color(0x1FFFFFFF)),
+                const SizedBox(width: 24),
+                Expanded(
+                  child: Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final kind in LibraryKind.values)
+                        FilterPill(
+                          label: libraryKindLabel(l, kind, all),
+                          active: _filter == kind,
+                          onTap: () => setState(() => _filter = kind),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              l.sortValue(librarySortLabel(l, _sort)),
-                              style: const TextStyle(
-                                color: PhoenixColors.textSecondary,
-                                fontSize: PhoenixType.small,
+                      const SizedBox(width: 6),
+                      PhoenixMenuButton<LibrarySort>(
+                        tooltip: l.sortLibrary,
+                        selected: _sort,
+                        onSelected: (s) => setState(() => _sort = s),
+                        items: [for (final s in LibrarySort.values) PhoenixMenuItem(value: s, label: librarySortLabel(l, s))],
+                        child: Container(
+                          height: 34,
+                          padding: const EdgeInsets.only(left: 14, right: 10),
+                          decoration: BoxDecoration(
+                            color: PhoenixColors.glassIsland,
+                            borderRadius: BorderRadius.circular(PhoenixRadius.pill),
+                            border: Border.all(color: const Color(0x1FFFFFFF)),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                l.sortValue(librarySortLabel(l, _sort)),
+                                style: const TextStyle(
+                                  color: PhoenixColors.textSecondary,
+                                  fontSize: PhoenixType.small,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 3),
-                            const Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 14,
-                              color: PhoenixColors.textMuted,
-                            ),
-                          ],
+                              const SizedBox(width: 3),
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 14,
+                                color: PhoenixColors.textMuted,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
