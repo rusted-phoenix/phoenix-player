@@ -5,6 +5,8 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-26
+
 ### Changed
 
 - Movies and episodes start much sooner, and jumping to a part that isn't downloaded yet takes a moment instead of many seconds. Phoenix now downloads from the point you're watching onwards, and only then the rest. Everyone who shares the video helps with the part you need next, and when one of them is slow, another takes over.
