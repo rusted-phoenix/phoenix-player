@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/stray_clicks.dart';
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/recommendations.dart';
 import '../../../ui/desktop/desktop_settings_screen.dart' show SettingsActionRow, SettingsControlRow;
@@ -1026,7 +1027,10 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
             itemCount: page.items.length + (page.nextCursor != null ? 1 : 0),
             separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
             itemBuilder: (context, i) => i < page.items.length
-                ? _historyRow(l, page.items[i], editor, phone: phone)
+                ? ClickTarget(
+                    page.items[i].imdbId,
+                    child: _historyRow(l, page.items[i], editor, phone: phone),
+                  )
                 : Center(
                     child: TextButton(
                       onPressed: () => _updateFilter(shown: _shown + _historyStep),

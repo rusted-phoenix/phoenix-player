@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/downloads/application/drop_providers.dart';
@@ -634,7 +635,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
           children: [
             for (var i = 0; i < _torrents.length; i++) ...[
               if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
-              card(_torrents[i]),
+              ClickTarget(_torrents[i].torrentId, child: card(_torrents[i])),
             ],
           ],
         ),
@@ -652,7 +653,10 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
             for (final t in _torrents)
               SizedBox(
                 width: w,
-                child: _DownloadCard(item: t, actions: _cardActions(t)),
+                child: ClickTarget(
+                  t.torrentId,
+                  child: _DownloadCard(item: t, actions: _cardActions(t)),
+                ),
               ),
           ],
         );

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/stray_clicks.dart';
 import '../../../src/rust/api/sources.dart' as sources_api;
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_menu.dart';
@@ -267,7 +268,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                     children: [
                       for (int i = 0; i < installed.length; i++) ...[
                         if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                        _InstalledSourceRow(item: installed[i]),
+                        ClickTarget(installed[i].url, child: _InstalledSourceRow(item: installed[i])),
                       ],
                     ],
                   ),

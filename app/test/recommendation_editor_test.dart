@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/app.dart' show phoenixTheme;
+import 'package:phoenix/app/double_click.dart' show debugDoubleClickTime;
 import 'package:phoenix/features/browse/application/library_providers.dart'
     show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider, recommendedMoviesProvider, recommendedShowsProvider;
 import 'package:phoenix/features/browse/application/pick_activity.dart';
@@ -28,6 +29,7 @@ import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
 import 'package:phoenix/ui/mobile/mobile_widgets.dart' show kMobilePagePadding;
 import 'package:phoenix/ui/tv/tv_recommendations_section.dart';
 
+import 'support/clicks.dart';
 import 'support/focused_row.dart';
 
 const _std = RecWeights(themes: 2, genres: 2, makers: 2, cast: 2, era: 2, rating: 2, familiarity: 0, recency: 0);
@@ -1173,6 +1175,46 @@ void main() {
     }
     await tester.scrollUntilVisible(find.text('Title 130'), 600, scrollable: list);
     expect(find.text(l.recHistoryLoadMore), findsNothing);
+  });
+
+  testWidgets('desktop history: a double-click takes one title off the ignored ones, not two', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    debugDoubleClickTime = const Duration(milliseconds: 500);
+    addTearDown(() => debugDoubleClickTime = null);
+    final l = AppLocalizationsEn();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(_FakeApi()..historyItems = _library(9)),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
+        child: MaterialApp(
+          theme: phoenixTheme(),
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(l.recHistoryManage));
+    await tester.tap(find.text(l.recHistoryManage));
+    await tester.pumpAndSettle();
+    final app = ProviderScope.containerOf(tester.element(find.byType(RecommendationsSettingsSection)));
+    List<String> ignored() => app.read(recommendationEditorProvider).draft!.ignored;
+    for (var i = 1; i <= 4; i++) {
+      app.read(recommendationEditorProvider.notifier).setTitleAction('tt000000$i', 'ignore');
+    }
+    await tester.tap(find.text(l.recHistoryFilterIgnored).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Title 1'), findsOneWidget);
+    expect(find.text('Title 9'), findsNothing);
+    // The row goes away and the next one comes up to the pointer.
+    await clicksAt(tester, tester.getCenter(find.text(l.recHistoryActionNormal).first), gap: 400);
+    await tester.pumpAndSettle();
+    expect(ignored(), ['tt0000002', 'tt0000003', 'tt0000004']);
   });
 
   testWidgets('R4: folding the phone recommendations category preserves unsaved edits', (tester) async {

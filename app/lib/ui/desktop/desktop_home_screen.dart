@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/details/application/show_route.dart';
@@ -1618,11 +1619,14 @@ class _ContinueWatchingRow extends StatelessWidget {
             separatorBuilder: (_, _) => const SizedBox(width: 16),
             itemBuilder: (_, i) {
               final p = items[i];
-              return _ContinueWatchingCard(
-                item: p,
-                onTap: () => onResume(p),
-                onOpenDetails: () => onOpenDetails(p),
-                onDismiss: () => onDismiss(p),
+              return ClickTarget(
+                p.key,
+                child: _ContinueWatchingCard(
+                  item: p,
+                  onTap: () => onResume(p),
+                  onOpenDetails: () => onOpenDetails(p),
+                  onDismiss: () => onDismiss(p),
+                ),
               );
             },
           ),
