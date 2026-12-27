@@ -159,12 +159,12 @@ void main() {
       await pumpIsland(tester);
       expect(liveBlurs(tester), 0);
       expect(redrawnBlurs(tester), 1);
-      // The capped 22 px, for a drawing of half the size.
+      // The capped 22 px (in a window of 2 pixels a point), and the same for a
+      // drawing of half the size.
+      final PhoenixRedrawnBlur(:filter, :smaller) = tester.widget(find.byType(PhoenixRedrawnBlur));
+      expect('$filter', contains('blur(11.0, 11.0, clamp)'));
       final blur = PhoenixRedrawnBlur.smallerSigma(22) / 2;
-      expect(
-        tester.widget<PhoenixRedrawnBlur>(find.byType(PhoenixRedrawnBlur)).filter.toString(),
-        contains('blur($blur, $blur, clamp)'),
-      );
+      expect('$smaller', contains('blur($blur, $blur, clamp)'));
     });
 
     testWidgets('is a plain backdrop filter where Skia draws, on Windows and Android TVs', (tester) async {

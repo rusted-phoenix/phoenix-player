@@ -8,11 +8,15 @@ import 'package:phoenix/ui/theme/phoenix_redrawn_blur.dart';
 
 /// Copies of the screen that the frame on screen blurs: one for each live blur,
 /// or one for all that share a key. They are made again in every frame.
-int liveBlurs(WidgetTester tester) => {for (final l in _layers(tester).whereType<BackdropFilterLayer>()) l.backdropKey ?? l}.length;
+int liveBlurs(WidgetTester tester) => {
+      for (final layer in _layers(tester))
+        if (layer case BackdropFilterLayer(:final backdropKey) || RedrawnBlurLayer(:final backdropKey, copiesScreen: true))
+          backdropKey ?? layer,
+    }.length;
 
 /// Glass on screen that blurs a second drawing of what is behind it, without
 /// any copy of the screen.
-int redrawnBlurs(WidgetTester tester) => _layers(tester).whereType<RedrawnBlurLayer>().length;
+int redrawnBlurs(WidgetTester tester) => _layers(tester).whereType<RedrawnBlurLayer>().where((l) => !l.copiesScreen).length;
 
 Iterable<Layer> _layers(WidgetTester tester) sync* {
   Iterable<Layer> below(Layer? layer) sync* {

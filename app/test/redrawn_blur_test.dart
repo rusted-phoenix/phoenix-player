@@ -33,7 +33,7 @@ void main() {
   Widget glass({required bool redrawn, BackdropKey? sharedKey}) => ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: redrawn
-            ? PhoenixRedrawnBlur(filter: smaller, reach: reach, backdropKey: sharedKey)
+            ? PhoenixRedrawnBlur(filter: filter, smaller: smaller, reach: reach, backdropKey: sharedKey)
             : BackdropFilter(filter: filter, backdropGroupKey: sharedKey, child: const SizedBox.expand()),
       );
 
@@ -80,13 +80,13 @@ void main() {
     return differences[differences.length - 1 - stray];
   }
 
-  Future<void> looksTheSame(WidgetTester tester, Widget Function({required bool redrawn}) page, {int except = 0}) async {
+  Future<void> looksTheSame(WidgetTester tester, Widget Function({required bool redrawn}) page, {int except = 0, int? within}) async {
     await show(tester, const SizedBox());
     await show(tester, page(redrawn: false));
     final real = await picture(tester);
     await show(tester, const SizedBox());
     await show(tester, page(redrawn: true));
-    expect(apart(real, await picture(tester), except: except, stray: stray), lessThanOrEqualTo(tolerance));
+    expect(apart(real, await picture(tester), except: except, stray: stray), lessThanOrEqualTo(within ?? tolerance));
   }
 
   /// Coloured tiles, each in a layer of its own, like the posters of a grid.
@@ -231,8 +231,7 @@ void main() {
             child: ClipRRect(borderRadius: BorderRadius.circular(30), child: RepaintBoundary(child: tiles())),
           ),
         ),
-    // (The app has none where Impeller draws, which gives it the wrong corners.)
-    if (!impeller) 'a real backdrop filter': () => Stack(
+    'a real backdrop filter': () => Stack(
           fit: StackFit.expand,
           children: [
             tiles(),
@@ -250,6 +249,10 @@ void main() {
             ),
           ],
         ),
+    // What Android does at the end of a list; a shader where Impeller draws.
+    'a list that is stretched': () => StretchEffect(axis: Axis.vertical, stretchStrength: 0.3, child: tiles()),
+    'a list that is stretched the other way': () =>
+        StretchEffect(axis: Axis.vertical, stretchStrength: -0.3, child: tiles()),
     'a follower of another box': () {
       final link = LayerLink();
       return Stack(
@@ -268,12 +271,85 @@ void main() {
   };
   for (final MapEntry(key: name, value: page) in behind.entries) {
     testWidgets('over $name', (tester) async {
+      // The first one loads its shader.
+      await show(tester, page());
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await looksTheSame(
         tester,
         ({required redrawn}) => under(ColoredBox(color: const Color(0xFF446688), child: page()), glass(redrawn: redrawn)),
       );
     });
   }
+
+  testWidgets('in a list that is stretched, together with what is behind it', (tester) async {
+    Widget page({required bool redrawn}) =>
+        StretchEffect(axis: Axis.vertical, stretchStrength: 0.3, child: under(tiles(), glass(redrawn: redrawn)));
+    await show(tester, page(redrawn: false));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await looksTheSame(tester, page);
+  });
+
+  testWidgets('over glass with a stretched list behind it that is itself out of reach', (tester) async {
+    Widget page({required bool redrawn}) => Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(color: Color(0xFFE0E040)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: 60,
+                height: 300,
+                child: ClipRect(child: StretchEffect(axis: Axis.vertical, stretchStrength: 0.3, child: tiles())),
+              ),
+            ),
+            Positioned(left: 0, top: 40, right: 0, height: 80, child: glass(redrawn: redrawn)),
+            Positioned(left: 245, top: 60, right: 0, height: 120, child: glass(redrawn: redrawn)),
+          ],
+        );
+    await looksTheSame(tester, page);
+    expect(tester.layers.whereType<RedrawnBlurLayer>().map((l) => l.copiesScreen), [true, true]);
+  });
+
+  testWidgets('more than three on top of each other: the next ones copy the screen, not everything twice', (tester) async {
+    // Each draws all that is below again, with the glass there and what is below that.
+    Widget page({required bool redrawn}) => Stack(
+          fit: StackFit.expand,
+          children: [
+            tiles(),
+            for (var i = 0; i < 5; i++)
+              Positioned(left: 20.0 + 15 * i, top: 40.0 + 15 * i, width: 160, height: 90, child: glass(redrawn: redrawn)),
+          ],
+        );
+    // What little each is off adds up.
+    await looksTheSame(tester, page, within: math.max(tolerance, 8));
+    final all = tester.layers.whereType<RedrawnBlurLayer>();
+    expect([for (final glass in all) glass.copiesScreen], [false, false, false, true, true]);
+  });
+
+  testWidgets('at the edges of a list that is stretched with it', (tester) async {
+    Widget page({required bool redrawn}) => ColoredBox(
+          color: const Color(0xFFFFFFFF),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(60, 80, 80, 60),
+            child: StretchEffect(axis: Axis.vertical, stretchStrength: 0.1, child: under(tiles(), glass(redrawn: redrawn))),
+          ),
+        );
+    await show(tester, page(redrawn: false));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await looksTheSame(tester, page);
+    // Skia, which draws no such glass in the app, ends the list elsewhere.
+  }, skip: !impeller);
+
+  testWidgets('it copies the screen only while the list behind it is stretched', (tester) async {
+    Widget page(double strength) => under(
+          StretchEffect(axis: Axis.vertical, stretchStrength: strength, child: tiles()),
+          under(const SizedBox(), glass(redrawn: true)),
+        );
+    for (final (strength, copies) in const [(0.0, false), (0.2, true), (-0.1, true), (0.0, false)]) {
+      await show(tester, page(strength));
+      expect(tester.layers.whereType<RedrawnBlurLayer>().single.copiesScreen, copies, reason: 'stretched by $strength');
+    }
+  });
 
   testWidgets('while it fades in: a blur sees only what is in its own fade', (tester) async {
     await looksTheSame(
@@ -292,6 +368,69 @@ void main() {
         ),
       ),
     );
+  });
+
+  testWidgets('over the edge of what fades with it, with nothing around that', (tester) async {
+    await looksTheSame(
+      tester,
+      ({required redrawn}) => ColoredBox(
+        color: const Color(0xFFFFFFFF),
+        child: Opacity(
+          opacity: 0.8,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned(left: 100, top: 60, width: 120, height: 90, child: tiles()),
+              Positioned(left: 60, top: 110, width: 100, height: 80, child: glass(redrawn: redrawn)),
+              Positioned(left: 190, top: 40, width: 90, height: 60, child: glass(redrawn: redrawn)),
+            ],
+          ),
+        ),
+      ),
+    );
+  });
+
+  testWidgets('at the edge of the screen while it fades in with what is behind it', (tester) async {
+    tester.view
+      ..physicalSize = const Size(300, 300)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await looksTheSame(
+      tester,
+      ({required redrawn}) => Opacity(
+        opacity: 0.6,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            tiles(),
+            Positioned(right: 0, bottom: 0, width: 200, height: 70, child: glass(redrawn: redrawn)),
+          ],
+        ),
+      ),
+    );
+  });
+
+  testWidgets('that moves within what fades with it', (tester) async {
+    Widget page(Rect at, {required bool redrawn}) => ColoredBox(
+          color: const Color(0xFFFFFFFF),
+          child: Opacity(
+            opacity: 0.8,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned(left: 100, top: 60, width: 60, height: 90, child: tiles()),
+                Positioned.fromRect(rect: at, child: glass(redrawn: redrawn)),
+              ],
+            ),
+          ),
+        );
+    const at = Rect.fromLTRB(20, 80, 280, 130);
+    await show(tester, page(at, redrawn: false));
+    final real = await picture(tester);
+    await show(tester, const SizedBox());
+    await show(tester, page(const Rect.fromLTRB(230, 80, 290, 130), redrawn: true));
+    await show(tester, page(at, redrawn: true));
+    expect(apart(real, await picture(tester), stray: stray), lessThanOrEqualTo(tolerance));
   });
 
   testWidgets('on a page that fades in with everything on it', (tester) async {
@@ -327,7 +466,7 @@ void main() {
             height: 70,
             child: Stack(
               fit: StackFit.expand,
-              children: [PhoenixRedrawnBlur(filter: smaller, reach: reach, backdropKey: sharedKey), const ColoredBox(color: Color(0x88FFFFFF))],
+              children: [PhoenixRedrawnBlur(filter: filter, smaller: smaller, reach: reach, backdropKey: sharedKey), const ColoredBox(color: Color(0x88FFFFFF))],
             ),
           );
       await show(tester, const SizedBox());
@@ -517,7 +656,7 @@ void main() {
   });
 
   testWidgets('switched off it draws nothing, and comes back', (tester) async {
-    Widget page({required bool on}) => under(tiles(), PhoenixRedrawnBlur(filter: smaller, reach: reach, enabled: on));
+    Widget page({required bool on}) => under(tiles(), PhoenixRedrawnBlur(filter: filter, smaller: smaller, reach: reach, enabled: on));
     await show(tester, tiles());
     final bare = await picture(tester);
     await show(tester, page(on: false));

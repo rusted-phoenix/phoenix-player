@@ -20,6 +20,7 @@ class PhoenixRedrawnBlur extends LeafRenderObjectWidget {
   const PhoenixRedrawnBlur({
     super.key,
     required this.filter,
+    required this.smaller,
     required this.reach,
     this.enabled = true,
     this.backdropKey,
@@ -49,9 +50,11 @@ class PhoenixRedrawnBlur extends LeafRenderObjectWidget {
   /// when Impeller draws it (`kKernelRadiusPerSigma`).
   static double reachOf(double sigma) => (_used(sigma) * math.sqrt(3)).ceilToDouble();
 
-  /// The blur of the second drawing (see [smallerSigma]), and what else happens
-  /// to its colours.
+  /// The blur, and what else happens to the colours.
   final ui.ImageFilter filter;
+
+  /// The same for the second drawing (see [smallerSigma]).
+  final ui.ImageFilter smaller;
 
   /// What is further away from this box than this does not show in its blur (see
   /// [reachOf]).
@@ -65,12 +68,13 @@ class PhoenixRedrawnBlur extends LeafRenderObjectWidget {
   final BackdropKey? backdropKey;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderRedrawnBlur(filter, reach, enabled, backdropKey);
+  RenderObject createRenderObject(BuildContext context) => _RenderRedrawnBlur(filter, smaller, reach, enabled, backdropKey);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
     (renderObject as _RenderRedrawnBlur)
       ..filter = filter
+      ..smaller = smaller
       ..reach = reach
       ..enabled = enabled
       ..backdropKey = backdropKey;
@@ -78,12 +82,19 @@ class PhoenixRedrawnBlur extends LeafRenderObjectWidget {
 }
 
 class _RenderRedrawnBlur extends RenderBox {
-  _RenderRedrawnBlur(this._filter, this._reach, this._enabled, this._backdropKey);
+  _RenderRedrawnBlur(this._filter, this._smaller, this._reach, this._enabled, this._backdropKey);
 
   ui.ImageFilter _filter;
   set filter(ui.ImageFilter value) {
     if (value == _filter) return;
     _filter = value;
+    markNeedsPaint();
+  }
+
+  ui.ImageFilter _smaller;
+  set smaller(ui.ImageFilter value) {
+    if (value == _smaller) return;
+    _smaller = value;
     markNeedsPaint();
   }
 
@@ -129,6 +140,7 @@ class _RenderRedrawnBlur extends RenderBox {
     final layer = _blur.layer ??= RedrawnBlurLayer();
     layer
       ..filter = _filter
+      ..smaller = _smaller
       ..reach = _reach
       ..backdropKey = _backdropKey
       ..area = offset & size;
@@ -170,20 +182,23 @@ class _OpaquePageLayer extends ContainerLayer {
 /// Draws what lies below it in the layer tree again, as far as it shows in
 /// [area], under [filter].
 class RedrawnBlurLayer extends Layer {
-  /// What [PhoenixRedrawnBlur.filter] does.
-  late ui.ImageFilter _filter;
-  set filter(ui.ImageFilter value) {
-    _filter = value;
+  /// See [PhoenixRedrawnBlur.filter].
+  late ui.ImageFilter filter;
+
+  /// See [PhoenixRedrawnBlur.smaller].
+  late ui.ImageFilter _smaller;
+  set smaller(ui.ImageFilter value) {
+    _smaller = value;
     _blurred = null;
   }
 
-  /// [filter] and then the way back to full size from a drawing that is smaller
+  /// [smaller] and then the way back to full size from a drawing that is smaller
   /// towards [corner]. The same object as long as neither changes.
   ui.ImageFilter _blurAndEnlarge(Offset corner) {
     if (_blurred case (final at, final filter) when at == corner) return filter;
     final filter = ui.ImageFilter.compose(
       outer: ui.ImageFilter.matrix(_sized(1 / PhoenixRedrawnBlur.scale, corner).storage, filterQuality: FilterQuality.low),
-      inner: _filter,
+      inner: _smaller,
     );
     _blurred = (corner, filter);
     return filter;
@@ -200,11 +215,31 @@ class RedrawnBlurLayer extends Layer {
   /// The glass, in the coordinates of the layer it is in.
   Rect area = Rect.zero;
 
+  /// A picture that is as large as [rect] and has nothing in it.
+  ui.Picture _cleared(Rect rect) {
+    if (_nothing case (final last, final nothing) when last == rect) return nothing;
+    _nothing?.$2.dispose();
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawRect(rect, Paint()..blendMode = BlendMode.clear);
+    final nothing = recorder.endRecording();
+    _nothing = (rect, nothing);
+    return nothing;
+  }
+
+  (Rect, ui.Picture)? _nothing;
+
   /// See [PhoenixRedrawnBlur.reach].
   double reach = 0;
 
   /// What the picture in [engineLayer] was made of.
   List<_Step> _drawn = const [];
+
+  /// The real thing, for what can't be drawn a second time.
+  final _real = LayerHandle<BackdropFilterLayer>();
+
+  /// Whether it had to be a real backdrop filter in the last frame, with a copy
+  /// of the screen.
+  bool get copiesScreen => _real.layer != null;
 
   /// Pictures that begin further away than this never show in the glass: far
   /// more than the largest live blur and the largest shadow reach. (A picture
@@ -217,7 +252,17 @@ class RedrawnBlurLayer extends Layer {
 
   @override
   void addToScene(ui.SceneBuilder builder) {
-    final steps = _Steps(this).list;
+    final _Steps(list: steps, :forReal) = _Steps(this);
+    if (forReal) {
+      _drawn = const [];
+      engineLayer = null;
+      (_real.layer ??= BackdropFilterLayer())
+        ..filter = filter
+        ..backdropKey = backdropKey
+        ..addToScene(builder);
+      return;
+    }
+    _real.layer = null;
     // The same picture as in the last frame stays the same layer: iPhones and
     // Macs draw only the part of the screen again that has new layers.
     if (engineLayer != null && listEquals(steps, _drawn)) {
@@ -226,6 +271,13 @@ class RedrawnBlurLayer extends Layer {
     }
     _drawn = steps;
     engineLayer = steps.isEmpty ? null : _draw(steps, builder);
+  }
+
+  @override
+  void dispose() {
+    _real.layer = null;
+    _nothing?.$2.dispose();
+    super.dispose();
   }
 
   static ui.EngineLayer _draw(List<_Step> steps, ui.SceneBuilder builder) {
@@ -263,8 +315,6 @@ class RedrawnBlurLayer extends Layer {
         (_Do.imageFilter, final ui.ImageFilter filter, final Offset by, _) => builder.pushImageFilter(filter, offset: by),
         (_Do.shaderMask, final Shader shader, final Rect mask, final BlendMode blend) =>
           builder.pushShaderMask(shader, mask, blend),
-        (_Do.backdropFilter, final ui.ImageFilter filter, final BlendMode blend, _) =>
-          builder.pushBackdropFilter(filter, blendMode: blend),
         _ => throw StateError('$step'),
       };
 }
@@ -282,7 +332,6 @@ enum _Do {
   colorFilter,
   imageFilter,
   shaderMask,
-  backdropFilter,
 }
 
 /// One call to the scene builder and what it is given.
@@ -292,8 +341,6 @@ typedef _Step = (_Do, Object?, Object?, Object?);
 /// shows in its blur, and a picture that begins in [far] may.
 class _Needed {
   const _Needed(this.near, this.far);
-
-  static const everything = _Needed(Rect.largest, Rect.largest);
 
   final Rect near;
   final Rect far;
@@ -308,16 +355,30 @@ class _Needed {
 /// filter. The layers and their pictures stay as they are in the frame's own
 /// scene.
 class _Steps {
-  _Steps(this.glass) {
+  _Steps(this.glass, [this._above = 0]) {
     _blur();
-    if (!_draws) list.clear();
+    if (!_draws || forReal) list.clear();
   }
 
   final RedrawnBlurLayer glass;
   final list = <_Step>[];
 
+  /// How many glasses this one shows in, one on the other.
+  final int _above;
+
+  /// As many are drawn again on top of each other. Each one more would double
+  /// what is drawn: all that is below it, and that once more in the glass there.
+  static const _most = 3;
+
   /// Whether there is anything to blur.
   bool _draws = false;
+
+  /// Whether what is behind [glass] isn't to be drawn a second time: there is
+  /// too much glass in it, or something that would look different. An image
+  /// filter may depend on all it is given, and Impeller would give it only what
+  /// is near the glass: Android stretches a list that is pulled past its end
+  /// with a shader. A real backdrop filter would get the wrong corners.
+  bool forReal = false;
 
   /// The layers [glass] is in, up to the one that holds all it sees.
   final _around = <ContainerLayer>[];
@@ -346,11 +407,27 @@ class _Steps {
     if (all == null) {
       _add(_around.last, needed);
     } else {
+      _empty(all, out, fromScreen);
       _addChildren(all, needed);
     }
     list
       ..add(_pop)
       ..add(_pop);
+  }
+
+  /// Makes the second drawing as large as the picture Impeller makes of [group],
+  /// which is empty up to the edges of the screen. (That of a list being
+  /// stretched ends where the list does.) Otherwise it would end where what is
+  /// in it does, and the blur would carry on the last colours.
+  void _empty(ContainerLayer group, Matrix4 out, Matrix4 fromScreen) {
+    if (group is _OpaquePageLayer || group is ImageFilterLayer) return;
+    if (glass.owner case RenderView(paintBounds: final screen)) {
+      final sees = glass.area.inflate(glass.reach).intersect(MatrixUtils.transformRect(fromScreen, screen));
+      list
+        ..add((_Do.transform, out, null, null))
+        ..add((_Do.picture, glass._cleared(sees), false, false))
+        ..add(_pop);
+    }
   }
 
   /// From the coordinates of [glass] to those that the last one of [layers] is
@@ -398,9 +475,11 @@ class _Steps {
         final key = glass.backdropKey;
         if (identical(layer, glass) || (key != null && layer.backdropKey == key)) return false;
         if (!layer.area.overlaps(needed.near)) return true;
-        final below = _Steps(layer).list;
-        if (below.isNotEmpty) _draws = true;
-        list.addAll(below);
+        if (_above + 1 == _most) return _giveUp();
+        final below = _Steps(layer, _above + 1);
+        if (below.forReal) return _giveUp();
+        if (below.list.isNotEmpty) _draws = true;
+        list.addAll(below.list);
         return true;
       case PictureLayer(:final picture?):
         if (!layer.canvasBounds.overlaps(needed.far)) return true;
@@ -426,15 +505,11 @@ class _Steps {
         list.add((_Do.colorFilter, colorFilter, null, null));
       case ShaderMaskLayer(:final shader?, :final maskRect?, :final blendMode?):
         list.add((_Do.shaderMask, shader, maskRect, blendMode));
-      case BackdropFilterLayer(:final filter?):
-        list.add((_Do.backdropFilter, filter, layer.blendMode, null));
+      case ImageFilterLayer() || BackdropFilterLayer():
+        return _giveUp();
       case OpacityLayer(:final alpha?, :final offset):
         list.add((_Do.opacity, alpha, offset, null));
         return _inside(layer, needed.shift(-offset));
-      case ImageFilterLayer(:final imageFilter?, :final offset):
-        list.add((_Do.imageFilter, imageFilter, offset, null));
-        // The filter may move what is in it to anywhere.
-        return _inside(layer, _Needed.everything);
       case ContainerLayer(firstChild: null):
         return true;
       case ContainerLayer(:final firstChild) when layer is OffsetLayer || layer is LeaderLayer || layer is FollowerLayer:
@@ -450,6 +525,11 @@ class _Steps {
         return true;
     }
     return _inside(layer as ContainerLayer, needed);
+  }
+
+  bool _giveUp() {
+    forReal = true;
+    return false;
   }
 
   bool _inside(ContainerLayer layer, _Needed needed) {
