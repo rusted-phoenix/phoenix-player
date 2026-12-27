@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/phoenix_frost_backdrop.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
+import '../theme/phoenix_melting_art.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 import '../../features/diagnostics/application/error_report.dart';
@@ -367,40 +368,27 @@ class MobileHeroArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Own layer: scrolling moves the masked art instead of re-masking it.
+    const nothing = PhoenixMeltingArt(image: null, shown: 0);
+    // Own layer: scrolling moves the art instead of painting it again. It loads
+    // and fades in like a [PhoenixNetworkImage].
     return RepaintBoundary(
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) => const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: [0.0, 0.6, 0.86, 1.0],
-          colors: [Color(0xFF000000), Color(0xFF000000), Color(0x8C000000), Color(0x00000000)],
-        ).createShader(rect),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            PhoenixNetworkImage(
-              imageUrl: url,
-              memCacheWidth: memCacheWidth,
-              errorWidget: (_, _, _) => const SizedBox.shrink(),
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0.0, 0.35, 0.75, 1.0],
-                  colors: [
-                    Color(0x80070709),
-                    Color(0x00070709),
-                    Color(0x99070709),
-                    Color(0xCC070709),
-                  ],
-                ),
-              ),
-            ),
-          ],
+      child: Semantics(
+        image: true,
+        child: Image(
+          key: ValueKey((url, memCacheWidth)),
+          image: PhoenixNetworkImage.provider(url, memCacheWidth),
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => nothing,
+          frameBuilder: (_, art, frame, atOnce) {
+            if (frame == null || art is! RawImage) return nothing;
+            if (atOnce) return PhoenixMeltingArt(image: art.image, shown: 1);
+            return TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: phoenixImageFadeIn,
+              curve: Curves.easeIn,
+              builder: (_, shown, _) => PhoenixMeltingArt(image: art.image, shown: shown),
+            );
+          },
         ),
       ),
     );
