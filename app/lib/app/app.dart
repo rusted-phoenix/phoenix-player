@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
-import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -47,6 +46,7 @@ import '../ui/tv/tv_settings_screen.dart';
 import '../ui/tv/tv_show_screen.dart';
 import '../ui/tv/tv_shell.dart';
 import '../ui/tv/tv_watch_next.dart';
+import 'stray_clicks.dart';
 import 'top_route.dart';
 
 export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
@@ -86,7 +86,7 @@ GoRouter createPhoenixRouter(UiMode mode) {
   // edge drag there would close the video instead of seeking.
   final iosPages = mode == UiMode.mobile && defaultTargetPlatform == TargetPlatform.iOS;
   Page<void> subpage(LocalKey key, Widget child, {bool opaque = true}) => iosPages
-      ? MaterialPage<void>(key: key, child: _OpeningPage(opaque: opaque, child: child))
+      ? MaterialPage<void>(key: key, child: opaque ? PhoenixOpaquePage(child: child) : child)
       : _cinemaTransition(key, child, opaque: opaque);
 
   final branches = <StatefulShellBranch>[
@@ -215,8 +215,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
         ],
       ),
   ];
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/home',
+    observers: [StrayClicks.instance.observer()],
     routes: [
       if (isTv)
         StatefulShellRoute(
@@ -281,49 +282,8 @@ GoRouter createPhoenixRouter(UiMode mode) {
       ),
     ],
   );
-}
-
-/// A page that takes no clicks for a moment after it opened. The second one of a
-/// double-click on a poster would press what is there on the new page, such as
-/// Mark watched.
-class _OpeningPage extends StatefulWidget {
-  const _OpeningPage({required this.opaque, required this.child});
-
-  /// Whether it has a background, so the page below doesn't show through.
-  final bool opaque;
-  final Widget child;
-
-  @override
-  State<_OpeningPage> createState() => _OpeningPageState();
-}
-
-class _OpeningPageState extends State<_OpeningPage> with SingleTickerProviderStateMixin {
-  late final AnimationController _opening = AnimationController(
-    vsync: this,
-    duration: kDoubleTapTimeout,
-    // As long with the system's animations turned off.
-    animationBehavior: AnimationBehavior.preserve,
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _opening
-      ..addStatusListener((_) => setState(() {}))
-      ..forward();
-  }
-
-  @override
-  void dispose() {
-    _opening.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final page = AbsorbPointer(absorbing: !_opening.isCompleted, child: widget.child);
-    return widget.opaque ? PhoenixOpaquePage(child: page) : page;
-  }
+  StrayClicks.instance.watch(router);
+  return router;
 }
 
 /// Crisp, restrained fade + subtle 14px glide (no heavy full-screen scale).
@@ -332,7 +292,7 @@ CustomTransitionPage<void> _cinemaTransition(LocalKey key, Widget child, {bool o
     key: key,
     transitionDuration: const Duration(milliseconds: 220),
     reverseTransitionDuration: const Duration(milliseconds: 160),
-    child: _OpeningPage(opaque: opaque, child: child),
+    child: opaque ? PhoenixOpaquePage(child: child) : child,
     transitionsBuilder: (_, animation, _, child) {
       final fade = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
       final slide = Tween<Offset>(

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../features/player/presentation/player_screen.dart';
@@ -933,19 +934,14 @@ class _EpisodeRow extends StatefulWidget {
 
 class _EpisodeRowState extends State<_EpisodeRow> {
   bool _hovered = false;
-  DateTime? _lastTap;
+  final _clicks = DoubleClicks();
 
-  /// Own double-click detection (like torrent rows): GestureDetector.onDoubleTap
-  /// would delay every single click by the double-tap timeout.
   void _handleTap() {
-    final now = DateTime.now();
-    if (_lastTap != null && now.difference(_lastTap!) < const Duration(milliseconds: 350)) {
-      _lastTap = null;
+    if (_clicks.isSecond) {
       widget.onDoubleTap();
-      return;
+    } else {
+      widget.onTap();
     }
-    _lastTap = now;
-    widget.onTap();
   }
 
   @override

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
 import '../theme/phoenix_frost_backdrop.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
@@ -272,14 +273,19 @@ class MobileSettingsButton extends StatelessWidget {
 /// Back button for pushed phone screens: pops, or goes Home when there is
 /// nothing to pop (never throws on an empty stack).
 class MobileBackButton extends StatelessWidget {
-  const MobileBackButton({super.key});
+  const MobileBackButton({super.key, this.onTap});
+
+  /// What to do instead.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return MobileRoundButton(
-      icon: Icons.chevron_left_rounded,
-      tooltip: context.l10n.back,
-      onTap: () => popOrGoHome(context),
+    return ClickTarget.back(
+      child: MobileRoundButton(
+        icon: Icons.chevron_left_rounded,
+        tooltip: context.l10n.back,
+        onTap: onTap ?? () => popOrGoHome(context),
+      ),
     );
   }
 }

@@ -9,10 +9,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:nativeapi/nativeapi.dart' as na show DisplayManager;
 import 'package:window_manager/window_manager.dart';
 
+import '../../app/stray_clicks.dart';
 import '../../src/rust/api/store.dart' as store;
 import '../mobile/mobile_glass_header.dart';
 import '../mobile/mobile_widgets.dart'
-    show MobilePageTitle, MobileRoundButton, kMobilePagePadding, kMobileTopBarHeight;
+    show MobileBackButton, MobilePageTitle, MobileRoundButton, kMobilePagePadding, kMobileTopBarHeight;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_focus.dart';
@@ -282,18 +283,20 @@ class _PhoenixBackButtonState extends State<PhoenixBackButton> {
   @override
   Widget build(BuildContext context) {
     // The whole island is the button, not only the label inside it.
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      child: PhoenixIsland(
-        children: [
-          PhoenixTextButton(
-            icon: Icons.chevron_left_rounded,
-            label: widget.label ?? context.l10n.back,
-            tooltip: widget.tooltip,
-            onTap: widget.onTap,
-          ),
-        ],
+    return ClickTarget.back(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: PhoenixIsland(
+          children: [
+            PhoenixTextButton(
+              icon: Icons.chevron_left_rounded,
+              label: widget.label ?? context.l10n.back,
+              tooltip: widget.tooltip,
+              onTap: widget.onTap,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -361,10 +364,12 @@ class DesktopDetailTopBar extends StatelessWidget {
             // TV: the remote's Back key does this, and a button up here would
             // only be one more stop for the D-pad.
             if (!isTvUi)
-              MobileRoundButton(
-                icon: Icons.chevron_left_rounded,
-                tooltip: backLabel,
-                onTap: onBack,
+              ClickTarget.back(
+                child: MobileRoundButton(
+                  icon: Icons.chevron_left_rounded,
+                  tooltip: backLabel,
+                  onTap: onBack,
+                ),
               ),
             if (title != null) ...[
               if (!isTvUi) const SizedBox(width: 14),
@@ -462,7 +467,7 @@ class DesktopSubpage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 4),
             child: Row(
               children: [
-                MobileRoundButton(icon: Icons.chevron_left_rounded, tooltip: context.l10n.back, onTap: onBack),
+                MobileBackButton(onTap: onBack),
                 const SizedBox(width: 14),
                 Expanded(child: MobilePageTitle(title)),
               ],

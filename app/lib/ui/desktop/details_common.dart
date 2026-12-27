@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
@@ -1218,7 +1219,7 @@ class _TorrentRowState extends State<_TorrentRow> {
   bool _hovered = false;
   bool _copied = false;
   Timer? _copiedTimer;
-  DateTime? _lastTap;
+  final _clicks = DoubleClicks();
 
   @override
   void dispose() {
@@ -1237,14 +1238,11 @@ class _TorrentRowState extends State<_TorrentRow> {
 
   void _handleTap() {
     if (widget.tooBig) return;
-    final now = DateTime.now();
-    if (_lastTap != null && now.difference(_lastTap!) < const Duration(milliseconds: 350)) {
-      _lastTap = null;
+    if (_clicks.isSecond) {
       widget.onDoubleTap();
-      return;
+    } else {
+      widget.onTap();
     }
-    _lastTap = now;
-    widget.onTap();
   }
 
   @override

@@ -42,7 +42,8 @@ also its release notes on GitHub.
 - Without a network, pages say to check your internet connection. They used to show a technical message with a web address, which for an addon could include your personal key.
 - Keyboards no longer change what you type into Settings (addon addresses, keys and names), or into the search on Android TV with the TV's own keyboard, where "severa" became "several".
 - Series that came from Trakt no longer say "0 seasons" in Favorites and Watched on Windows and macOS.
-- A double-click or double tap on a poster no longer presses a button of the page it opens. It could mark a movie as watched or add it to Favorites without you noticing.
+- A double-click or double tap on a poster no longer presses a button of the page it opens. It could mark a movie as watched or add it to Favorites without you noticing. The same goes for menus and for the search window, which closed again at once.
+- Windows and macOS: Phoenix follows the double-click speed you set in the system, also for playing an episode or a source with a double-click.
 - An episode whose sources take a while no longer starts by itself when you went on to something else and came back later. A movie from Favorites, Watched or Continue Watching no longer opens over what you did meanwhile, or twice.
 - Favorites and watched titles from Trakt show up even if you leave Settings while the sync runs, for example right after you connected your account. The same goes for an account you signed out of and an emptied cache.
 - Addons imported from a link are no longer lost when you close the import window before it is done.
