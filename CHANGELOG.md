@@ -71,6 +71,7 @@ also its release notes on GitHub.
 - Legacy mode: the year menu of Movies and Series is back once your network is. When Phoenix had started without one, it stayed away until a restart.
 - A title whose sources couldn't be looked up, for example without a network, looks for them again when you open it again. It used to say for three minutes that there were none.
 - Movies and Series no longer end early, or say that nothing was found, when TMDB doesn't answer for a moment. Scrolling on loads the rest.
+- A series whose episodes can't be loaded, for example without a network, no longer says "Finding streams…" on its button. On a TV the page now also says in plain words what is wrong, and the remote starts on **Retry**.
 - Windows and macOS: the blurred background of a page, and the one under the text of Home's big card, no longer stays missing when the graphics card was too busy for a moment.
 
 ## [2.0.1] - 2026-12-26

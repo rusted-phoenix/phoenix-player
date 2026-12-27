@@ -68,7 +68,8 @@ class _NoProgress extends ContinueWatchingNotifier {
 }
 
 /// Opens Home on a tall screen, so every row of a title page is visible.
-/// [rows] fill New releases, Top rated, Hidden gems and Top picks.
+/// [rows] fill New releases, Top rated, Hidden gems and Top picks. While [detailError] has one, the
+/// page of a series can't load.
 Future<GoRouter> pumpTitleApp(
   WidgetTester tester,
   UiMode mode, {
@@ -82,6 +83,7 @@ Future<GoRouter> pumpTitleApp(
   SourceResultsItem sources = emptySourceResults,
   List<EpisodeItem> episodes = const [EpisodeItem(season: 1, episode: 1, title: 'Pilot', overview: '', sources: [])],
   List<String> showGenres = const ['Drama'],
+  Object? Function()? detailError,
   List<Override> extra = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -133,14 +135,18 @@ Future<GoRouter> pumpTitleApp(
         ),
         similarShowsProvider.overrideWith((ref, id) async => [for (final s in titleShows) if (s.imdbId != id) s]),
         showDetailProvider.overrideWith(
-          (ref, id) async => ShowDetail(
-            show_: titleShows.firstWhere((s) => s.imdbId == id),
-            synopsis: 'A compact test series.',
-            genres: showGenres,
-            creators: const [],
-            cast: const [],
-            episodes: episodes,
-          ),
+          (ref, id) async {
+            final error = detailError?.call();
+            if (error != null) throw error;
+            return ShowDetail(
+              show_: titleShows.firstWhere((s) => s.imdbId == id),
+              synopsis: 'A compact test series.',
+              genres: showGenres,
+              creators: const [],
+              cast: const [],
+              episodes: episodes,
+            );
+          },
         ),
         ...extra,
       ],

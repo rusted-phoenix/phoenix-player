@@ -300,7 +300,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     final similar = similarAsync.value ?? const <ShowItem>[];
     final showRail = similar.isNotEmpty || similarAsync.isLoading;
     final l = context.l10n;
-    final playLabel = d == null || loadingSources
+    final playLabel = (d == null && !detail.hasError) || loadingSources
         ? l.findingStreams
         : code == null
             ? l.watchNow

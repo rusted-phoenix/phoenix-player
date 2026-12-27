@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
+import '../../features/diagnostics/presentation/phoenix_error_text.dart';
 import '../../features/player/presentation/player_screen.dart' show PlayRequest;
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
@@ -49,6 +50,7 @@ enum _Pending { none, play, sources }
 class _TvShowScreenState extends ConsumerState<TvShowScreen> {
   final _scroll = ScrollController();
   final _sourcesButton = FocusNode(debugLabel: 'tv-sources-button');
+  final _retryButton = FocusNode(debugLabel: 'tv-retry-button');
   int? _season;
   int? _episodeNum;
   _Pending _pending = _Pending.none;
@@ -74,6 +76,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
   void dispose() {
     _scroll.dispose();
     _sourcesButton.dispose();
+    _retryButton.dispose();
     _sources.dispose();
     super.dispose();
   }
@@ -173,6 +176,8 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
     });
     // No stream to play: the remote starts on Sources (it says why).
     if (!data.loading && selected == null) tvFocusIfNothingFocused(context, _sourcesButton);
+    final notLoaded = detail.hasError && d == null;
+    if (notLoaded) tvFocusIfNothingFocused(context, _retryButton);
 
     PlayRequest request(SourceItem src, {bool resume = true}) {
       final hash = extractInfoHash(src.magnet);
@@ -312,7 +317,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
                               TvButton(
                                 autofocus: true,
                                 icon: Icons.play_arrow_rounded,
-                                label: d == null || loadingSources
+                                label: (d == null && !notLoaded) || loadingSources
                                     ? l.findingStreams
                                     : code == null
                                     ? l.play
@@ -368,21 +373,17 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
                       ),
                     ),
                   ),
-                  if (detail.hasError && d == null)
+                  if (notLoaded)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(TvMetrics.detailsInset, 28, TvMetrics.safeRight, 0),
                       child: Row(
                         children: [
                           Flexible(
-                            child: Text(
-                              '${detail.error}',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
-                            ),
+                            child: PhoenixErrorText.error(detail.error!, source: 'show', center: true),
                           ),
                           const SizedBox(width: 16),
                           TvButton(
+                            focusNode: _retryButton,
                             icon: Icons.refresh_rounded,
                             label: l.retry,
                             onPressed: () => ref.invalidate(showDetailProvider(show.imdbId)),
