@@ -173,6 +173,14 @@ void main() {
       expect(redrawnBlurs(tester), 0);
     });
 
+    // Android through OpenGL without a screen of four samples a pixel, as in the emulator: only
+    // what goes through a picture first has smooth edges there, and the copy brings that along.
+    test('copies the screen where the screen itself would have jagged edges', () {
+      expect(redrawsBlur(impeller: true, smoothScreen: true), isTrue);
+      expect(redrawsBlur(impeller: true, smoothScreen: false), isFalse);
+      expect(redrawsBlur(impeller: false, smoothScreen: true), isFalse);
+    });
+
     testWidgets('on frost has no blur of either kind', (tester) async {
       redrawBlurs();
       await tester.pumpWidget(

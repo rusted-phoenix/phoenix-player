@@ -46,7 +46,19 @@ const _forceImpellerBlur = bool.fromEnvironment('PHOENIX_IMPELLER_BLUR');
 /// Whether live glass is a [PhoenixRedrawnBlur]: where Impeller really draws.
 /// Skia (Windows, Android TVs, tests) copies no more than the glass needs, so
 /// there it stays a [BackdropFilter].
-bool get phoenixRedrawsBlur => debugPhoenixRedrawsBlur ?? ui.ImageFilter.isShaderFilterSupported;
+bool get phoenixRedrawsBlur =>
+    debugPhoenixRedrawsBlur ??
+    redrawsBlur(impeller: ui.ImageFilter.isShaderFilterSupported, smoothScreen: phoenixSmoothScreen);
+
+/// Whether what is drawn straight onto the screen has smooth edges. Everywhere but on
+/// an Android device that draws through OpenGL and offers no screen with several samples
+/// a pixel, as the emulator (asked at startup, `detectDevice`).
+bool phoenixSmoothScreen = true;
+
+/// [phoenixRedrawsBlur] for a renderer and a screen. Without a [smoothScreen] only what
+/// goes through a picture first has smooth edges. The copy a [BackdropFilter] makes takes
+/// the whole page there; without it every poster and every pill would show steps.
+bool redrawsBlur({required bool impeller, required bool smoothScreen}) => impeller && smoothScreen;
 
 /// Set in tests and measurements to choose the kind of live glass.
 bool? debugPhoenixRedrawsBlur;
