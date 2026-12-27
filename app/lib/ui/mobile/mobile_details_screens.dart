@@ -812,8 +812,6 @@ class _MobileHero extends StatelessWidget {
                 if (genres.isNotEmpty)
                   Text(
                     genres.take(3).map((g) => genreLabel(context.l10n, g).toUpperCase()).join('  ·  '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: PhoenixColors.accent,
                       fontSize: PhoenixType.micro,
@@ -1114,7 +1112,7 @@ class _SourceTile extends StatelessWidget {
                     children: [
                       Text(
                         headline,
-                        maxLines: 1,
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
@@ -1125,8 +1123,6 @@ class _SourceTile extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         resumable ? '$stats  ·  ${context.l10n.atTime(formatTimestamp(p!.positionSecs))}' : stats,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: resumable ? PhoenixColors.accent : PhoenixColors.textMuted,
                           fontSize: PhoenixType.small,
@@ -1213,7 +1209,7 @@ class _MobileEpisodeCard extends StatelessWidget {
                         children: [
                           Text(
                             '$code · ${episode.title.isEmpty ? context.l10n.episodeNumber(episode.episode) : episode.title}',
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: watched ? PhoenixColors.textSecondary : Colors.white,

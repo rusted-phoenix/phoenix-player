@@ -157,8 +157,6 @@ class _CollapsibleCategory extends StatelessWidget {
                         children: [
                           Text(
                             section.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: PhoenixColors.textPrimary,
                               fontSize: PhoenixType.bodyLarge,
@@ -169,8 +167,6 @@ class _CollapsibleCategory extends StatelessWidget {
                             const SizedBox(height: 2),
                             Text(
                               description,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: PhoenixColors.textMuted,
                                 fontSize: PhoenixType.small,

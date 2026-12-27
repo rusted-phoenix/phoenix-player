@@ -10,6 +10,7 @@ import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
@@ -749,23 +750,20 @@ class _EpisodesSection extends StatelessWidget {
                         details: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  [
-                                    episodeCode(ep.season, ep.episode),
-                                    if (aired != null) l.airedOn(aired).toUpperCase(),
-                                  ].join('  ·  '),
-                                  style: detailsEyebrowStyle,
-                                ),
-                              ),
-                              _WatchedStatusPill(
-                                watched: epWatched,
-                                showUnwatchedLabel: true,
-                                onTap: () => onToggleEpisodeWatched(ep),
-                              ),
-                            ],
+                          PhoenixBesideOrBelow(
+                            lines: null,
+                            name: Text(
+                              [
+                                episodeCode(ep.season, ep.episode),
+                                if (aired != null) l.airedOn(aired).toUpperCase(),
+                              ].join('  ·  '),
+                              style: detailsEyebrowStyle,
+                            ),
+                            actions: _WatchedStatusPill(
+                              watched: epWatched,
+                              showUnwatchedLabel: true,
+                              onTap: () => onToggleEpisodeWatched(ep),
+                            ),
                           ),
                           const SizedBox(height: 7),
                           Text(
@@ -854,8 +852,8 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            height: 24,
-            padding: EdgeInsets.symmetric(horizontal: showPill ? 8.5 : 5),
+            constraints: const BoxConstraints(minHeight: 24),
+            padding: EdgeInsets.symmetric(horizontal: showPill ? 8.5 : 5, vertical: 2),
             decoration: BoxDecoration(
               color: watched
                   ? (_hovered ? const Color(0x3D34C759) : const Color(0x2834C759))
@@ -885,15 +883,17 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
                 ),
                 if (showPill) ...[
                   const SizedBox(width: 4),
-                  Text(
-                    watched ? context.l10n.watched : context.l10n.markWatched,
-                    style: TextStyle(
-                      color: watched
-                          ? PhoenixColors.healthyGreen
-                          : (_hovered ? PhoenixColors.textPrimary : PhoenixColors.textSecondary),
-                      fontSize: PhoenixType.caption,
-                      fontWeight: watched ? FontWeight.w700 : FontWeight.w500,
-                      letterSpacing: watched ? 0.15 : 0,
+                  Flexible(
+                    child: Text(
+                      watched ? context.l10n.watched : context.l10n.markWatched,
+                      style: TextStyle(
+                        color: watched
+                            ? PhoenixColors.healthyGreen
+                            : (_hovered ? PhoenixColors.textPrimary : PhoenixColors.textSecondary),
+                        fontSize: PhoenixType.caption,
+                        fontWeight: watched ? FontWeight.w700 : FontWeight.w500,
+                        letterSpacing: watched ? 0.15 : 0,
+                      ),
                     ),
                   ),
                 ],
@@ -997,98 +997,108 @@ class _EpisodeRowState extends State<_EpisodeRow> {
         onTap: _handleTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           decoration: BoxDecoration(color: bgColor, border: leftBorder),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 26,
-                // Four digits or large text: smaller rather than on two lines.
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    e.episode.toString().padLeft(2, '0'),
-                    style: TextStyle(
-                      color: active
-                          ? PhoenixColors.accent
-                          : watched
-                              ? const Color(0xB834C759)
-                              : PhoenixColors.textDim,
-                      fontSize: PhoenixType.small,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+          // Large text puts date and mark under the title.
+          child: PhoenixBesideOrBelow(
+            nameWidth: 34 + MediaQuery.textScalerOf(context).scale(64),
+            gap: 10,
+            belowAtEnd: true,
+            name: Row(
+              children: [
+                SizedBox(
+                  width: 26,
+                  // Four digits or large text: smaller rather than on two lines.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      e.episode.toString().padLeft(2, '0'),
+                      style: TextStyle(
+                        color: active
+                            ? PhoenixColors.accent
+                            : watched
+                            ? const Color(0xB834C759)
+                            : PhoenixColors.textDim,
+                        fontSize: PhoenixType.small,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  e.title.isEmpty ? context.l10n.episodeNumber(e.episode) : e.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: active
-                        ? (watched ? const Color(0xFFD2E5D8) : Colors.white)
-                        : watched
-                            ? const Color(0x99A1A6B2)
-                            : PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.body,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                    decoration: watched ? TextDecoration.lineThrough : null,
-                    decorationColor: const Color(0x8834C759),
-                    decorationThickness: 1.4,
-                  ),
-                ),
-              ),
-              if (widget.resumeSecs != null) ...[
                 const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: PhoenixColors.accentTint,
-                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                    border: Border.all(color: PhoenixColors.accentDisabled),
+                Expanded(
+                  child: Text(
+                    e.title.isEmpty ? context.l10n.episodeNumber(e.episode) : e.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: active
+                          ? (watched ? const Color(0xFFD2E5D8) : Colors.white)
+                          : watched
+                          ? const Color(0x99A1A6B2)
+                          : PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.body,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      decoration: watched ? TextDecoration.lineThrough : null,
+                      decorationColor: const Color(0x8834C759),
+                      decorationThickness: 1.4,
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.history_rounded, size: 11, color: PhoenixColors.accent),
-                      const SizedBox(width: 3),
-                      Text(
-                        formatTimestamp(widget.resumeSecs!),
-                        style: const TextStyle(
-                          color: PhoenixColors.accent,
-                          fontSize: PhoenixType.micro,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ],
+            ),
+            actions: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 4,
+              children: [
+                if (widget.resumeSecs != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: PhoenixColors.accentTint,
+                      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                      border: Border.all(color: PhoenixColors.accentDisabled),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.history_rounded, size: 11, color: PhoenixColors.accent),
+                        const SizedBox(width: 3),
+                        Text(
+                          formatTimestamp(widget.resumeSecs!),
+                          style: const TextStyle(
+                            color: PhoenixColors.accent,
+                            fontSize: PhoenixType.micro,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
+                if (aired != null)
+                  Text(
+                    aired,
+                    style: TextStyle(
+                      color: watched ? PhoenixColors.textDim : PhoenixColors.textMuted,
+                      fontSize: PhoenixType.caption,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                _WatchedStatusPill(
+                  watched: watched,
+                  parentHovered: _hovered,
+                  tvFocusable: false,
+                  onTap: widget.onToggleWatched,
                 ),
               ],
-              if (aired != null) ...[
-                const SizedBox(width: 10),
-                Text(
-                  aired,
-                  style: TextStyle(
-                    color: watched ? PhoenixColors.textDim : PhoenixColors.textMuted,
-                    fontSize: PhoenixType.caption,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-              const SizedBox(width: 10),
-              _WatchedStatusPill(
-                watched: watched,
-                parentHovered: _hovered,
-                tvFocusable: false,
-                onTap: widget.onToggleWatched,
-              ),
-            ],
+            ),
           ),
         ),
       ),

@@ -13,6 +13,7 @@ import '../desktop/desktop_browse_screen.dart'
     show BrowseEndListener, browseFanartOf, browsePosterOf, openLibraryEntry;
 import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_text_measure.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_glass_header.dart';
 import 'mobile_home_screen.dart';
@@ -32,6 +33,9 @@ class MobileBrowseScreen extends ConsumerStatefulWidget {
 }
 
 class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
+  /// What the check mark of the chosen row takes from its text.
+  static const _checkRoom = 40.0;
+
   /// A choice as a bottom sheet (thumb-reachable, matches the other sheets).
   /// Answers null when dismissed.
   Future<T?> _pickOption<T>({
@@ -50,13 +54,22 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
       backgroundColor: Colors.transparent,
       elevation: 0,
       builder: (sheetContext) {
-        // Fixed heights, so a short list's sheet ends right under its last row.
+        // Heights known beforehand, so a short list's sheet ends right under its last row.
+        // A choice that doesn't fit on one line (large text) gets a higher row.
         final text = MediaQuery.textScalerOf(sheetContext);
         final titleHeight = 24 + text.scale(PhoenixType.title) * 1.2;
-        final rowHeight = math.max(56.0, 16 + text.scale(24));
+        final style = Theme.of(sheetContext).textTheme.bodyLarge!.copyWith(fontWeight: FontWeight.w700);
+        final room = MediaQuery.widthOf(sheetContext) - 2 * kMobilePagePadding - _checkRoom;
+        final heights = [
+          for (final o in options)
+            math.max(
+              math.max(56.0, 16 + text.scale(24)),
+              16 + phoenixTextHeight(sheetContext, label(o), style, room),
+            ),
+        ];
         const bottomGap = 8.0;
         return MobileListSheet(
-          contentHeight: titleHeight + rowHeight * options.length + bottomGap,
+          contentHeight: titleHeight + heights.fold(0.0, (a, b) => a + b) + bottomGap,
           builder: (context, controller) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -69,7 +82,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                 child: ListView.builder(
                   controller: controller,
                   padding: EdgeInsets.only(bottom: bottomGap + MediaQuery.paddingOf(context).bottom),
-                  itemExtent: rowHeight,
+                  itemExtentBuilder: (i, _) => i < heights.length ? heights[i] : null,
                   itemCount: options.length,
                   itemBuilder: (context, i) {
                     final o = options[i];
@@ -77,8 +90,6 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                       contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
                       title: Text(
                         label(o),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: o == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
                           fontWeight: o == current ? FontWeight.w700 : FontWeight.w500,

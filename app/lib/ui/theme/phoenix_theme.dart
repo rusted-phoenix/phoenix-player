@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../tv/tv_keyboard.dart' show TvKeyboardResult, showTvKeyboard;
 import 'phoenix_focus.dart';
+import 'phoenix_text_measure.dart';
 
 /// Phoenix Player — Cinema Noir design tokens.
 /// Pure film-black surfaces, ultra-crisp hairlines, editorial typography with
@@ -221,15 +222,19 @@ class PhoenixTag extends StatelessWidget {
       ),
       child: Text(
         label,
-        maxLines: 1,
-        style: const TextStyle(
-          color: PhoenixColors.textSecondary,
-          fontSize: PhoenixType.micro,
-          fontWeight: FontWeight.w500,
-        ),
+        style: _style,
       ),
     );
   }
+
+  static const _style = TextStyle(
+    color: PhoenixColors.textSecondary,
+    fontSize: PhoenixType.micro,
+    fontWeight: FontWeight.w500,
+  );
+
+  /// How wide a tag with [label] is.
+  static double widthOf(BuildContext context, String label) => phoenixTextWidth(context, label, _style) + 2 * (7 + 1);
 }
 
 /// TV: the remote's focus ring on Material buttons (null = keep [normal]).
@@ -240,12 +245,12 @@ WidgetStateProperty<BorderSide?> tvButtonFocusSide([BorderSide? normal]) =>
           : normal,
     );
 
-/// Consistent dark Cinema Noir [OutlinedButton] style with exact locked height
-/// (immune to Material 3 desktop `VisualDensity.compact` height shrinkage).
+/// Consistent dark Cinema Noir [OutlinedButton] style, [height] high (immune to Material 3
+/// desktop `VisualDensity.compact` height shrinkage) and higher only where its text needs it.
 ButtonStyle phoenixOutlinedButtonStyle({
   double height = PhoenixMetrics.controlHeight,
   Color foregroundColor = PhoenixColors.textPrimary,
-  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 13),
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
 }) {
   final style = OutlinedButton.styleFrom(
       foregroundColor: foregroundColor,
@@ -253,8 +258,6 @@ ButtonStyle phoenixOutlinedButtonStyle({
       disabledForegroundColor: PhoenixColors.textDim,
       side: const BorderSide(color: PhoenixColors.glassRimStrong),
       minimumSize: Size(0, height),
-      maximumSize: Size(double.infinity, height),
-      fixedSize: Size.fromHeight(height),
       padding: padding,
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -272,10 +275,10 @@ ButtonStyle phoenixOutlinedButtonStyle({
       : style;
 }
 
-/// Consistent Phoenix ember-red [FilledButton] style with exact locked height.
+/// Consistent Phoenix ember-red [FilledButton] style, see [phoenixOutlinedButtonStyle].
 ButtonStyle phoenixAccentButtonStyle({
   double height = PhoenixMetrics.controlHeight,
-  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 15),
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
 }) =>
     FilledButton.styleFrom(
       backgroundColor: PhoenixColors.accent,
@@ -283,8 +286,6 @@ ButtonStyle phoenixAccentButtonStyle({
       disabledBackgroundColor: PhoenixColors.accentDisabled,
       disabledForegroundColor: Colors.white54,
       minimumSize: Size(0, height),
-      maximumSize: Size(double.infinity, height),
-      fixedSize: Size.fromHeight(height),
       padding: padding,
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -298,18 +299,16 @@ ButtonStyle phoenixAccentButtonStyle({
       ),
     );
 
-/// Consistent Cinema Noir [TextButton] style with exact locked height.
+/// Consistent Cinema Noir [TextButton] style, see [phoenixOutlinedButtonStyle].
 ButtonStyle phoenixTextButtonStyle({
   double height = PhoenixMetrics.controlHeight,
   Color foregroundColor = PhoenixColors.textSecondary,
-  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 10),
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
 }) =>
     TextButton.styleFrom(
       foregroundColor: foregroundColor,
       disabledForegroundColor: PhoenixColors.textDim,
       minimumSize: Size(0, height),
-      maximumSize: Size(double.infinity, height),
-      fixedSize: Size.fromHeight(height),
       padding: padding,
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -338,10 +337,15 @@ class PhoenixTextField extends StatefulWidget {
     this.borderColor = const Color(0x1FFFFFFF),
     this.focusedBorderColor = const Color(0x99EF4A3C),
     this.fontSize = PhoenixType.body,
+    this.wholeHint = false,
   });
 
   final TextEditingController controller;
   final String hintText;
+
+  /// While the field is empty, a hint too long for one line makes it higher (phones); otherwise
+  /// such a hint ends in dots.
+  final bool wholeHint;
   final bool obscureText;
   final ValueChanged<String>? onSubmitted;
   final Widget? suffixIcon;
@@ -350,6 +354,12 @@ class PhoenixTextField extends StatefulWidget {
   final Color borderColor;
   final Color focusedBorderColor;
   final double fontSize;
+
+  TextStyle get _hintStyle => TextStyle(color: PhoenixColors.textMuted, fontSize: fontSize - 0.5, height: 1.2);
+
+  /// How wide the field must be for its hint to fit on one line.
+  double _hintWidth(BuildContext context) =>
+      phoenixTextWidth(context, hintText, _hintStyle) + 12 + (suffixIcon != null ? 2 : 12) + 2 * kTvFocusRingWidth;
 
   @override
   State<PhoenixTextField> createState() => _PhoenixTextFieldState();
@@ -452,8 +462,13 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
       onTap: isTvUi ? _startTyping : _focus.requestFocus,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 110),
-        height: widget.height,
-        padding: EdgeInsets.only(left: 12, right: widget.suffixIcon != null ? 2 : 12),
+        constraints: widget.wholeHint
+            ? BoxConstraints(minHeight: widget.height)
+            : BoxConstraints.tightFor(height: widget.height),
+        padding: EdgeInsets.symmetric(vertical: widget.wholeHint ? 4 : 0).copyWith(
+          left: 12,
+          right: widget.suffixIcon != null ? 2 : 12,
+        ),
         decoration: BoxDecoration(
           color: widget.fillColor,
           borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
@@ -494,20 +509,41 @@ class _PhoenixTextFieldState extends State<PhoenixTextField> {
                   border: InputBorder.none,
                   contentPadding: EdgeInsets.zero,
                   hintText: widget.hintText,
-                  hintStyle: TextStyle(
-                    color: PhoenixColors.textMuted,
-                    fontSize: widget.fontSize - 0.5,
-                    height: 1.2,
-                  ),
+                  hintMaxLines: widget.wholeHint ? 4 : 1,
+                  maintainHintSize: !widget.wholeHint,
+                  hintStyle: widget._hintStyle,
                 ),
               ),
             ),
-            if (widget.suffixIcon != null) widget.suffixIcon!,
+            if (widget.suffixIcon case final icon?) widget.wholeHint ? SizedBox(height: widget.height - 10, child: icon) : icon,
           ],
         ),
       ),
     );
   }
+}
+
+/// Two fields that belong together, side by side where both hints fit on their line, else one
+/// below the other.
+class PhoenixFieldPair extends StatelessWidget {
+  const PhoenixFieldPair(this.first, this.second, {super.key});
+
+  final PhoenixTextField first;
+  final PhoenixTextField second;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final each = (box.maxWidth - 8) / 2;
+      final beside = [first, second].every((field) => field._hintWidth(context) <= each);
+      return Flex(
+        direction: beside ? Axis.horizontal : Axis.vertical,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 8,
+        children: [for (final field in [first, second]) beside ? Expanded(child: field) : field],
+      );
+    },
+  );
 }
 
 /// Shared dark theme tuned for Cinema Noir typography & minimal chrome.

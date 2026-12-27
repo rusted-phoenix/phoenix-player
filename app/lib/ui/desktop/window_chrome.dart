@@ -401,17 +401,22 @@ class DesktopDetailTopBar extends StatelessWidget {
                       ? const SizedBox.shrink()
                       // Part of the title bar: a double click goes through it.
                       : IgnorePointer(
-                          child: Text(
-                            title!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: PhoenixColors.textPrimary,
-                              fontSize: PhoenixType.title,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.3,
-                              // Readable over artwork and video too.
-                              shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                          // Large text is higher than the bar: over its edge instead of cut there.
+                          child: OverflowBox(
+                            maxHeight: double.infinity,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              title!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: PhoenixColors.textPrimary,
+                                fontSize: PhoenixType.title,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.3,
+                                // Readable over artwork and video too.
+                                shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                              ),
                             ),
                           ),
                         ),

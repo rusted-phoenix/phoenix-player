@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,6 +22,7 @@ import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_poster_marks.dart';
+import '../theme/phoenix_text_measure.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_glass_header.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
@@ -393,6 +395,17 @@ class _MobileHiddenGemsSection extends ConsumerWidget {
   }
 }
 
+/// Height of a rail whose posters each have one of [facts] below the title: with large text a
+/// fact that needs another line makes the rail higher instead of being cut.
+double _factRailHeight(BuildContext context, List<String> facts) {
+  double height(String text) => phoenixTextHeight(context, text, MobilePosterTile.subtitleStyle, _posterWidth);
+  final line = height('0');
+  return 224 + facts.map(height).fold(line, math.max) - line;
+}
+
+/// Width of a poster in the rails.
+const _posterWidth = 126.0;
+
 /// "Rediscover": old favorites never started, each saying when it was saved.
 class _MobileRediscoverSection extends ConsumerWidget {
   const _MobileRediscoverSection();
@@ -412,7 +425,10 @@ class _MobileRediscoverSection extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 224,
+            height: _factRailHeight(
+              context,
+              [for (final e in entries) rediscoverSavedLabel(context.l10n, e.stored.addedAt)],
+            ),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -424,6 +440,7 @@ class _MobileRediscoverSection extends ConsumerWidget {
                   width: 126,
                   title: e.title,
                   subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
+                  wholeSubtitle: true,
                   poster: e.poster,
                   rating: e.rating,
                   release: e.stored.comesOut,
@@ -459,7 +476,7 @@ class _MobileNewEpisodesSection extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 224,
+            height: _factRailHeight(context, [for (final i in items) newEpisodeLabel(context.l10n, i)]),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -472,6 +489,7 @@ class _MobileNewEpisodesSection extends ConsumerWidget {
                   width: 126,
                   title: show.title,
                   subtitle: newEpisodeLabel(context.l10n, item),
+                  wholeSubtitle: true,
                   poster: show.poster,
                   rating: show.rating,
                   imdbId: show.imdbId,
@@ -895,6 +913,7 @@ class MobilePosterTile extends ConsumerWidget {
     this.width,
     this.progress,
     this.subtitle,
+    this.wholeSubtitle = false,
     this.onLongPress,
     this.imdbId,
     this.release,
@@ -917,6 +936,15 @@ class MobilePosterTile extends ConsumerWidget {
 
   /// Optional 1-line secondary label below the title (e.g. recommendation reason).
   final String? subtitle;
+
+  /// [subtitle] is a short fact that must be read whole: it takes the lines it needs.
+  final bool wholeSubtitle;
+
+  static const subtitleStyle = TextStyle(
+    color: PhoenixColors.textMuted,
+    fontSize: PhoenixType.caption,
+    fontWeight: FontWeight.w500,
+  );
 
   /// The title's id; when set, the tile shows whether it is watched / a favorite.
   final String? imdbId;
@@ -1005,13 +1033,9 @@ class MobilePosterTile extends ConsumerWidget {
               const SizedBox(height: 2),
               Text(
                 subtitle!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: PhoenixColors.textMuted,
-                  fontSize: PhoenixType.caption,
-                  fontWeight: FontWeight.w500,
-                ),
+                maxLines: wholeSubtitle ? null : 1,
+                overflow: wholeSubtitle ? null : TextOverflow.ellipsis,
+                style: subtitleStyle,
               ),
             ],
           ],

@@ -636,21 +636,25 @@ class _TvRow extends StatelessWidget {
         children: [
           SizedBox(
             height: _rowTitleHeight,
-            child: Padding(
-              padding: const EdgeInsets.only(left: TvMetrics.pageInset),
-              child: Row(
-                children: [
-                  Text(
-                    row.title,
-                    style: TextStyle(
-                      color: focusedRow ? PhoenixColors.textPrimary : TvColors.textSoft,
-                      fontSize: PhoenixType.lead,
-                      fontWeight: FontWeight.w700,
+            // Large text is higher than this: into the gap below instead of cut.
+            child: OverflowBox(
+              maxHeight: _rowTitleHeight + 2 * _rowTitleGap,
+              child: Padding(
+                padding: const EdgeInsets.only(left: TvMetrics.pageInset),
+                child: Row(
+                  children: [
+                    Text(
+                      row.title,
+                      style: TextStyle(
+                        color: focusedRow ? PhoenixColors.textPrimary : TvColors.textSoft,
+                        fontSize: PhoenixType.lead,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  if (row.id == 'picks')
-                    const Flexible(child: LibraryProgressLine(padding: EdgeInsets.only(left: 18))),
-                ],
+                    if (row.id == 'picks')
+                      const Flexible(child: LibraryProgressLine(padding: EdgeInsets.only(left: 18))),
+                  ],
+                ),
               ),
             ),
           ),

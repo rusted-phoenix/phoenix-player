@@ -104,7 +104,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
         const SizedBox(width: 2),
       ],
       child: _scanning && _devices.isEmpty
-          ? Padding(
+          ? SingleChildScrollView(
               padding: EdgeInsets.symmetric(vertical: 44, horizontal: 24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -130,12 +130,12 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
               ),
             )
           : _error != null
-          ? Padding(
+          ? SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: PhoenixErrorText(_error!),
             )
           : _devices.isEmpty
-          ? Padding(
+          ? SingleChildScrollView(
               padding: EdgeInsets.symmetric(vertical: 38, horizontal: 24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,

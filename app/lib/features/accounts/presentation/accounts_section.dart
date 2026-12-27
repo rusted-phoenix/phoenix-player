@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../src/rust/api/accounts.dart' as accounts;
+import '../../browse/application/library_providers.dart' show UiMode, uiModeProvider;
 import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
+import '../../../ui/theme/phoenix_controls.dart';
 import '../../../ui/theme/phoenix_focus.dart';
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_theme.dart';
@@ -110,23 +112,7 @@ class _AccountHeader extends StatelessWidget {
             children: [
               Text(title, style: _titleStyle),
               const SizedBox(height: 2),
-              Row(
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      status,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
-                    ),
-                  ),
-                ],
-              ),
+              PhoenixStatusLine(text: status, color: color),
             ],
           ),
         ),
@@ -198,12 +184,14 @@ class _HelperLink extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: PhoenixColors.accent,
-                  fontSize: PhoenixType.small,
-                  fontWeight: FontWeight.w500,
+              Flexible(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: PhoenixColors.accent,
+                    fontSize: PhoenixType.small,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
               if (icon != null) ...[
@@ -418,6 +406,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                     clientIdField: PhoenixTextField(
                       controller: _clientId,
                       hintText: l.clientId,
+                      wholeHint: ref.watch(uiModeProvider) == UiMode.mobile,
                       onSubmitted: (_) => _saveAndConnect(),
                     ),
                   ),
@@ -889,29 +878,20 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
           if (!initialLoading) ...[
             const SizedBox(height: 14),
             if (!signedIn) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: PhoenixTextField(
-                      controller: _user,
-                      hintText: l.username,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: PhoenixTextField(
-                      controller: _pass,
-                      hintText: l.password,
-                      obscureText: true,
-                      onSubmitted: (_) => _login(s),
-                    ),
-                  ),
-                ],
+              PhoenixFieldPair(
+                PhoenixTextField(controller: _user, hintText: l.username),
+                PhoenixTextField(
+                  controller: _pass,
+                  hintText: l.password,
+                  obscureText: true,
+                  onSubmitted: (_) => _login(s),
+                ),
               ),
               const SizedBox(height: 8),
               PhoenixTextField(
                 controller: _apiKey,
                 hintText: apiKeyHint,
+                wholeHint: ref.watch(uiModeProvider) == UiMode.mobile,
                 obscureText: !_showApiKey,
                 onSubmitted: (_) => _login(s),
                 suffixIcon: _visibilityToggle(

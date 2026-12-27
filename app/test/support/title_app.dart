@@ -25,7 +25,7 @@ import 'package:phoenix/ui/tv/tv_home_screen.dart';
 import 'package:phoenix/ui/tv/tv_movie_screen.dart';
 import 'package:phoenix/ui/tv/tv_show_screen.dart';
 
-/// Real letter widths, also under the names of the iOS fonts: the default test
+/// Real letter widths, also under the names of the Windows and iOS fonts: the default test
 /// font is about twice as wide and overflows the phone buttons.
 Future<void> loadRealFont() async {
   final fonts = Directory('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts');
@@ -34,7 +34,7 @@ Future<void> loadRealFont() async {
       if (RegExp(r'roboto-(regular|medium|bold)\.ttf$', caseSensitive: false).hasMatch(file.path))
         ByteData.sublistView(file.readAsBytesSync()),
   ];
-  for (final family in ['Roboto', 'CupertinoSystemText', 'CupertinoSystemDisplay']) {
+  for (final family in ['Roboto', 'Segoe UI', 'CupertinoSystemText', 'CupertinoSystemDisplay']) {
     final loader = FontLoader(family);
     for (final file in files) {
       loader.addFont(Future.value(file));
@@ -74,9 +74,14 @@ Future<GoRouter> pumpTitleApp(
   UiMode mode, {
   bool collection = false,
   HomeFeed? feed,
+  Object? feedError,
   List<MovieItem>? collectionMovies,
   List<MovieItem> rows = const [],
   ContinueWatchingNotifier Function() watching = _NoProgress.new,
+  List<NewEpisodeItem> newEpisodes = const [],
+  SourceResultsItem sources = emptySourceResults,
+  List<EpisodeItem> episodes = const [EpisodeItem(season: 1, episode: 1, title: 'Pilot', overview: '', sources: [])],
+  List<String> showGenres = const ['Drama'],
   List<Override> extra = const [],
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -96,8 +101,9 @@ Future<GoRouter> pumpTitleApp(
       retry: (_, _) => null,
       overrides: [
         homeFeedProvider.overrideWith(
-          (ref) async =>
-              feed ??
+          (ref) async => feedError != null
+              ? throw feedError
+              : feed ??
               HomeFeed(spotlight: [titleMovies.first], topTenMovies: const [], trendingShows: const []),
         ),
         newReleasesProvider.overrideWith((ref) async => rows),
@@ -111,11 +117,11 @@ Future<GoRouter> pumpTitleApp(
           ],
         ),
         recommendedShowsProvider.overrideWith((ref) async => const []),
-        newEpisodesProvider.overrideWith((ref) async => const []),
+        newEpisodesProvider.overrideWith((ref) async => newEpisodes),
         hasTasteHistoryProvider.overrideWithValue(rows.isNotEmpty),
         continueWatchingProvider.overrideWith(watching),
-        movieSourcesProvider.overrideWith((ref, id) async => emptySourceResults),
-        episodeSourcesProvider.overrideWith((ref, q) async => emptySourceResults),
+        movieSourcesProvider.overrideWith((ref, id) async => sources),
+        episodeSourcesProvider.overrideWith((ref, q) async => sources),
         cachedTorrentHashesProvider.overrideWith((ref) async => const <String>{}),
         movieCollectionProvider.overrideWith(
           (ref, id) async => collection || collectionMovies != null
@@ -130,10 +136,10 @@ Future<GoRouter> pumpTitleApp(
           (ref, id) async => ShowDetail(
             show_: titleShows.firstWhere((s) => s.imdbId == id),
             synopsis: 'A compact test series.',
-            genres: const ['Drama'],
+            genres: showGenres,
             creators: const [],
             cast: const [],
-            episodes: const [EpisodeItem(season: 1, episode: 1, title: 'Pilot', overview: '', sources: [])],
+            episodes: episodes,
           ),
         ),
         ...extra,

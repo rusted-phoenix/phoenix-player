@@ -19,13 +19,14 @@ import '../../features/diagnostics/application/error_report.dart';
 /// Horizontal page margin used by every phone screen.
 const double kMobilePagePadding = 20;
 
-/// Section title (rails, "Sources", "Episodes") on every phone screen.
+/// Section title (rails, "Sources", "Episodes") on every phone screen. With large text it takes
+/// a second line instead of being cut; [maxLines] is for a title with the user's own words.
 class MobileSectionTitle extends StatelessWidget {
-  const MobileSectionTitle(this.text, {super.key, this.trailing, this.maxLines = 1});
+  const MobileSectionTitle(this.text, {super.key, this.trailing, this.maxLines});
 
   final String text;
   final Widget? trailing;
-  final int maxLines;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +36,7 @@ class MobileSectionTitle extends StatelessWidget {
           child: Text(
             text,
             maxLines: maxLines,
-            overflow: TextOverflow.ellipsis,
+            overflow: maxLines == null ? null : TextOverflow.ellipsis,
             style: const TextStyle(
               color: PhoenixColors.textPrimary,
               fontSize: PhoenixType.title,

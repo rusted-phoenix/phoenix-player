@@ -11,6 +11,7 @@ import '../../features/browse/application/metadata_source.dart';
 import '../../features/browse/application/release.dart';
 import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_menu.dart';
@@ -209,16 +210,20 @@ class DesktopBrowseScreen extends ConsumerWidget {
                   tab: tab,
                   url: first == null ? null : browseFanartOf(first) ?? browsePosterOf(first),
                 ),
-                _BrowseHeader(
-                  title: Column(
+                // The menus go below the heading where large text leaves it no room beside them.
+                PhoenixBesideOrBelow(
+                  lines: 1,
+                  gap: 16,
+                  gapBelow: 14,
+                  atBottom: true,
+                  name: Column(
+                    mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       PhoenixEyebrow(kicker),
                       const SizedBox(height: 4),
                       Text(
                         heading,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: PhoenixColors.textPrimary,
                           fontSize: PhoenixType.display,
@@ -228,26 +233,30 @@ class DesktopBrowseScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  menus: [
-                    if (query.theme case final theme?)
-                      BrowseThemeChip(
-                        label: themeLabel(l, theme) ?? theme,
-                        onRemove: () => filterNotifier.setTheme(null),
-                      ),
-                    if (studios.isNotEmpty)
-                      BrowseStudioMenu(
-                        studios: studios,
-                        selected: query.studio,
-                        onSelected: filterNotifier.setStudio,
-                      ),
-                    if (showsYear && (tmdb || year != null))
-                      BrowseYearMenu(
-                        years: [if (tmdb) null, ...years],
-                        selected: year,
-                        onSelected: filterNotifier.setYear,
-                      ),
-                    BrowseSortMenu(selected: sort, tmdb: tmdb, onSelected: filterNotifier.setSort),
-                  ],
+                  actions: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (query.theme case final theme?)
+                        BrowseThemeChip(
+                          label: themeLabel(l, theme) ?? theme,
+                          onRemove: () => filterNotifier.setTheme(null),
+                        ),
+                      if (studios.isNotEmpty)
+                        BrowseStudioMenu(
+                          studios: studios,
+                          selected: query.studio,
+                          onSelected: filterNotifier.setStudio,
+                        ),
+                      if (showsYear && (tmdb || year != null))
+                        BrowseYearMenu(
+                          years: [if (tmdb) null, ...years],
+                          selected: year,
+                          onSelected: filterNotifier.setYear,
+                        ),
+                      BrowseSortMenu(selected: sort, tmdb: tmdb, onSelected: filterNotifier.setSort),
+                    ],
+                  ),
                 ),
                 // Legacy's Newest can't be filtered by genre (the catalog takes a year there).
                 if (genres.isNotEmpty && showsGenres) ...[
@@ -306,38 +315,6 @@ class DesktopBrowseScreen extends ConsumerWidget {
       ahead: (m) => math.max(900.0, m.viewportDimension * 1.5),
       onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
       child: scroll,
-    );
-  }
-}
-
-/// The heading of Movies and Series with its menus at the end of the line, or
-/// below it where large text leaves the heading no room beside them.
-class _BrowseHeader extends StatelessWidget {
-  const _BrowseHeader({required this.title, required this.menus});
-
-  final Widget title;
-  final List<Widget> menus;
-
-  @override
-  Widget build(BuildContext context) {
-    final scale = MediaQuery.textScalerOf(context).scale(1);
-    return LayoutBuilder(
-      builder: (context, c) => scale > 1 && c.maxWidth < 560 * scale
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                title,
-                const SizedBox(height: 14),
-                Wrap(spacing: 8, runSpacing: 8, children: menus),
-              ],
-            )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(child: title),
-                for (final (i, menu) in menus.indexed) ...[if (i > 0) const SizedBox(width: 8), menu],
-              ],
-            ),
     );
   }
 }
@@ -511,8 +488,8 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                         onSelected: (s) => setState(() => _sort = s),
                         items: [for (final s in LibrarySort.values) PhoenixMenuItem(value: s, label: librarySortLabel(l, s))],
                         child: Container(
-                          height: 34,
-                          padding: const EdgeInsets.only(left: 14, right: 10),
+                          constraints: const BoxConstraints(minHeight: 34),
+                          padding: const EdgeInsets.fromLTRB(14, 2, 10, 2),
                           decoration: BoxDecoration(
                             color: PhoenixColors.glassIsland,
                             borderRadius: BorderRadius.circular(PhoenixRadius.pill),
@@ -521,11 +498,13 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(
-                                l.sortValue(librarySortLabel(l, _sort)),
-                                style: const TextStyle(
-                                  color: PhoenixColors.textSecondary,
-                                  fontSize: PhoenixType.small,
+                              Flexible(
+                                child: Text(
+                                  l.sortValue(librarySortLabel(l, _sort)),
+                                  style: const TextStyle(
+                                    color: PhoenixColors.textSecondary,
+                                    fontSize: PhoenixType.small,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 3),

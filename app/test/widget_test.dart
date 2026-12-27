@@ -42,6 +42,7 @@ import 'package:phoenix/ui/desktop/desktop_wallpaper.dart';
 import 'package:phoenix/ui/desktop/details_common.dart';
 import 'package:phoenix/ui/desktop/window_chrome.dart';
 import 'package:phoenix/ui/theme/phoenix_glass.dart';
+import 'package:phoenix/ui/theme/phoenix_beside_or_below.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/mobile/mobile_browse_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_details_screens.dart';
@@ -2128,7 +2129,7 @@ void main() {
       await tester.pumpAndSettle();
 
       Finder switchOf(String label) => find.descendant(
-        of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
+        of: find.ancestor(of: find.text(label), matching: find.byType(PhoenixBesideOrBelow)),
         matching: find.byType(Switch),
       );
       expect(find.text('Keep sharing downloaded files'), findsOneWidget);

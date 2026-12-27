@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +32,8 @@ import 'package:phoenix/ui/tv/tv_recommendations_section.dart';
 
 import 'support/clicks.dart';
 import 'support/focused_row.dart';
+import 'support/text_check.dart';
+import 'support/title_app.dart' show loadRealFont;
 
 const _std = RecWeights(themes: 2, genres: 2, makers: 2, cast: 2, era: 2, rating: 2, familiarity: 0, recency: 0);
 
@@ -880,6 +883,45 @@ void main() {
         expect(find.text(l.recPreviewEmpty), watched ? findsNothing : findsOneWidget);
       });
     }
+  }
+
+  for (final locale in AppLocalizations.supportedLocales) {
+    testWidgets('$locale: every text of the recommendation settings on a phone can be read whole', (tester) async {
+      await tester.runAsync(loadRealFont);
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 5000);
+      tester.platformDispatcher.localesTestValue = [locale];
+      final l = lookupAppLocalizations(locale);
+      bool isTitle(String text) => ['Alpha', 'Starlight', 'Orbit'].any(text.startsWith);
+      final problems = <String>[];
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(_FakeApi()),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: phoenixTheme(),
+          home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+        ),
+      ));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      problems.addAll(await textProblemsOnPhones(tester, 'settings', height: 5000, byDesign: isTitle));
+      await tester.tap(find.text(l.recHistoryManage));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      problems.addAll(await textProblemsOnPhones(tester, 'history', byDesign: isTitle));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      debugDefaultTargetPlatformOverride = null;
+      expect(problems.join('\n'), isEmpty);
+    });
   }
 
   testWidgets('preview posters are decoded at twice the width they are drawn at', (tester) async {

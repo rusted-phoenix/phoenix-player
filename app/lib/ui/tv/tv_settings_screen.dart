@@ -592,6 +592,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
   /// Result of the last Sync now, all of it below the Trakt row: the row has
   /// room for one line only.
   String? _traktNotice;
+  final _traktNoticeKey = GlobalKey();
   bool _syncing = false;
 
   Future<void> _sync() async {
@@ -610,6 +611,19 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
     setState(() {
       _syncing = false;
       _traktNotice = notice;
+    });
+    // A long note, or large text: its last line too, without a press on the remote.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final note = _traktNoticeKey.currentContext;
+      if (note == null || !note.mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          note,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+        ),
+      );
     });
   }
 
@@ -701,14 +715,13 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
               final t when t.configured => l.phoneSetupClientIdSaved,
               _ => l.phoneSetupNotSetUp,
             },
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
           onPressed: () =>
               unawaited(traktConnected ? _traktConnected(trakt?.username ?? '') : showTvPhoneSetup(context, ref, card: PhoneSetupCard.trakt)),
         ),
         if (_traktNotice case final notice?)
           Padding(
+            key: _traktNoticeKey,
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
             child: Text(
               notice,
@@ -727,8 +740,6 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
               final o when o.configured => l.phoneSetupApiKeyReady,
               _ => l.phoneSetupNotSetUp,
             },
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
           onPressed: () => unawaited(
             osSignedIn
@@ -808,8 +819,8 @@ class _NavItemState extends State<_NavItem> {
           },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
               color: _focused
                   ? Colors.white
@@ -835,8 +846,6 @@ class _NavItemState extends State<_NavItem> {
                 Expanded(
                   child: Text(
                     widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: fg,
                       fontSize: PhoenixType.lead,

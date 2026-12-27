@@ -15,6 +15,7 @@ import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
@@ -900,8 +901,8 @@ class FilterPill extends StatelessWidget {
         onTap: onTap,
         // No alignment: an aligned Container grows to fill a Wrap row.
         child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          constraints: const BoxConstraints(minHeight: 34),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
           decoration: BoxDecoration(
             color: active ? color.withValues(alpha: 0.24) : PhoenixColors.glassIsland,
             borderRadius: BorderRadius.circular(PhoenixRadius.pill),
@@ -912,13 +913,15 @@ class FilterPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                label,
-                style: TextStyle(
-                  color: active ? Colors.white : PhoenixColors.textSecondary,
-                  fontSize: PhoenixType.small,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: active ? Colors.white : PhoenixColors.textSecondary,
+                    fontSize: PhoenixType.small,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
               if (trailingIcon != null) ...[
@@ -1268,6 +1271,8 @@ class _TorrentRowState extends State<_TorrentRow> {
   }
 
   Widget _buildRow(BuildContext context, SourceItem s, String label, Color health, String providerLabel) {
+    final textSize = MediaQuery.textScalerOf(context);
+    double column(double width) => math.max(width, textSize.scale(width));
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -1277,8 +1282,9 @@ class _TorrentRowState extends State<_TorrentRow> {
         onTap: _handleTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 100),
-          height: 42,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          constraints: const BoxConstraints(minHeight: 42),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           decoration: BoxDecoration(
             color: widget.active
                 ? const Color(0x1AEF4A3C)
@@ -1289,185 +1295,192 @@ class _TorrentRowState extends State<_TorrentRow> {
                 ? const Border(left: BorderSide(color: PhoenixColors.accent, width: 2.5))
                 : null,
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 6.5,
-                height: 6.5,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: health),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: widget.active ? Colors.white : PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.small,
-                    fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
+          // Large text puts the facts under the name.
+          child: PhoenixBesideOrBelow(
+            nameWidth: textSize.scale(160),
+            gap: 10,
+            belowAtEnd: true,
+            name: Row(
+              children: [
+                Container(
+                  width: 6.5,
+                  height: 6.5,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: health),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: widget.active ? Colors.white : PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.small,
+                      fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              if (widget.resumeSecs != null) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: PhoenixColors.accentTint,
-                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                    border: Border.all(color: PhoenixColors.accentDisabled),
+              ],
+            ),
+            actions: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (widget.resumeSecs != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: PhoenixColors.accentTint,
+                      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                      border: Border.all(color: PhoenixColors.accentDisabled),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.history_rounded, size: 11, color: PhoenixColors.accent),
+                        const SizedBox(width: 3),
+                        Text(
+                          formatTimestamp(widget.resumeSecs!),
+                          style: const TextStyle(
+                            color: PhoenixColors.accent,
+                            fontSize: PhoenixType.micro,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.history_rounded, size: 11, color: PhoenixColors.accent),
-                      const SizedBox(width: 3),
-                      Text(
-                        formatTimestamp(widget.resumeSecs!),
+                if (widget.tooBig) PhoenixTag(label: context.l10n.sourceTooBig),
+                if (widget.cached)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0x2034C759),
+                      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                      border: Border.all(color: const Color(0x5034C759)),
+                    ),
+                    child: Text(
+                      context.l10n.cachedBadge,
+                      style: TextStyle(
+                        color: PhoenixColors.healthyGreen,
+                        fontSize: PhoenixType.micro,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                if (widget.active)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: PhoenixColors.accent,
+                      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_rounded, size: 11.5, color: PhoenixColors.accentOn),
+                        SizedBox(width: 3),
+                        Text(
+                          context.l10n.selectedBadge,
+                          style: TextStyle(
+                            color: PhoenixColors.accentOn,
+                            fontSize: PhoenixType.micro,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                // Neutral provider tag: red is reserved for selection/active state,
+                // so a list of red tags no longer reads as a list of warnings.
+                PhoenixTag(label: providerLabel),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: column(28),
+                      child: Text(
+                        (s.language ?? 'EN').toUpperCase(),
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
-                          color: PhoenixColors.accent,
-                          fontSize: PhoenixType.micro,
-                          fontWeight: FontWeight.w600,
+                          color: PhoenixColors.textMuted,
+                          fontSize: PhoenixType.caption,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: column(84),
+                      child: Text(
+                        s.peers > 0 ? '${s.seeds} / ${s.peers}' : context.l10n.seedCount(s.seeds),
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          color: PhoenixColors.textSecondary,
+                          fontSize: PhoenixType.small,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (widget.tooBig) ...[
-                PhoenixTag(label: context.l10n.sourceTooBig),
-                const SizedBox(width: 6),
-              ],
-              if (widget.cached) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0x2034C759),
-                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                    border: Border.all(color: const Color(0x5034C759)),
-                  ),
-                  child: Text(
-                    context.l10n.cachedBadge,
-                    style: TextStyle(
-                      color: PhoenixColors.healthyGreen,
-                      fontSize: PhoenixType.micro,
-                      fontWeight: FontWeight.w600,
                     ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (widget.active)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: PhoenixColors.accent,
-                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.check_rounded, size: 11.5, color: PhoenixColors.accentOn),
-                      SizedBox(width: 3),
-                      Text(
-                        context.l10n.selectedBadge,
+                    const SizedBox(width: 14),
+                    SizedBox(
+                      width: column(48),
+                      child: Text(
+                        s.quality,
+                        textAlign: TextAlign.right,
                         style: TextStyle(
-                          color: PhoenixColors.accentOn,
-                          fontSize: PhoenixType.micro,
-                          fontWeight: FontWeight.w700,
+                          color: widget.active ? Colors.white : PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.small,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              if (widget.active) const SizedBox(width: 6),
-              // Neutral provider tag: red is reserved for selection/active state,
-              // so a list of red tags no longer reads as a list of warnings.
-              PhoenixTag(label: providerLabel),
-              const SizedBox(width: 16),
-              SizedBox(
-                width: 28,
-                child: Text(
-                  (s.language ?? 'EN').toUpperCase(),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: PhoenixColors.textMuted,
-                    fontSize: PhoenixType.caption,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 84,
-                child: Text(
-                  s.peers > 0 ? '${s.seeds} / ${s.peers}' : context.l10n.seedCount(s.seeds),
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: PhoenixColors.textSecondary,
-                    fontSize: PhoenixType.small,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              SizedBox(
-                width: 48,
-                child: Text(
-                  s.quality,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    color: widget.active ? Colors.white : PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.small,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              SizedBox(
-                width: 66,
-                child: Text(
-                  s.sizeBytes != null ? formatBytes(s.sizeBytes!.toDouble()) : '—',
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: PhoenixColors.textMuted,
-                    fontSize: PhoenixType.small,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              if (widget.onDownload != null)
-                Tooltip(
-                  message: context.l10n.download,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onDownload,
-                    child: Padding(
-                      padding: const EdgeInsets.all(5),
-                      child: Icon(
-                        Icons.download_rounded,
-                        size: 15,
-                        color: _hovered || widget.active
-                            ? PhoenixColors.textSecondary
-                            : PhoenixColors.textDim,
+                    ),
+                    const SizedBox(width: 14),
+                    SizedBox(
+                      width: column(66),
+                      child: Text(
+                        s.sizeBytes != null ? formatBytes(s.sizeBytes!.toDouble()) : '—',
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          color: PhoenixColors.textMuted,
+                          fontSize: PhoenixType.small,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              Tooltip(
-                message: _copied ? context.l10n.magnetCopied : context.l10n.copyMagnet,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _copyMagnet,
-                  child: Padding(
-                    padding: const EdgeInsets.all(5),
-                    child: Icon(
-                      _copied ? Icons.check_rounded : Icons.link_rounded,
+                    const SizedBox(width: 10),
+                    if (widget.onDownload != null)
+                      Tooltip(
+                        message: context.l10n.download,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: widget.onDownload,
+                          child: Padding(
+                            padding: const EdgeInsets.all(5),
+                            child: Icon(
+                              Icons.download_rounded,
+                              size: 15,
+                              color: _hovered || widget.active
+                                  ? PhoenixColors.textSecondary
+                                  : PhoenixColors.textDim,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Tooltip(
+                      message: _copied ? context.l10n.magnetCopied : context.l10n.copyMagnet,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _copyMagnet,
+                        child: Padding(
+                          padding: const EdgeInsets.all(5),
+                          child: Icon(
+                            _copied ? Icons.check_rounded : Icons.link_rounded,
                       size: 15,
                       color: _copied
                           ? PhoenixColors.healthyGreen
@@ -1478,7 +1491,10 @@ class _TorrentRowState extends State<_TorrentRow> {
                   ),
                 ),
               ),
-            ],
+                ],
+              ),
+              ],
+            ),
           ),
         ),
       ),

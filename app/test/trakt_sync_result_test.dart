@@ -235,8 +235,10 @@ void main() {
       _expectWhole(tester, l.traktClientIdSaved(l.secretStoreKeychain));
     });
 
-    for (final (name, report) in [('short', _short), ('long', _long)]) {
-      testWidgets('TV Settings shows a $name sync result whole ($locale)', (tester) async {
+    for (final (name, report, text) in [('short', _short, 1.0), ('long', _long, 1.0), ('long', _long, 1.3)]) {
+      testWidgets('TV Settings shows a $name sync result whole ($locale, text $text)', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = text;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
         debugTvUiOverride = true;
         currentL10n = l;
         api.report = report;

@@ -3171,10 +3171,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
               // Stalled stream: offer the next-best torrent for the same title/episode
               if (_stallReason != null && !_killSwitchTripped && _castSession == null)
-                Positioned(
-                  left: 24 + MediaQuery.viewPaddingOf(context).left,
-                  bottom: (showChrome ? _chromeHeight : 28) + MediaQuery.viewPaddingOf(context).bottom,
-                  child: _StallCard(
+                PlayerCorner(
+                  bottom: showChrome ? _chromeHeight : 28,
+                  child: StallCard(
                     reason: _stallReason!,
                     opening: _info == null,
                     failed: _error != null,
@@ -3507,10 +3506,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   hasNext &&
                   !_drawerOpen &&
                   _castSession == null)
-                Positioned(
-                  right: 24 + MediaQuery.viewPaddingOf(context).right,
-                  bottom: (showChrome ? _chromeHeight : 28) + MediaQuery.viewPaddingOf(context).bottom,
-                  child: _UpNextCard(
+                PlayerCorner(
+                  right: true,
+                  bottom: showChrome ? _chromeHeight : 28,
+                  child: UpNextCard(
                     title: nextReq.title,
                     downloadedPct: _preloadedNextInfo == null ? null : _nextDownloadedPct,
                     onPlayNow: () => unawaited(_playNextEpisode()),
@@ -4185,22 +4184,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
           // Header + tabs
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
-            child: Row(
-              children: [
-                _PanelTab(label: context.l10n.settingsSubtitles, active: _tab == 0, onTap: () => setState(() => _tab = 0)),
-                const SizedBox(width: 6),
-                _PanelTab(label: context.l10n.audio, active: _tab == 1, onTap: () => setState(() => _tab = 1)),
-                const SizedBox(width: 6),
-                _PanelTab(label: context.l10n.sync, active: _tab == 2, onTap: () => setState(() => _tab = 2)),
-                const Spacer(),
-                PhoenixIconButton(
-                  size: 34,
-                  icon: Icons.close_rounded,
-                  tooltip: context.l10n.close,
-                  onTap: widget.onClose,
-                ),
-              ],
-            ),
+            child: PanelTabs(selected: _tab, onSelect: (i) => setState(() => _tab = i), onClose: widget.onClose),
           ),
           const Divider(height: 1, color: PhoenixColors.borderSubtle),
           Expanded(
@@ -4770,6 +4754,36 @@ class _SmallActionChip extends StatelessWidget {
   }
 }
 
+/// The tabs of the Audio & subtitles panel and its Close button (public for its layout test).
+@visibleForTesting
+class PanelTabs extends StatelessWidget {
+  const PanelTabs({super.key, required this.selected, required this.onSelect, required this.onClose});
+
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return Row(
+      children: [
+        Expanded(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            children: [
+              for (final (i, label) in [l.settingsSubtitles, l.audio, l.sync].indexed)
+                _PanelTab(label: label, active: i == selected, onTap: () => onSelect(i)),
+            ],
+          ),
+        ),
+        PhoenixIconButton(size: 34, icon: Icons.close_rounded, tooltip: l.close, onTap: onClose),
+      ],
+    );
+  }
+}
+
 class _PanelTab extends StatelessWidget {
   const _PanelTab({required this.label, required this.active, required this.onTap});
 
@@ -4878,7 +4892,7 @@ class _TrackOptionRow extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: selected ? Colors.white : PhoenixColors.textPrimary,
@@ -4984,9 +4998,36 @@ class _PlayerNotice extends StatelessWidget {
   }
 }
 
-/// "This torrent is stuck" card with the next-best source.
-class _StallCard extends StatelessWidget {
-  const _StallCard({
+/// Puts a card into a lower corner of the player's stage (public for the cards' layout test).
+@visibleForTesting
+class PlayerCorner extends StatelessWidget {
+  const PlayerCorner({super.key, this.right = false, required this.bottom, required this.child});
+
+  /// The right corner instead of the left one.
+  final bool right;
+
+  /// Room below the card.
+  final double bottom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final view = MediaQuery.viewPaddingOf(context);
+    return Positioned(
+      left: 24 + view.left,
+      right: 24 + view.right,
+      bottom: bottom + view.bottom,
+      // A screen narrower than the card makes the card narrower.
+      child: Align(alignment: right ? Alignment.bottomRight : Alignment.bottomLeft, child: child),
+    );
+  }
+}
+
+/// "This torrent is stuck" card with the next-best source (public for its layout test).
+@visibleForTesting
+class StallCard extends StatelessWidget {
+  const StallCard({
+    super.key,
     required this.reason,
     required this.opening,
     required this.failed,
@@ -5074,14 +5115,17 @@ class _StallCard extends StatelessWidget {
                     BackupState.opening || BackupState.warming => l.backupPreparing(altLabel),
                     BackupState.idle => l.tryAnotherSource(altLabel),
                   },
-            maxLines: 2,
+            maxLines: 6,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white, fontSize: PhoenixType.body, height: 1.35),
           ),
           const SizedBox(height: 12),
-          Row(
+          // Two buttons that don't fit side by side go below each other.
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              if (alt != null) ...[
+              if (alt != null)
                 FilledButton.icon(
                   onPressed: switching ? null : () => onSwitch(alt),
                   icon: switching
@@ -5093,8 +5137,6 @@ class _StallCard extends StatelessWidget {
                   label: Text(switching ? l.switchingWhenReady : l.switchSource),
                   style: phoenixAccentButtonStyle(height: 34),
                 ),
-                const SizedBox(width: 8),
-              ],
               TextButton(
                 onPressed: onDismiss,
                 style: phoenixTextButtonStyle(height: 34),
@@ -5108,8 +5150,11 @@ class _StallCard extends StatelessWidget {
   }
 }
 
-class _UpNextCard extends StatelessWidget {
-  const _UpNextCard({
+/// The next episode at the end of one (public for its layout test).
+@visibleForTesting
+class UpNextCard extends StatelessWidget {
+  const UpNextCard({
+    super.key,
     required this.title,
     required this.downloadedPct,
     required this.onPlayNow,
@@ -5178,7 +5223,9 @@ class _UpNextCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
             children: [
               FilledButton.icon(
                 onPressed: onPlayNow,
@@ -5186,7 +5233,6 @@ class _UpNextCard extends StatelessWidget {
                 label: Text(context.l10n.playNext),
                 style: phoenixAccentButtonStyle(height: 34),
               ),
-              const SizedBox(width: 8),
               TextButton(
                 onPressed: onDismiss,
                 style: phoenixTextButtonStyle(height: 34),
@@ -5454,29 +5500,14 @@ class CastRemoteOverlay extends StatelessWidget {
               style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.4),
             ),
           ],
-          // Short screens: the position and the download side by side.
-          Padding(
-            padding: EdgeInsets.only(top: compact ? 10 : 12),
-            child: Wrap(
-              direction: compact ? Axis.horizontal : Axis.vertical,
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: compact ? 8 : 12,
-              runSpacing: 8,
-              children: [
-                ?_syncedPill(context, isExternal),
-                ValueListenableBuilder<StreamProgress?>(
-                  valueListenable: progressListenable,
-                  builder: (_, progress, _) =>
-                      progress == null ? const SizedBox.shrink() : _ProgressBadge(progress: progress, margin: false),
-                ),
-              ],
-            ),
-          ),
+          Padding(padding: EdgeInsets.only(top: compact ? 10 : 12), child: _pills(context, isExternal, compact: compact)),
           SizedBox(height: compact ? 14 : 22),
           if (!isExternal)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 14,
+              runSpacing: 10,
               children: [
                 PhoenixIconButton(
                   icon: Icons.replay_30_rounded,
@@ -5484,20 +5515,17 @@ class CastRemoteOverlay extends StatelessWidget {
                   tooltip: context.l10n.back30s,
                   onTap: () => onSeekRelative(-30),
                 ),
-                const SizedBox(width: 14),
                 PhoenixGoldButton(
                   label: session.playing ? context.l10n.pause : context.l10n.resume,
                   icon: session.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                   onPressed: onTogglePlayPause,
                 ),
-                const SizedBox(width: 14),
                 PhoenixIconButton(
                   icon: Icons.forward_30_rounded,
                   iconSize: 24,
                   tooltip: context.l10n.forward30s,
                   onTap: () => onSeekRelative(30),
                 ),
-                const SizedBox(width: 14),
                 PhoenixIconButton(
                   icon: Icons.subtitles_outlined,
                   iconSize: 22,
@@ -5516,6 +5544,27 @@ class CastRemoteOverlay extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// The position and the download: below each other, side by side on short screens.
+  Widget _pills(BuildContext context, bool isExternal, {required bool compact}) {
+    final pills = [
+      ?_syncedPill(context, isExternal),
+      ValueListenableBuilder<StreamProgress?>(
+        valueListenable: progressListenable,
+        builder: (_, progress, _) =>
+            progress == null ? const SizedBox.shrink() : _ProgressBadge(progress: progress, margin: false),
+      ),
+    ];
+    return compact
+        ? Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: pills,
+          )
+        : Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: pills);
   }
 
   /// Where the TV has got to, once it reports the film's length (or an external
@@ -5548,8 +5597,6 @@ class CastRemoteOverlay extends StatelessWidget {
                       ? '${formatTimestamp(session.positionSecs ?? 0)} / '
                           '${formatTimestamp(session.durationSecs!)}  ·  ${context.l10n.continueWatchingSynced}'
                       : '${formatTimestamp(session.positionSecs!)}  ·  ${context.l10n.continueWatchingSynced}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: PhoenixColors.textPrimary,
                     fontSize: PhoenixType.caption,

@@ -15,6 +15,7 @@ import 'package:phoenix/ui/theme/phoenix_controls.dart';
 import 'package:phoenix/ui/theme/phoenix_menu.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 
+import 'support/text_check.dart';
 import 'support/title_app.dart';
 
 class _Browse extends BrowseNotifier {
@@ -129,5 +130,23 @@ void main() {
     expect(MediaQuery.textScalerOf(tester.element(tab)).scale(10), 15);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('the filters of Movies and Favorites keep their letters inside at 200 %', (tester) async {
+    await tester.runAsync(loadRealFont);
+    final extra = [
+      usesTmdbProvider.overrideWithValue(true),
+      browseProvider.overrideWith2(_Browse.new),
+      genresProvider.overrideWith((ref, kind) async => const [GenreItem(key: 'Animation', title: 'Animation', count: 9)]),
+      yearsProvider.overrideWith((ref, kind) async => const ['2026', '1980s']),
+      studiosProvider.overrideWith((ref, kind) async => const [StudioItem(key: 'd', name: 'Walt Disney Pictures')]),
+    ];
+    for (final page in const [DesktopBrowseScreen(kind: BrowseKind.movies), DesktopLibraryScreen(watched: false)]) {
+      await pump(tester, page, 2, extra);
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      expect(find.byType(FilterPill), findsAtLeast(2));
+      expect(textProblems(tester), isEmpty);
+    }
   });
 }

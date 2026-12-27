@@ -199,7 +199,7 @@ class _MobileSearchResultsScreenState extends ConsumerState<MobileSearchResultsS
           children: [
             const MobileBackButton(),
             const SizedBox(width: 12),
-            Expanded(child: MobileSectionTitle(l.searchHeading(q))),
+            Expanded(child: MobileSectionTitle(l.searchHeading(q), maxLines: 3)),
             SetShellWallpaper(
               tab: kSearchRoute,
               url: first == null ? null : browseFanartOf(first) ?? browsePosterOf(first),
@@ -352,8 +352,9 @@ class _SearchFieldState extends State<_SearchField> {
       onTap: _focus.requestFocus,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 140),
-        height: 46,
-        padding: EdgeInsets.only(left: 14, right: _hasText ? 4 : 14),
+        // Higher only for a hint that needs a second line (large text).
+        constraints: const BoxConstraints(minHeight: 46),
+        padding: EdgeInsets.fromLTRB(14, _hasText ? 0 : 4, _hasText ? 4 : 14, _hasText ? 0 : 4),
         decoration: BoxDecoration(
           color: PhoenixColors.glassIsland,
           borderRadius: BorderRadius.circular(PhoenixRadius.md),
@@ -382,6 +383,8 @@ class _SearchFieldState extends State<_SearchField> {
                 decoration: InputDecoration(
                   isCollapsed: true,
                   hintText: widget.hintText,
+                  hintMaxLines: 4,
+                  maintainHintSize: false,
                   hintStyle: const TextStyle(
                     color: PhoenixColors.textMuted,
                     fontSize: PhoenixType.bodyLarge,
@@ -392,10 +395,13 @@ class _SearchFieldState extends State<_SearchField> {
               ),
             ),
             if (_hasText)
-              IconButton(
-                tooltip: context.l10n.clearSearch,
-                icon: const Icon(Icons.close_rounded, size: 19, color: PhoenixColors.textMuted),
-                onPressed: widget.onClear,
+              SizedBox(
+                height: 44,
+                child: IconButton(
+                  tooltip: context.l10n.clearSearch,
+                  icon: const Icon(Icons.close_rounded, size: 19, color: PhoenixColors.textMuted),
+                  onPressed: widget.onClear,
+                ),
               ),
           ],
         ),

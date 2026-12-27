@@ -287,34 +287,43 @@ class PhoenixGlassAlert extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  DefaultTextStyle.merge(
-                    style: const TextStyle(
-                      color: PhoenixColors.textPrimary,
-                      fontSize: PhoenixType.lead,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.2,
+                  // The buttons stay on the screen when the text needs more than its height.
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          DefaultTextStyle.merge(
+                            style: const TextStyle(
+                              color: PhoenixColors.textPrimary,
+                              fontSize: PhoenixType.lead,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                            ),
+                            child: title,
+                          ),
+                          const SizedBox(height: 10),
+                          DefaultTextStyle.merge(
+                            style: const TextStyle(
+                              color: PhoenixColors.textSecondary,
+                              fontSize: PhoenixType.body,
+                              height: 1.45,
+                            ),
+                            child: content,
+                          ),
+                        ],
+                      ),
                     ),
-                    child: title,
-                  ),
-                  const SizedBox(height: 10),
-                  DefaultTextStyle.merge(
-                    style: const TextStyle(
-                      color: PhoenixColors.textSecondary,
-                      fontSize: PhoenixType.body,
-                      height: 1.45,
-                    ),
-                    child: content,
                   ),
                   if (actions.isNotEmpty) ...[
                     const SizedBox(height: 22),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        for (var i = 0; i < actions.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 8),
-                          actions[i],
-                        ],
-                      ],
+                    // Below each other when they don't fit side by side.
+                    OverflowBar(
+                      alignment: MainAxisAlignment.end,
+                      overflowAlignment: OverflowBarAlignment.end,
+                      spacing: 8,
+                      overflowSpacing: 8,
+                      children: actions,
                     ),
                   ],
                 ],

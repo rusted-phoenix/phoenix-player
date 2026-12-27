@@ -9,6 +9,7 @@ import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/recommendations.dart';
 import '../../../ui/desktop/desktop_settings_screen.dart' show SettingsActionRow, SettingsControlRow;
 import '../../../ui/mobile/mobile_widgets.dart' show MobileListSheet, MobileSectionTitle, kMobilePagePadding;
+import '../../../ui/theme/phoenix_beside_or_below.dart';
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_image.dart';
 import '../../../ui/theme/phoenix_menu.dart';
@@ -330,17 +331,11 @@ class RecommendationsSettingsSection extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                 child: SettingsActionRow(
+                  label: l.recHistoryTitle,
                   text: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        l.recHistoryTitle,
-                        style: const TextStyle(
-                          color: PhoenixColors.textPrimary,
-                          fontSize: PhoenixType.body,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                      Text(l.recHistoryTitle, style: SettingsActionRow.labelStyle),
                       const SizedBox(height: 2),
                       Text(l.recHistorySubtitle, style: _mutedStyle),
                       const SizedBox(height: 4),
@@ -368,17 +363,11 @@ class RecommendationsSettingsSection extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                 child: SettingsActionRow(
+                  label: l.recSeenPicks,
                   text: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        l.recSeenPicks,
-                        style: const TextStyle(
-                          color: PhoenixColors.textPrimary,
-                          fontSize: PhoenixType.body,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                      Text(l.recSeenPicks, style: SettingsActionRow.labelStyle),
                       const SizedBox(height: 2),
                       Text(l.recSeenPicksDesc, style: _mutedStyle),
                       if (seenPicksNotice(l, s.seenPicks) case final notice?) ...[
@@ -511,8 +500,8 @@ class _ChoiceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final field = Container(
-      height: PhoenixMetrics.controlHeight,
-      padding: const EdgeInsets.only(left: 12, right: 8),
+      constraints: const BoxConstraints(minHeight: PhoenixMetrics.controlHeight),
+      padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
       decoration: BoxDecoration(
         color: PhoenixColors.glassFill,
         borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
@@ -523,8 +512,6 @@ class _ChoiceRow extends StatelessWidget {
           Expanded(
             child: Text(
               itemLabel(value),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: enabled ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
                 fontSize: PhoenixType.small,
@@ -639,8 +626,9 @@ class _PreviewPanel extends ConsumerWidget {
                     ),
                 ],
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                spacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   IconButton(
                     onPressed: state.previewBusy ? null : () => unawaited(editor.refreshPreview()),
@@ -648,17 +636,21 @@ class _PreviewPanel extends ConsumerWidget {
                     tooltip: l.recPreviewRefresh,
                     visualDensity: VisualDensity.compact,
                   ),
-                  const SizedBox(width: 4),
-                  _ToggleButton(
-                    label: l.recScopeMovies,
-                    selected: !state.previewShows,
-                    onPressed: () => editor.setPreviewShows(false),
-                  ),
-                  const SizedBox(width: 8),
-                  _ToggleButton(
-                    label: l.recScopeShows,
-                    selected: state.previewShows,
-                    onPressed: () => editor.setPreviewShows(true),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _ToggleButton(
+                        label: l.recScopeMovies,
+                        selected: !state.previewShows,
+                        onPressed: () => editor.setPreviewShows(false),
+                      ),
+                      _ToggleButton(
+                        label: l.recScopeShows,
+                        selected: state.previewShows,
+                        onPressed: () => editor.setPreviewShows(true),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -950,6 +942,8 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
           style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
           decoration: InputDecoration(
             hintText: l.recHistorySearchHint,
+            hintMaxLines: 3,
+            maintainHintSize: false,
             hintStyle: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
             prefixIcon: const Icon(Icons.search_rounded, size: 18, color: PhoenixColors.textMuted),
             isDense: true,
@@ -1089,51 +1083,50 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.title.isNotEmpty ? item.title : item.imdbId,
-                  maxLines: phone ? 2 : 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.body,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(meta, style: _mutedStyle),
-              ],
+      child: PhoenixBesideOrBelow(
+        lines: null,
+        gap: phone ? 12 : 8,
+        name: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              item.title.isNotEmpty ? item.title : item.imdbId,
+              maxLines: phone ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.body,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-          SizedBox(width: phone ? 12 : 8),
-          Wrap(
-            spacing: 6,
-            children: [
-              // A phone has no room for a third button beside the title: there,
-              // Pin and Ignore switch off again instead.
-              for (final (action, label) in [
-                if (!phone) ('normal', l.recHistoryActionNormal),
-                ('pin', l.recHistoryActionPin),
-                ('ignore', l.recHistoryActionIgnore),
-              ])
-                _ToggleButton(
-                  label: label,
-                  selected: item.action == action,
-                  onPressed: widget.enabled
-                      ? () => editor.setTitleAction(
-                          item.imdbId,
-                          phone && item.action == action ? 'normal' : action,
-                        )
-                      : () {},
-                ),
-            ],
-          ),
-        ],
+            const SizedBox(height: 2),
+            Text(meta, style: _mutedStyle),
+          ],
+        ),
+        actions: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            // A phone has no room for a third button beside the title: there,
+            // Pin and Ignore switch off again instead.
+            for (final (action, label) in [
+              if (!phone) ('normal', l.recHistoryActionNormal),
+              ('pin', l.recHistoryActionPin),
+              ('ignore', l.recHistoryActionIgnore),
+            ])
+              _ToggleButton(
+                label: label,
+                selected: item.action == action,
+                onPressed: widget.enabled
+                    ? () => editor.setTitleAction(
+                        item.imdbId,
+                        phone && item.action == action ? 'normal' : action,
+                      )
+                    : () {},
+              ),
+          ],
+        ),
       ),
     );
   }

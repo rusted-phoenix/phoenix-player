@@ -58,6 +58,8 @@ also its release notes on GitHub.
 - macOS: scrolling is less work for the Mac, for the same reason: each glass bar at the top used to blur the whole screen in every frame.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
 - iPhone and Android: themes, genres and studios in the search always show their whole name. On small phones and with larger text, long ones ended in "…" or broke in the middle of a word. Where there isn't enough room, **Movies** and **Series** now stand below the name.
+- All platforms: the card that appears when a stream is stuck fits its buttons in every language. In Spanish, French and Italian one of them stuck out of the card.
+- Every text of the app can now be read whole, in every language and also with large text: headings, the descriptions and buttons in Settings, the facts of a source, the episode list, the questions Phoenix asks and the controls while casting. Some were cut off or ended in "…", on small phones and in **Settings** on a TV even at normal size.
 - Windows: starting Phoenix while it's already open brings its window to the front, and a `.torrent` file you double-click opens there. A second copy used to open and could undo what the first one saved, such as favorites or your place in a film. If the open one doesn't answer, Phoenix says so instead of opening another.
 - Windows: closing Phoenix with the **✕** in its window no longer ends in a crash that Windows records. Closing it with Alt+F4 or from the taskbar was fine.
 - Windows and macOS with large text: the buttons of a movie or series no longer cover what is below them, and menus and buttons stay in the window.
