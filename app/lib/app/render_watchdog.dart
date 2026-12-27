@@ -19,7 +19,7 @@ const String waitForPidFlag = '--wait-for-pid';
 /// (`EGL Error: Context Lost`). The engine never recreates it: the app keeps
 /// running and builds frames, but nothing reaches the screen until a restart.
 /// Frame timings still arrive for those failed frames, so they can't tell.
-/// Instead, while frames are being produced, [tick] asks [probe] to rasterize
+/// Instead, while the app builds frames, [tick] asks [probe] to rasterize
 /// a tiny picture on the GPU. That fails when the render context can't be
 /// made current, and times out when the raster thread is stuck.
 /// [failuresToTrip] failed probes in a row call [onDead] once.
@@ -44,10 +44,15 @@ class RenderWatchdog {
   /// Whether [onDead] has been called.
   bool get tripped => _tripped;
 
-  /// Records [count] frames that went through the rasterizer.
+  /// Counts the app's frames from now on, when they are built. The engine
+  /// reports drawn ones up to a second later, and from the very thread that may
+  /// be stuck: a page opened after a quiet moment would never be reported.
+  void watchFrames() => SchedulerBinding.instance.addPersistentFrameCallback((_) => onFrames(1));
+
+  /// Records [count] frames that the app built.
   void onFrames(int count) => _framesSinceCheck += count;
 
-  /// Probes the GPU if frames were produced since the last check (or the last
+  /// Probes the GPU if frames were built since the last check (or the last
   /// probe failed). Idle apps are never probed.
   Future<void> tick() async {
     if (_tripped || _checking) return;
@@ -80,7 +85,7 @@ class RenderWatchdog {
       probe: simulate ? () async => false : probeGpu,
       onDead: () => _offerRestart(args),
     );
-    SchedulerBinding.instance.addTimingsCallback((t) => watchdog.onFrames(t.length));
+    watchdog.watchFrames();
     Timer.periodic(_interval, (timer) {
       if (watchdog.tripped) {
         timer.cancel();

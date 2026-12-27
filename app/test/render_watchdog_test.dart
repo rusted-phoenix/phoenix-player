@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phoenix/app/render_watchdog.dart';
 
@@ -56,6 +57,18 @@ void main() {
     // Healthy and idle again: no further probes.
     await w.tick();
     expect(probes, 4);
+  });
+
+  testWidgets('the first frame that is never drawn is enough to ask', (tester) async {
+    // What a frozen raster thread leaves: the app builds a frame, and the
+    // engine never says that it was drawn.
+    final w = make()..watchFrames();
+    results = [false, false];
+    await tester.pumpWidget(const SizedBox());
+    await w.tick();
+    await w.tick();
+    expect(probes, 2);
+    expect(deaths, 1);
   });
 
   testWidgets('the GPU probe succeeds on a working engine', (tester) async {
