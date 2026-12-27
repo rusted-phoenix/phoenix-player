@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -55,10 +56,12 @@ CountingSceneBuilder buildAgain(RedrawnBlurLayer glass) {
 class CountingSceneBuilder implements ui.SceneBuilder {
   final calls = <String>[];
   final made = <CountedLayer>[];
+  final transforms = <Float64List>[];
 
   @override
   dynamic noSuchMethod(Invocation call) {
     calls.add(call.memberName.toString().split('"')[1]);
+    if (calls.last == 'pushTransform') transforms.add(call.positionalArguments.first as Float64List);
     if (!calls.last.startsWith('push')) return null;
     made.add(CountedLayer());
     return made.last;

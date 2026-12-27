@@ -88,7 +88,8 @@ void main() {
             final d = (old[i] - now[i]).abs();
             if (d > most) most = d;
           }
-          expect(most, lessThanOrEqualTo(3), reason: '$wallpaper');
+          // Impeller dithers a gradient by a step or two.
+          expect(most, lessThanOrEqualTo(ui.ImageFilter.isShaderFilterSupported ? 4 : 3), reason: '$wallpaper');
         }
       });
     }

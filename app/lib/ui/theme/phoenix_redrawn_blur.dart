@@ -170,14 +170,30 @@ class _OpaquePageLayer extends ContainerLayer {
 /// Draws what lies below it in the layer tree again, as far as it shows in
 /// [area], under [filter].
 class RedrawnBlurLayer extends Layer {
-  /// What [PhoenixRedrawnBlur.filter] does, and the way back to full size.
-  late ui.ImageFilter _toScreen;
-  set filter(ui.ImageFilter value) => _toScreen = ui.ImageFilter.compose(outer: _toFullSize, inner: value);
+  /// What [PhoenixRedrawnBlur.filter] does.
+  late ui.ImageFilter _filter;
+  set filter(ui.ImageFilter value) {
+    _filter = value;
+    _blurred = null;
+  }
 
-  static final _toFullSize = ui.ImageFilter.matrix(
-    Matrix4.diagonal3Values(1 / PhoenixRedrawnBlur.scale, 1 / PhoenixRedrawnBlur.scale, 1).storage,
-    filterQuality: FilterQuality.low,
-  );
+  /// [filter] and then the way back to full size from a drawing that is smaller
+  /// towards [corner]. The same object as long as neither changes.
+  ui.ImageFilter _blurAndEnlarge(Offset corner) {
+    if (_blurred case (final at, final filter) when at == corner) return filter;
+    final filter = ui.ImageFilter.compose(
+      outer: ui.ImageFilter.matrix(_sized(1 / PhoenixRedrawnBlur.scale, corner).storage, filterQuality: FilterQuality.low),
+      inner: _filter,
+    );
+    _blurred = (corner, filter);
+    return filter;
+  }
+
+  (Offset, ui.ImageFilter)? _blurred;
+
+  /// Makes everything [scale] times as large; what is at [corner] stays there.
+  static Matrix4 _sized(double scale, Offset corner) => Matrix4.diagonal3Values(scale, scale, 1)
+    ..setTranslationRaw(corner.dx * (1 - scale), corner.dy * (1 - scale), 0);
 
   BackdropKey? backdropKey;
 
@@ -314,12 +330,18 @@ class _Steps {
       _around.add(all);
       all = all.parent;
     }
-    final out = _outward();
+    final out = _outward(_around);
     final back = Matrix4.tryInvert(out);
-    if (back == null) return;
+    final fromScreen = Matrix4.tryInvert(_outward([..._around, for (var l = all; l != null; l = l.parent) l]));
+    if (back == null || fromScreen == null) return;
+    // Smaller towards the corner of the screen, wherever the glass is: Impeller
+    // drops what is outside of the screen, also from a drawing that it only
+    // blurs. Towards anything else, a page that slides away would lose the
+    // pictures behind its glass.
+    final corner = MatrixUtils.transformPoint(fromScreen, Offset.zero);
     list
-      ..add((_Do.imageFilter, glass._toScreen, Offset.zero, null))
-      ..add((_Do.transform, Matrix4.diagonal3Values(PhoenixRedrawnBlur.scale, PhoenixRedrawnBlur.scale, 1)..multiply(back), null, null));
+      ..add((_Do.imageFilter, glass._blurAndEnlarge(corner), Offset.zero, null))
+      ..add((_Do.transform, RedrawnBlurLayer._sized(PhoenixRedrawnBlur.scale, corner)..multiply(back), null, null));
     final needed = _Needed(glass.area.inflate(glass.reach), glass.area.inflate(RedrawnBlurLayer._farthest)).through(out);
     if (all == null) {
       _add(_around.last, needed);
@@ -331,12 +353,12 @@ class _Steps {
       ..add(_pop);
   }
 
-  /// From the coordinates of [glass] to those that the outermost layer of
-  /// [_around] is in.
-  Matrix4 _outward() {
+  /// From the coordinates of [glass] to those that the last one of [layers] is
+  /// in. They are around it, the nearest first.
+  Matrix4 _outward(List<ContainerLayer> layers) {
     final transform = Matrix4.identity();
-    for (var i = _around.length - 1; i >= 0; i--) {
-      _around[i].applyTransform(i > 0 ? _around[i - 1] : glass, transform);
+    for (var i = layers.length - 1; i >= 0; i--) {
+      layers[i].applyTransform(i > 0 ? layers[i - 1] : glass, transform);
     }
     return transform;
   }
@@ -344,7 +366,7 @@ class _Steps {
   /// Whether [layer] is a page behind which nothing shows in [glass].
   bool _covers(ContainerLayer layer) {
     if (layer is! _OpaquePageLayer) return false;
-    final near = MatrixUtils.transformRect(_outward(), glass.area.inflate(glass.reach));
+    final near = MatrixUtils.transformRect(_outward(_around), glass.area.inflate(glass.reach));
     // Not strict: numbers are never exact, and what is right at the edge of a
     // blur hardly counts.
     final page = layer.area.inflate(0.5);

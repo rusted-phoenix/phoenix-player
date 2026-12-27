@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -10,22 +11,29 @@ import 'support/live_blurs.dart';
 
 /// The glass that draws what is behind it again must look like a real
 /// BackdropFilter, whatever lies behind it and wherever it sits.
+///
+/// `flutter test` draws with Skia, `flutter test --enable-impeller` with what
+/// iPhones and Macs have. `tools/check.ps1` runs both.
 void main() {
-  // The renderer of the tests blurs with boxes of whole pixels. With this sigma
-  // they are exactly twice as wide as with half of it.
-  const sigma = 7.5;
+  final impeller = ui.ImageFilter.isShaderFilterSupported;
+  // Impeller: the largest live blur of the app. Skia blurs with boxes of whole
+  // pixels here; with 7.5 they are exactly twice as wide as with half of it.
+  final sigma = impeller ? 22.0 : 7.5;
   final filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp);
   // Its second drawing is smaller, so the same blur is too.
-  final smaller = ui.ImageFilter.blur(
-    sigmaX: sigma * PhoenixRedrawnBlur.scale,
-    sigmaY: sigma * PhoenixRedrawnBlur.scale,
-    tileMode: TileMode.clamp,
-  );
+  final small = impeller ? PhoenixRedrawnBlur.smallerSigma(sigma) : sigma * PhoenixRedrawnBlur.scale;
+  final smaller = ui.ImageFilter.blur(sigmaX: small, sigmaY: small, tileMode: TileMode.clamp);
+  final reach = impeller ? PhoenixRedrawnBlur.reachOf(sigma) : 3 * sigma;
+  // Of 255, with colours far apart. (Posters are at most 7 apart.)
+  final tolerance = impeller ? 14 : 4;
+  // Pixels that may be further apart: Impeller smooths the edge of a turned clip
+  // a little differently.
+  final stray = impeller ? 10 : 0;
 
   Widget glass({required bool redrawn, BackdropKey? sharedKey}) => ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: redrawn
-            ? PhoenixRedrawnBlur(filter: smaller, reach: 3 * sigma, backdropKey: sharedKey)
+            ? PhoenixRedrawnBlur(filter: smaller, reach: reach, backdropKey: sharedKey)
             : BackdropFilter(filter: filter, backdropGroupKey: sharedKey, child: const SizedBox.expand()),
       );
 
@@ -42,7 +50,9 @@ void main() {
   Future<void> show(WidgetTester tester, Widget page) => tester.pumpWidget(
         Directionality(
           textDirection: TextDirection.ltr,
-          child: Center(
+          // At the corner, as on a real screen: Impeller drops what is outside of it.
+          child: Align(
+            alignment: Alignment.topLeft,
             child: RepaintBoundary(
               key: const ValueKey('screen'),
               child: SizedBox(width: 300, height: 300, child: ClipRect(child: page)),
@@ -51,23 +61,32 @@ void main() {
         ),
       );
 
-  int apart(Uint8List a, Uint8List b) {
+  /// The largest difference of a pixel, [except] pixels from the edges of the
+  /// screen and without the [stray] worst ones.
+  int apart(Uint8List a, Uint8List b, {int except = 0, int stray = 0}) {
     expect(a.length, b.length);
-    var most = 0;
-    for (var i = 0; i < a.length; i++) {
-      final d = (a[i] - b[i]).abs();
-      if (d > most) most = d;
+    final width = math.sqrt(a.length ~/ 4).round();
+    final differences = <int>[];
+    for (var i = 0; i < a.length; i += 4) {
+      final (x, y) = (i ~/ 4 % width, i ~/ 4 ~/ width);
+      if (except > 0 && (math.min(x, y) < except || math.max(x, y) >= width - except)) continue;
+      var most = 0;
+      for (var c = i; c < i + 4; c++) {
+        most = math.max(most, (a[c] - b[c]).abs());
+      }
+      differences.add(most);
     }
-    return most;
+    differences.sort();
+    return differences[differences.length - 1 - stray];
   }
 
-  Future<void> looksTheSame(WidgetTester tester, Widget Function({required bool redrawn}) page) async {
+  Future<void> looksTheSame(WidgetTester tester, Widget Function({required bool redrawn}) page, {int except = 0}) async {
     await show(tester, const SizedBox());
     await show(tester, page(redrawn: false));
     final real = await picture(tester);
     await show(tester, const SizedBox());
     await show(tester, page(redrawn: true));
-    expect(apart(real, await picture(tester)), lessThanOrEqualTo(4));
+    expect(apart(real, await picture(tester), except: except, stray: stray), lessThanOrEqualTo(tolerance));
   }
 
   /// Coloured tiles, each in a layer of its own, like the posters of a grid.
@@ -121,6 +140,69 @@ void main() {
     );
   });
 
+  // An iPhone page slides to the left under the one that opens, and back.
+  for (final by in const [Offset(-60, 0), Offset(-150, 0), Offset(0, -40), Offset(-150, -40), Offset(90, 30)]) {
+    testWidgets('on a page that is moved by $by, partly off the screen', (tester) async {
+      Widget content({required bool redrawn}) => RepaintBoundary(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                tiles(),
+                Positioned(left: 0, top: 0, right: 0, height: 120, child: glass(redrawn: redrawn)),
+              ],
+            ),
+          );
+      Widget moved(Offset by, Widget content) =>
+          ColoredBox(color: const Color(0xFF405060), child: Transform.translate(offset: by, child: content));
+      // Within reach of the edge a BackdropFilter repeats what is at the edge;
+      // the second drawing has what comes next.
+      await looksTheSame(
+        tester,
+        ({required redrawn}) => moved(by, content(redrawn: redrawn)),
+        except: reach.ceil(),
+      );
+
+      // The same when it slides there, with nothing on it painted again.
+      final atOnce = await picture(tester);
+      final where = ValueNotifier(Offset.zero);
+      addTearDown(where.dispose);
+      await show(tester, const SizedBox());
+      await show(
+        tester,
+        ValueListenableBuilder(
+          valueListenable: where,
+          child: content(redrawn: true),
+          builder: (_, at, content) => moved(at, content!),
+        ),
+      );
+      for (final at in [by / 2, by]) {
+        where.value = at;
+        await tester.pump();
+      }
+      expect(apart(atOnce, await picture(tester)), 0);
+
+      // Impeller drops what is not on the screen, also from a drawing that is
+      // only blurred: what is on it must stay on it at half the size.
+      final layer = tester.layers.whereType<RedrawnBlurLayer>().single;
+      final steps = buildAgain(layer);
+      final drawing = steps.calls.indexOf('pushImageFilter') + 1;
+      expect(steps.calls[drawing], 'pushTransform');
+      final toScreen = Matrix4.identity();
+      final around = <ContainerLayer>[];
+      for (ContainerLayer? l = layer.parent; l != null; l = l.parent) {
+        around.add(l);
+      }
+      for (var i = around.length - 1; i >= 0; i--) {
+        around[i].applyTransform(i > 0 ? around[i - 1] : layer, toScreen);
+      }
+      final half = toScreen.multiplied(Matrix4.fromFloat64List(steps.transforms.first));
+      for (final at in const [Offset.zero, Offset(300, 300), Offset(12, 200)]) {
+        final there = MatrixUtils.transformPoint(half, at) - at * PhoenixRedrawnBlur.scale;
+        expect(there.distance, lessThan(0.01), reason: 'at $at');
+      }
+    });
+  }
+
   testWidgets('moved, turned and scaled with what is around it', (tester) async {
     await looksTheSame(
       tester,
@@ -149,7 +231,8 @@ void main() {
             child: ClipRRect(borderRadius: BorderRadius.circular(30), child: RepaintBoundary(child: tiles())),
           ),
         ),
-    'a real backdrop filter': () => Stack(
+    // (The app has none where Impeller draws, which gives it the wrong corners.)
+    if (!impeller) 'a real backdrop filter': () => Stack(
           fit: StackFit.expand,
           children: [
             tiles(),
@@ -244,7 +327,7 @@ void main() {
             height: 70,
             child: Stack(
               fit: StackFit.expand,
-              children: [PhoenixRedrawnBlur(filter: smaller, reach: 3 * sigma, backdropKey: sharedKey), const ColoredBox(color: Color(0x88FFFFFF))],
+              children: [PhoenixRedrawnBlur(filter: smaller, reach: reach, backdropKey: sharedKey), const ColoredBox(color: Color(0x88FFFFFF))],
             ),
           );
       await show(tester, const SizedBox());
@@ -261,7 +344,7 @@ void main() {
     }
 
     final alone = await second(first: false);
-    expect(apart(alone, await second(first: true, sharedKey: BackdropKey())), 0);
+    expect(apart(alone, await second(first: true, sharedKey: BackdropKey())), lessThanOrEqualTo(impeller ? 1 : 0));
     // Without a key it does see its neighbour, like a BackdropFilter.
     expect(apart(alone, await second(first: true)), greaterThan(20));
   });
@@ -285,7 +368,7 @@ void main() {
     await tester.pump();
     final after = await picture(tester);
     expect(apart(before, after), greaterThan(20));
-    expect(apart(real, after), lessThanOrEqualTo(4));
+    expect(apart(real, after), lessThanOrEqualTo(tolerance));
   });
 
   testWidgets('it is a new layer only when something behind it changed', (tester) async {
@@ -434,7 +517,7 @@ void main() {
   });
 
   testWidgets('switched off it draws nothing, and comes back', (tester) async {
-    Widget page({required bool on}) => under(tiles(), PhoenixRedrawnBlur(filter: smaller, reach: 3 * sigma, enabled: on));
+    Widget page({required bool on}) => under(tiles(), PhoenixRedrawnBlur(filter: smaller, reach: reach, enabled: on));
     await show(tester, tiles());
     final bare = await picture(tester);
     await show(tester, page(on: false));

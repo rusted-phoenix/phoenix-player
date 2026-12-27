@@ -101,6 +101,8 @@ try {
         try {
             Invoke-Step 'flutter analyze' { flutter analyze }
             Invoke-Step 'flutter test' { flutter test }
+            # What iPhones and Macs draw with, here in software: glass and hero pictures.
+            Invoke-Step 'flutter test (Impeller)' { flutter test --enable-impeller test/redrawn_blur_test.dart test/melting_art_test.dart }
         } finally {
             Pop-Location
         }
