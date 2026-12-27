@@ -302,6 +302,7 @@ class _PhoenixFrostBackdropState extends State<PhoenixFrostBackdrop> with Single
       enabled: enabled,
       backdropKey: sharedKey,
       filter: _filter(PhoenixRedrawnBlur.smallerSigma(sigma / pixel) * pixel),
+      reach: PhoenixRedrawnBlur.reachOf(sigma / pixel) * pixel,
     );
   }
 

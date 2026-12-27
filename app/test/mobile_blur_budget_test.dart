@@ -314,6 +314,39 @@ void main() {
       }, variant: TargetPlatformVariant.mobile());
     }
 
+    testWidgets('glass blurs no glass that does not show in it, also while a page opens over Home', (tester) async {
+      redrawBlurs();
+      final router = await pumpTitleApp(
+        tester,
+        UiMode.mobile,
+        feed: HomeFeed(spotlight: [titleMovies.first], topTenMovies: titleMovies, trendingShows: titleShows),
+        rows: titleMovies,
+      );
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = const Size(1179, 2556);
+      tester.view.padding = tester.view.viewPadding = const FakeViewPadding(top: 90, bottom: 60);
+      await settleTitles(tester);
+      expect(blursDrawn(tester), redrawnBlurs(tester), reason: 'the dock is far from the hero');
+
+      final onHome = redrawnBlurs(tester);
+      var both = 0;
+      Future<void> through(String when) async {
+        for (var ms = 0; ms < 700; ms += 16) {
+          await tester.pump(const Duration(milliseconds: 16));
+          if (redrawnBlurs(tester) <= onHome) continue;
+          both++;
+          expect(blursDrawn(tester), redrawnBlurs(tester), reason: '$when, after $ms ms');
+        }
+      }
+
+      router.push('/movie', extra: titleMovies.first).ignore();
+      await through('opens');
+      router.pop();
+      await through('closes');
+      expect(both, greaterThan(10));
+      await finishTitles(tester);
+    }, variant: TargetPlatformVariant.mobile());
+
     testWidgets('an empty list after a long one has a clear header', (tester) async {
       final router = await pumpTitleApp(
         tester,

@@ -36,6 +36,7 @@ import '../ui/mobile/mobile_search_screen.dart';
 import '../ui/mobile/mobile_shell.dart';
 import '../ui/theme/phoenix_focus.dart';
 import '../ui/theme/phoenix_frost_backdrop.dart';
+import '../ui/theme/phoenix_redrawn_blur.dart' show PhoenixOpaquePage;
 import '../ui/theme/phoenix_theme.dart';
 import '../ui/tv/tv_browse_screen.dart';
 import '../ui/tv/tv_home_screen.dart';
@@ -84,9 +85,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
   // with the drag from the left edge to go back. The player keeps the fade: an
   // edge drag there would close the video instead of seeking.
   final iosPages = mode == UiMode.mobile && defaultTargetPlatform == TargetPlatform.iOS;
-  Page<void> subpage(LocalKey key, Widget child) => iosPages
-      ? MaterialPage<void>(key: key, child: _OpeningPage(child: child))
-      : _cinemaTransition(key, child);
+  Page<void> subpage(LocalKey key, Widget child, {bool opaque = true}) => iosPages
+      ? MaterialPage<void>(key: key, child: _OpeningPage(opaque: opaque, child: child))
+      : _cinemaTransition(key, child, opaque: opaque);
 
   final branches = <StatefulShellBranch>[
     StatefulShellBranch(
@@ -159,6 +160,7 @@ GoRouter createPhoenixRouter(UiMode mode) {
                 pageBuilder: (_, state) => subpage(
                   state.pageKey,
                   MobileSearchResultsScreen(query: state.uri.queryParameters['q'] ?? ''),
+                  opaque: false, // The shell's wallpaper is its background.
                 ),
               ),
             ],
@@ -285,8 +287,10 @@ GoRouter createPhoenixRouter(UiMode mode) {
 /// double-click on a poster would press what is there on the new page, such as
 /// Mark watched.
 class _OpeningPage extends StatefulWidget {
-  const _OpeningPage({required this.child});
+  const _OpeningPage({required this.opaque, required this.child});
 
+  /// Whether it has a background, so the page below doesn't show through.
+  final bool opaque;
   final Widget child;
 
   @override
@@ -316,16 +320,19 @@ class _OpeningPageState extends State<_OpeningPage> with SingleTickerProviderSta
   }
 
   @override
-  Widget build(BuildContext context) => AbsorbPointer(absorbing: !_opening.isCompleted, child: widget.child);
+  Widget build(BuildContext context) {
+    final page = AbsorbPointer(absorbing: !_opening.isCompleted, child: widget.child);
+    return widget.opaque ? PhoenixOpaquePage(child: page) : page;
+  }
 }
 
 /// Crisp, restrained fade + subtle 14px glide (no heavy full-screen scale).
-CustomTransitionPage<void> _cinemaTransition(LocalKey key, Widget child) {
+CustomTransitionPage<void> _cinemaTransition(LocalKey key, Widget child, {bool opaque = true}) {
   return CustomTransitionPage<void>(
     key: key,
     transitionDuration: const Duration(milliseconds: 220),
     reverseTransitionDuration: const Duration(milliseconds: 160),
-    child: _OpeningPage(child: child),
+    child: _OpeningPage(opaque: opaque, child: child),
     transitionsBuilder: (_, animation, _, child) {
       final fade = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
       final slide = Tween<Offset>(

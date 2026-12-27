@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -16,7 +17,13 @@ import 'package:flutter/widgets.dart';
 /// It shows what a [BackdropFilter] would. Clip it to the shape of the glass, as
 /// one would there.
 class PhoenixRedrawnBlur extends LeafRenderObjectWidget {
-  const PhoenixRedrawnBlur({super.key, required this.filter, this.enabled = true, this.backdropKey});
+  const PhoenixRedrawnBlur({
+    super.key,
+    required this.filter,
+    required this.reach,
+    this.enabled = true,
+    this.backdropKey,
+  });
 
   /// The size of the second drawing. What is lost at half of it a blur hides
   /// (at a quarter, small bright shapes would flicker as they move).
@@ -28,18 +35,27 @@ class PhoenixRedrawnBlur extends LeafRenderObjectWidget {
   /// Not just half of it: Impeller blurs a little less than it is told, the more
   /// so the larger the sigma (`ScaleSigma` in its Gaussian blur).
   static double smallerSigma(double sigma) {
-    double used(double sigma) => sigma * (1 - 3.4e-3 * sigma + 3.4e-6 * sigma * sigma);
-    final goal = used(sigma) * scale;
+    final goal = _used(sigma) * scale;
     var smaller = sigma * scale;
     for (var i = 0; i < 12; i++) {
-      smaller += goal - used(smaller);
+      smaller += goal - _used(smaller);
     }
     return smaller;
   }
 
+  static double _used(double sigma) => sigma * (1 - 3.4e-3 * sigma + 3.4e-6 * sigma * sigma);
+
+  /// The [reach] of a blur with [sigma], both in physical pixels at full size,
+  /// when Impeller draws it (`kKernelRadiusPerSigma`).
+  static double reachOf(double sigma) => (_used(sigma) * math.sqrt(3)).ceilToDouble();
+
   /// The blur of the second drawing (see [smallerSigma]), and what else happens
   /// to its colours.
   final ui.ImageFilter filter;
+
+  /// What is further away from this box than this does not show in its blur (see
+  /// [reachOf]).
+  final double reach;
 
   /// Whether it draws at all.
   final bool enabled;
@@ -49,24 +65,32 @@ class PhoenixRedrawnBlur extends LeafRenderObjectWidget {
   final BackdropKey? backdropKey;
 
   @override
-  RenderObject createRenderObject(BuildContext context) => _RenderRedrawnBlur(filter, enabled, backdropKey);
+  RenderObject createRenderObject(BuildContext context) => _RenderRedrawnBlur(filter, reach, enabled, backdropKey);
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) {
     (renderObject as _RenderRedrawnBlur)
       ..filter = filter
+      ..reach = reach
       ..enabled = enabled
       ..backdropKey = backdropKey;
   }
 }
 
 class _RenderRedrawnBlur extends RenderBox {
-  _RenderRedrawnBlur(this._filter, this._enabled, this._backdropKey);
+  _RenderRedrawnBlur(this._filter, this._reach, this._enabled, this._backdropKey);
 
   ui.ImageFilter _filter;
   set filter(ui.ImageFilter value) {
     if (value == _filter) return;
     _filter = value;
+    markNeedsPaint();
+  }
+
+  double _reach;
+  set reach(double value) {
+    if (value == _reach) return;
+    _reach = value;
     markNeedsPaint();
   }
 
@@ -105,6 +129,7 @@ class _RenderRedrawnBlur extends RenderBox {
     final layer = _blur.layer ??= RedrawnBlurLayer();
     layer
       ..filter = _filter
+      ..reach = _reach
       ..backdropKey = _backdropKey
       ..area = offset & size;
     context.addLayer(layer);
@@ -115,6 +140,31 @@ class _RenderRedrawnBlur extends RenderBox {
     _blur.layer = null;
     super.dispose();
   }
+}
+
+/// Says that nothing behind [child] shows through it, as with a page that has a
+/// background. While such a page opens over another one, glass on it then draws
+/// only its own page a second time, not also the hidden one with all its glass.
+class PhoenixOpaquePage extends SingleChildRenderObjectWidget {
+  const PhoenixOpaquePage({super.key, required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderOpaquePage();
+}
+
+class _RenderOpaquePage extends RenderProxyBox {
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      context.pushLayer(_OpaquePageLayer(offset & size), super.paint, offset);
+}
+
+class _OpaquePageLayer extends ContainerLayer {
+  _OpaquePageLayer(this.area);
+
+  final Rect area;
 }
 
 /// Draws what lies below it in the layer tree again, as far as it shows in
@@ -134,12 +184,16 @@ class RedrawnBlurLayer extends Layer {
   /// The glass, in the coordinates of the layer it is in.
   Rect area = Rect.zero;
 
+  /// See [PhoenixRedrawnBlur.reach].
+  double reach = 0;
+
   /// What the picture in [engineLayer] was made of.
   List<_Step> _drawn = const [];
 
   /// Pictures that begin further away than this never show in the glass: far
-  /// more than the largest live blur and the largest shadow reach.
-  static const _reach = 180.0;
+  /// more than the largest live blur and the largest shadow reach. (A picture
+  /// does not say how far its shadows go.)
+  static const _farthest = 180.0;
 
   // What is behind may have changed when this layer has not.
   @override
@@ -218,6 +272,22 @@ enum _Do {
 /// One call to the scene builder and what it is given.
 typedef _Step = (_Do, Object?, Object?, Object?);
 
+/// The part of what is behind that matters for a glass: what is drawn in [near]
+/// shows in its blur, and a picture that begins in [far] may.
+class _Needed {
+  const _Needed(this.near, this.far);
+
+  static const everything = _Needed(Rect.largest, Rect.largest);
+
+  final Rect near;
+  final Rect far;
+
+  _Needed shift(Offset by) => _Needed(near.shift(by), far.shift(by));
+
+  _Needed through(Matrix4 transform) =>
+      _Needed(MatrixUtils.transformRect(transform, near), MatrixUtils.transformRect(transform, far));
+}
+
 /// The steps that draw everything below [glass] a second time, under its
 /// filter. The layers and their pictures stay as they are in the frame's own
 /// scene.
@@ -233,35 +303,52 @@ class _Steps {
   /// Whether there is anything to blur.
   bool _draws = false;
 
-  /// The layers [glass] is in, up to its group.
+  /// The layers [glass] is in, up to the one that holds all it sees.
   final _around = <ContainerLayer>[];
 
   void _blur() {
     // A blur sees what its own group has drawn so far: glass that fades in, or
     // the page it is on, is a picture of its own until the fade is over.
-    var group = glass.parent;
-    while (group != null && !_isGroup(group)) {
-      _around.add(group);
-      group = group.parent;
+    var all = glass.parent;
+    while (all != null && !_isGroup(all) && !_covers(all)) {
+      _around.add(all);
+      all = all.parent;
     }
-    final fromGroup = Matrix4.identity();
-    for (var i = _around.length - 1; i >= 0; i--) {
-      _around[i].applyTransform(i > 0 ? _around[i - 1] : glass, fromGroup);
-    }
-    final toGroup = Matrix4.tryInvert(fromGroup);
-    if (toGroup == null) return;
+    final out = _outward();
+    final back = Matrix4.tryInvert(out);
+    if (back == null) return;
     list
       ..add((_Do.imageFilter, glass._toScreen, Offset.zero, null))
-      ..add((_Do.transform, Matrix4.diagonal3Values(PhoenixRedrawnBlur.scale, PhoenixRedrawnBlur.scale, 1)..multiply(toGroup), null, null));
-    final needed = MatrixUtils.transformRect(fromGroup, glass.area.inflate(RedrawnBlurLayer._reach));
-    if (group == null) {
+      ..add((_Do.transform, Matrix4.diagonal3Values(PhoenixRedrawnBlur.scale, PhoenixRedrawnBlur.scale, 1)..multiply(back), null, null));
+    final needed = _Needed(glass.area.inflate(glass.reach), glass.area.inflate(RedrawnBlurLayer._farthest)).through(out);
+    if (all == null) {
       _add(_around.last, needed);
     } else {
-      _addChildren(group, needed);
+      _addChildren(all, needed);
     }
     list
       ..add(_pop)
       ..add(_pop);
+  }
+
+  /// From the coordinates of [glass] to those that the outermost layer of
+  /// [_around] is in.
+  Matrix4 _outward() {
+    final transform = Matrix4.identity();
+    for (var i = _around.length - 1; i >= 0; i--) {
+      _around[i].applyTransform(i > 0 ? _around[i - 1] : glass, transform);
+    }
+    return transform;
+  }
+
+  /// Whether [layer] is a page behind which nothing shows in [glass].
+  bool _covers(ContainerLayer layer) {
+    if (layer is! _OpaquePageLayer) return false;
+    final near = MatrixUtils.transformRect(_outward(), glass.area.inflate(glass.reach));
+    // Not strict: numbers are never exact, and what is right at the edge of a
+    // blur hardly counts.
+    final page = layer.area.inflate(0.5);
+    return page.contains(near.topLeft) && page.contains(near.bottomRight);
   }
 
   static const _Step _pop = (_Do.pop, null, null, null);
@@ -281,20 +368,20 @@ class _Steps {
 
   /// Adds [layer], as far as it shows in [needed] (in the coordinates [layer]
   /// is in). False once [glass] is reached: what follows is in front of it.
-  bool _add(Layer layer, Rect needed) {
+  bool _add(Layer layer, _Needed needed) {
     // What is clipped away completely, unless the glass itself is in it.
-    bool hidden(Rect clip) => !clip.overlaps(needed) && !_around.contains(layer);
+    bool hidden(Rect clip) => !clip.overlaps(needed.far) && !_around.contains(layer);
     switch (layer) {
       case RedrawnBlurLayer():
         final key = glass.backdropKey;
         if (identical(layer, glass) || (key != null && layer.backdropKey == key)) return false;
-        if (!layer.area.overlaps(needed)) return true;
+        if (!layer.area.overlaps(needed.near)) return true;
         final below = _Steps(layer).list;
         if (below.isNotEmpty) _draws = true;
         list.addAll(below);
         return true;
       case PictureLayer(:final picture?):
-        if (!layer.canvasBounds.overlaps(needed)) return true;
+        if (!layer.canvasBounds.overlaps(needed.far)) return true;
         _draws = true;
         list.add((_Do.picture, picture, layer.isComplexHint, layer.willChangeHint));
         return true;
@@ -325,7 +412,7 @@ class _Steps {
       case ImageFilterLayer(:final imageFilter?, :final offset):
         list.add((_Do.imageFilter, imageFilter, offset, null));
         // The filter may move what is in it to anywhere.
-        return _inside(layer, Rect.largest);
+        return _inside(layer, _Needed.everything);
       case ContainerLayer(firstChild: null):
         return true;
       case ContainerLayer(:final firstChild) when layer is OffsetLayer || layer is LeaderLayer || layer is FollowerLayer:
@@ -334,7 +421,7 @@ class _Steps {
         final back = Matrix4.tryInvert(transform);
         if (back == null) return true;
         list.add((_Do.transform, transform, null, null));
-        return _inside(layer, MatrixUtils.transformRect(back, needed));
+        return _inside(layer, needed.through(back));
       case ContainerLayer():
         return _addChildren(layer, needed);
       default:
@@ -343,13 +430,13 @@ class _Steps {
     return _inside(layer as ContainerLayer, needed);
   }
 
-  bool _inside(ContainerLayer layer, Rect needed) {
+  bool _inside(ContainerLayer layer, _Needed needed) {
     final more = _addChildren(layer, needed);
     list.add(_pop);
     return more;
   }
 
-  bool _addChildren(ContainerLayer layer, Rect needed) {
+  bool _addChildren(ContainerLayer layer, _Needed needed) {
     for (Layer? child = layer.firstChild; child != null; child = child.nextSibling) {
       if (!_add(child, needed)) return false;
     }

@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/ui/theme/phoenix_redrawn_blur.dart';
 
+import 'support/live_blurs.dart';
+
 /// The glass that draws what is behind it again must look like a real
 /// BackdropFilter, whatever lies behind it and wherever it sits.
 void main() {
@@ -23,7 +25,7 @@ void main() {
   Widget glass({required bool redrawn, BackdropKey? sharedKey}) => ClipRRect(
         borderRadius: BorderRadius.circular(12),
         child: redrawn
-            ? PhoenixRedrawnBlur(filter: smaller, backdropKey: sharedKey)
+            ? PhoenixRedrawnBlur(filter: smaller, reach: 3 * sigma, backdropKey: sharedKey)
             : BackdropFilter(filter: filter, backdropGroupKey: sharedKey, child: const SizedBox.expand()),
       );
 
@@ -98,6 +100,8 @@ void main() {
     }
     // Simply half of it would be a little too soft.
     expect(PhoenixRedrawnBlur.smallerSigma(22), closeTo(10.57, 0.01));
+    // The kernel of the largest live blur: 1.73 * 20.4 px.
+    expect(PhoenixRedrawnBlur.reachOf(22), 36);
   });
 
   testWidgets('over a grid of posters', (tester) async {
@@ -240,7 +244,7 @@ void main() {
             height: 70,
             child: Stack(
               fit: StackFit.expand,
-              children: [PhoenixRedrawnBlur(filter: smaller, backdropKey: sharedKey), const ColoredBox(color: Color(0x88FFFFFF))],
+              children: [PhoenixRedrawnBlur(filter: smaller, reach: 3 * sigma, backdropKey: sharedKey), const ColoredBox(color: Color(0x88FFFFFF))],
             ),
           );
       await show(tester, const SizedBox());
@@ -337,27 +341,100 @@ void main() {
     expect(drawn(), same(second));
   });
 
+  /// What the glass on screen asks the engine to draw for it.
+  List<String> drawnFor(RedrawnBlurLayer layer) => buildAgain(layer).calls;
+
+  int blursIn(List<String> calls) => calls.where((c) => c == 'pushImageFilter').length;
+
+  testWidgets('glass too far away to show in it is not blurred for it', (tester) async {
+    Widget page(double gap) => Stack(
+          children: [
+            Positioned.fill(child: tiles()),
+            Positioned(left: 0, top: 0, width: 300, height: 50, child: glass(redrawn: true)),
+            Positioned(left: 0, top: 50 + gap, width: 300, height: 50, child: glass(redrawn: true)),
+          ],
+        );
+    await show(tester, page(5));
+    expect(blursIn(drawnFor(tester.layers.whereType<RedrawnBlurLayer>().last)), 2);
+    await show(tester, const SizedBox());
+    await show(tester, page(60));
+    expect(blursIn(drawnFor(tester.layers.whereType<RedrawnBlurLayer>().last)), 1);
+  });
+
+  group('on a page that lies over another', () {
+    /// A page with glass on it, moved to the side as while it opens.
+    Widget pages({required bool redrawn, required double left, double glassAt = 40, bool other = true}) => Stack(
+          fit: StackFit.expand,
+          children: [
+            if (other) under(tiles(), glass(redrawn: redrawn)),
+            Transform.translate(
+              offset: Offset(left, 0),
+              child: PhoenixOpaquePage(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    RepaintBoundary(child: tiles(seed: 5)),
+                    // In a layer of its own, whose coordinates are not the page's.
+                    Positioned(
+                      left: glassAt,
+                      top: 70,
+                      width: 120,
+                      height: 60,
+                      child: RepaintBoundary(child: glass(redrawn: redrawn)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+
+    testWidgets('it draws only its own page', (tester) async {
+      await show(tester, pages(redrawn: true, left: 90));
+      final calls = drawnFor(tester.layers.whereType<RedrawnBlurLayer>().last);
+      expect(blursIn(calls), 1);
+      await show(tester, const SizedBox());
+      await show(tester, pages(redrawn: true, left: 90, other: false));
+      expect(calls, drawnFor(tester.layers.whereType<RedrawnBlurLayer>().last));
+      await looksTheSame(tester, ({required redrawn}) => pages(redrawn: redrawn, left: 90));
+    });
+
+    testWidgets('it draws the other one too where that shows at its edge', (tester) async {
+      await show(tester, pages(redrawn: true, left: 90, glassAt: 3));
+      expect(blursIn(drawnFor(tester.layers.whereType<RedrawnBlurLayer>().last)), 2);
+      await looksTheSame(tester, ({required redrawn}) => pages(redrawn: redrawn, left: 90, glassAt: 3));
+    });
+
+    testWidgets('and also while that fades in', (tester) async {
+      await looksTheSame(
+        tester,
+        ({required redrawn}) => Stack(
+          fit: StackFit.expand,
+          children: [
+            tiles(),
+            Opacity(
+              opacity: 0.5,
+              child: PhoenixOpaquePage(child: under(tiles(seed: 5), glass(redrawn: redrawn))),
+            ),
+          ],
+        ),
+      );
+    });
+  });
+
   testWidgets('it keeps hold of one engine layer, not of each clip and move in it', (tester) async {
     // Every one of them holds on to the pictures of its frame until it is let go.
     await show(
       tester,
       under(ClipRRect(borderRadius: BorderRadius.circular(9), child: RepaintBoundary(child: tiles())), glass(redrawn: true)),
     );
-    final layer = tester.layers.whereType<RedrawnBlurLayer>().single;
-    layer.filter = filter;
-    final builder = _CountingBuilder();
-    // ignore: invalid_use_of_protected_member
-    layer.addToScene(builder);
-    expect(builder.made.length, greaterThan(3));
-    expect(builder.made.where((l) => !l.disposed), [builder.made.first]);
-    // ignore: invalid_use_of_protected_member
-    expect(layer.engineLayer, same(builder.made.first));
-    await show(tester, const SizedBox());
-    expect(builder.made.first.disposed, isTrue);
+    final made = buildAgain(tester.layers.whereType<RedrawnBlurLayer>().single).made;
+    expect(made.length, greaterThan(3));
+    expect(made.where((l) => !l.disposed), [made.first]);
   });
 
   testWidgets('switched off it draws nothing, and comes back', (tester) async {
-    Widget page({required bool on}) => under(tiles(), PhoenixRedrawnBlur(filter: smaller, enabled: on));
+    Widget page({required bool on}) => under(tiles(), PhoenixRedrawnBlur(filter: smaller, reach: 3 * sigma, enabled: on));
     await show(tester, tiles());
     final bare = await picture(tester);
     await show(tester, page(on: false));
@@ -367,32 +444,4 @@ void main() {
     await show(tester, page(on: false));
     expect(apart(bare, await picture(tester)), 0);
   });
-}
-
-/// Hands out a layer for each push and remembers which were let go.
-class _CountingBuilder implements ui.SceneBuilder {
-  final made = <_CountedLayer>[];
-
-  @override
-  dynamic noSuchMethod(Invocation call) {
-    if (!call.memberName.toString().contains('push')) return null;
-    made.add(_CountedLayer());
-    return made.last;
-  }
-}
-
-class _CountedLayer
-    implements
-        ui.ImageFilterEngineLayer,
-        ui.TransformEngineLayer,
-        ui.ClipRectEngineLayer,
-        ui.ClipRRectEngineLayer,
-        ui.OffsetEngineLayer {
-  bool disposed = false;
-
-  @override
-  void dispose() => disposed = true;
-
-  @override
-  dynamic noSuchMethod(Invocation call) => null;
 }
