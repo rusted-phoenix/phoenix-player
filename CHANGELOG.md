@@ -48,6 +48,7 @@ also its release notes on GitHub.
 - An episode whose sources take a while no longer starts by itself when you went on to something else and came back later. A movie from Favorites, Watched or Continue Watching no longer opens over what you did meanwhile, or twice.
 - Favorites and watched titles from Trakt show up even if you leave Settings while the sync runs, for example right after you connected your account. The same goes for an account you signed out of and an emptied cache.
 - Addons imported from a link are no longer lost when you close the import window before it is done.
+- The heart and the eye do what they show, also while Phoenix syncs with Trakt. A title the sync had just brought looked unmarked until the sync was through, and pressing its heart then took it off your Favorites, here and on Trakt. What a sync brought now also shows up when the sync breaks off.
 - Windows and macOS: **Cancel** in the window that waits for your Trakt sign-in closes only that window. It closed Settings too.
 - A window that gets its answer while you close it, such as the one that adds an addon on Android TV, no longer closes the page behind it.
 - Windows and macOS: when you quit VLC or mpv while Phoenix shows Downloads, that page stays open. It closed, and left a black player that nothing closed.

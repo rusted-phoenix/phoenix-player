@@ -828,7 +828,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     } else {
       next[entry.id] = _stamped(entry);
     }
-    if (!_persist(ref, () => store.toggleFavorite(item: entry.stored))) return;
+    if (!_persist(ref, () => store.setFavorite(item: entry.stored, favorite: next.containsKey(entry.id)))) return;
     state = LibraryState(
       favorites: next,
       watched: state.watched,
@@ -851,7 +851,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
           if (!k.startsWith(prefix)) k,
       };
     }
-    if (!_persist(ref, () => store.toggleWatched(item: entry.stored))) return;
+    if (!_persist(ref, () => store.setWatched(item: entry.stored, watched: removed == null))) return;
     state = LibraryState(
       favorites: state.favorites,
       watched: next,
@@ -879,22 +879,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
     } catch (_) {}
   }
 
-  void toggleEpisodeWatched(String showImdbId, int season, int episode) {
-    final key = episodeWatchedKey(showImdbId, season, episode);
-    final next = Set<String>.from(state.watchedEpisodes);
-    if (next.contains(key)) {
-      next.remove(key);
-    } else {
-      next.add(key);
-    }
-    if (!_persist(ref, () => store.toggleEpisodeWatched(showImdbId: showImdbId, season: season, episode: episode))) return;
-    state = LibraryState(
-      favorites: state.favorites,
-      watched: state.watched,
-      watchedEpisodes: next,
-    );
-    unawaited(syncShowWatched(showImdbId));
-  }
+  void toggleEpisodeWatched(String showImdbId, int season, int episode) =>
+      setSeasonWatched(showImdbId, season, [episode], !state.isEpisodeWatched(showImdbId, season, episode));
 
   void setSeasonWatched(String showImdbId, int season, List<int> episodes, bool watched) {
     final next = Set<String>.from(state.watchedEpisodes);

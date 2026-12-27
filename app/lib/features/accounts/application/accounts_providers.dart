@@ -19,19 +19,27 @@ final openSubtitlesStatusProvider = FutureProvider<accounts.OpenSubtitlesStatusI
   (ref) => accounts.opensubtitlesStatus(),
 );
 
-/// Runs a two-way Trakt sync and reloads the local library so imported
-/// Favorites / Watched show up immediately, also when the page of [ref] is
-/// closed meanwhile (`ref` itself fails then). A failed sync may have ended an
-/// expired session, so the account status is read again then.
+/// [syncWithTrakt] from a page, also when that page is closed meanwhile (`ref`
+/// itself fails then). A failed sync may have ended an expired session, so the
+/// account status is read again then.
 Future<accounts.TraktSyncReportItem> runTraktSync(WidgetRef ref) async {
   final app = ProviderScope.containerOf(ref.context, listen: false);
   try {
-    final report = await accounts.traktSyncNow();
-    app.read(libraryProvider.notifier).reload();
-    return report;
+    return await syncWithTrakt(app);
   } catch (_) {
     app.invalidate(traktStatusProvider);
     rethrow;
+  }
+}
+
+/// Runs a two-way Trakt sync and reloads the local library so imported
+/// Favorites / Watched show up immediately. Also after a failure: what Trakt
+/// has is stored first, before anything is sent there.
+Future<accounts.TraktSyncReportItem> syncWithTrakt(ProviderContainer app) async {
+  try {
+    return await accounts.traktSyncNow();
+  } finally {
+    app.read(libraryProvider.notifier).reload();
   }
 }
 
@@ -60,8 +68,12 @@ final traktAutoSyncProvider = Provider<void>((ref) {
     try {
       final status = await accounts.traktStatus();
       if (!status.connected || disposed) return;
-      await accounts.traktSyncNow();
-      if (!disposed) ref.read(libraryProvider.notifier).reload();
+      try {
+        await accounts.traktSyncNow();
+      } finally {
+        // Also after a failure, as in [syncWithTrakt].
+        if (!disposed) ref.read(libraryProvider.notifier).reload();
+      }
     } catch (_) {
       // Offline, or the session expired and was signed out: show the real state.
       if (!disposed) ref.invalidate(traktStatusProvider);
