@@ -2354,13 +2354,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       double frost() => tester
-          .widget<AnimatedOpacity>(
+          .widget<FadeTransition>(
             find.descendant(
               of: find.byType(MobileGlassHeaderPage),
-              matching: find.byType(AnimatedOpacity),
+              matching: find.byType(FadeTransition),
             ),
           )
-          .opacity;
+          .opacity
+          .value;
 
       // The list starts below the header, which is clear at the top.
       expect(tester.getTopLeft(find.text('Row 0')).dy, 120);
@@ -2406,13 +2407,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       double frost() => tester
-          .widget<AnimatedOpacity>(
+          .widget<FadeTransition>(
             find.descendant(
               of: find.byType(MobileGlassHeaderPage),
-              matching: find.byType(AnimatedOpacity),
+              matching: find.byType(FadeTransition),
             ),
           )
-          .opacity;
+          .opacity
+          .value;
 
       // Back sits where the other phone top bars put their buttons, and the
       // page starts below the bar.
@@ -2522,13 +2524,13 @@ void main() {
       expect(tester.getTopLeft(find.byTooltip('Settings')), settingsBefore);
       expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
       // ...and has turned to frosted glass over the scrolled page.
-      final frost = tester.widget<AnimatedOpacity>(
+      final frost = tester.widget<FadeTransition>(
         find.descendant(
           of: find.byType(MobileGlassHeaderPage),
-          matching: find.byType(AnimatedOpacity),
+          matching: find.byType(FadeTransition),
         ),
       );
-      expect(frost.opacity, 1);
+      expect(frost.opacity.value, 1);
     });
 
     testWidgets('MobileHomeScreen keeps Settings while loading, where the other tabs have it', (tester) async {
@@ -2606,13 +2608,14 @@ void main() {
       expect(back.left, 20);
       expect(back.top, 12);
       double frost() => tester
-          .widget<AnimatedOpacity>(
+          .widget<FadeTransition>(
             find.descendant(
               of: find.byType(MobileGlassHeaderPage),
-              matching: find.byType(AnimatedOpacity),
+              matching: find.byType(FadeTransition),
             ),
           )
-          .opacity;
+          .opacity
+          .value;
       expect(frost(), 0);
 
       await tester.drag(find.text('Sintel').first, const Offset(0, -300));

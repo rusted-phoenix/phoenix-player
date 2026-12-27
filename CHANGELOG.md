@@ -52,6 +52,7 @@ also its release notes on GitHub.
 - Android TV: the eye and heart no longer cover the name of a title that has no picture.
 - Android TV: the remote reaches every source that plays, also when a dozen above it don't play on this TV or don't fit. The list opens on the source that Play would use, however far down it is.
 - iPhone and Android: scrolling is less work for the phone, most of all on movie and series pages. The glass buttons at the top made it blur the whole screen again for each of them, in every frame.
+- iPhone and Android: the top of a page is clear again when its list gets short or empty, for example after switching from a long Favorites to an empty Watched. It used to stay frosted.
 - macOS: scrolling is less work for the Mac. The glass bars at the top now share one blur of the screen; before, each of them made its own in every frame.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
 - Windows: starting Phoenix while it's already open brings its window to the front, and a `.torrent` file you double-click opens there. A second copy used to open and could undo what the first one saved, such as favorites or your place in a film. If the open one doesn't answer, Phoenix says so instead of opening another.
