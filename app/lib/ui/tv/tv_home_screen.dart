@@ -14,6 +14,7 @@ import '../../src/rust/api/discover.dart' as discover;
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
 import '../desktop/desktop_home_screen.dart' show resumeWatchProgress;
+import '../theme/phoenix_fade.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
@@ -543,10 +544,7 @@ class _Hero extends StatelessWidget {
     ];
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 160),
-      layoutBuilder: (current, previous) => Stack(
-        alignment: Alignment.topLeft,
-        children: [...previous, ?current],
-      ),
+      layoutBuilder: (current, previous) => fadingLayers(current, previous, alignment: Alignment.topLeft),
       child: Column(
         key: ValueKey(item.id),
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/l10n.dart';
+import '../theme/phoenix_fade.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_theme.dart';
@@ -69,6 +70,7 @@ class TvHeroBackdrop extends StatelessWidget {
           ).createShader(rect),
           child: AnimatedSwitcher(
             duration: const Duration(milliseconds: 280),
+            layoutBuilder: fadingLayers,
             child: u == null
                 ? const SizedBox.expand(key: ValueKey('none'))
                 : SizedBox.expand(

@@ -13,6 +13,7 @@ import '../../features/search/presentation/search_row_view.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart' show BrowseEndListener;
+import '../theme/phoenix_fade.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
@@ -684,7 +685,7 @@ class _Details extends StatelessWidget {
   Widget _block(_TitleInfo info) => ClipRect(
     child: AnimatedSwitcher(
       duration: const Duration(milliseconds: 160),
-      layoutBuilder: (current, previous) => Stack(children: [...previous, ?current]),
+      layoutBuilder: (current, previous) => fadingLayers(current, previous, alignment: Alignment.topLeft),
       child: OverflowBox(
         key: ValueKey(info.id),
         alignment: Alignment.topLeft,
