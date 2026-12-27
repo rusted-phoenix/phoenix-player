@@ -201,8 +201,9 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
 
     // An episode was picked with OK (or "pick a source"): act once its
     // streams are in, or quietly give up when none were found. Not when the
-    // user went on to another page: it would start when they come back.
-    if (!TickerMode.valuesOf(context).enabled) _pending = _Pending.none;
+    // user went on to another page or opened the search or a panel over this
+    // one: it would start over that, or when they come back.
+    if (!TickerMode.valuesOf(context).enabled || !(ModalRoute.isCurrentOf(context) ?? true)) _pending = _Pending.none;
     if (_pending != _Pending.none && activeEp != null && !extraAsync.isLoading) {
       final pending = _pending;
       _pending = _Pending.none;

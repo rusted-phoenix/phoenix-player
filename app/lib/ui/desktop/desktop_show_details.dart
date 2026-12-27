@@ -285,8 +285,9 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
 
     // Double-clicked episode: start it once its sources have loaded (or give
     // up quietly if none were found; the sources section says why). Not when
-    // the user went on to another page: it would start when they come back.
-    if (!TickerMode.valuesOf(context).enabled) _playWhenReady = false;
+    // the user went on to another page or opened a window (the search) over this
+    // one: it would start over that, or when they come back.
+    if (!TickerMode.valuesOf(context).enabled || !(ModalRoute.isCurrentOf(context) ?? true)) _playWhenReady = false;
     if (_playWhenReady && activeEp != null && !extraAsync.isLoading) {
       _playWhenReady = false;
       if (selected != null) {

@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import 'package:phoenix/features/player/presentation/player_screen.dart' show PlayRequest;
+import 'package:phoenix/l10n/app_localizations_en.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/desktop/desktop_show_details.dart';
@@ -144,6 +145,22 @@ void main() {
       expect(app.played, [2]);
     });
 
+    testWidgets('$name: nor over a window the user opened meanwhile, or behind it', (tester) async {
+      final app = _App(tester);
+      await app.start(tv: tv);
+      await app.play(2, tv: tv);
+      final page = tester.element(find.byType(tv ? TvShowScreen : DesktopShowDetailsScreen));
+      unawaited(showDialog<void>(context: page, builder: (_) => const AlertDialog(content: Text('search'))));
+      await app.settle();
+      app.found(2);
+      await app.settle();
+      expect(app.played, isEmpty);
+      expect(find.text('search'), findsOneWidget);
+      Navigator.of(page, rootNavigator: true).pop();
+      await app.settle();
+      expect(app.played, isEmpty, reason: 'back on the page');
+    });
+
     testWidgets('$name: not any more after the user went to another title', (tester) async {
       final app = _App(tester);
       await app.start(tv: tv);
@@ -158,6 +175,20 @@ void main() {
       expect(app.played, isEmpty, reason: 'back on the page');
     });
   }
+
+  testWidgets('TV: Play in the panel of a held OK starts it too, though the panel is still closing', (tester) async {
+    final app = _App(tester);
+    await app.start(tv: true);
+    await tester.longPress(
+      find.byWidgetPredicate((w) => w is Semantics && (w.properties.label?.startsWith('S01E02') ?? false)),
+    );
+    await app.settle();
+    await tester.tap(find.text(AppLocalizationsEn().play).last);
+    await tester.pump();
+    app.found(2);
+    await app.settle();
+    expect(app.played, [2]);
+  });
 
   testWidgets('desktop: another episode that is only looked at does not start', (tester) async {
     final app = _App(tester);
