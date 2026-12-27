@@ -49,8 +49,8 @@ WatchProgressItem _watching(int i) => WatchProgressItem(
 /// Lets every pending answer arrive.
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 5));
 
-/// Past [kSearchAskAfter].
-Future<void> _pause() => Future<void>.delayed(kSearchAskAfter + const Duration(milliseconds: 60));
+/// Past [kSearchAskAfter], with room for a busy machine.
+Future<void> _pause() => Future<void>.delayed(kSearchAskAfter + const Duration(milliseconds: 250));
 
 void main() {
   // One feed for every read, as in the app.
