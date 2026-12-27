@@ -4586,16 +4586,15 @@ fn wire__crate__api__accounts__trakt_save_client_id_impl(
     )
 }
 fn wire__crate__api__accounts__trakt_scrobble_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "trakt_scrobble",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
         move || {
             let message = unsafe {
@@ -4613,22 +4612,18 @@ fn wire__crate__api__accounts__trakt_scrobble_impl(
             let api_episode = <Option<u32>>::sse_decode(&mut deserializer);
             let api_progress = <f64>::sse_decode(&mut deserializer);
             deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
-                    (move || async move {
-                        let output_ok = crate::api::accounts::trakt_scrobble(
-                            api_action,
-                            api_imdb_id,
-                            api_season,
-                            api_episode,
-                            api_progress,
-                        )
-                        .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
+            transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                (move || {
+                    let output_ok = crate::api::accounts::trakt_scrobble(
+                        api_action,
+                        api_imdb_id,
+                        api_season,
+                        api_episode,
+                        api_progress,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })(),
+            )
         },
     )
 }
@@ -7662,7 +7657,6 @@ fn pde_ffi_dispatcher_primary_impl(
         127 => {
             wire__crate__api__accounts__trakt_save_client_id_impl(port, ptr, rust_vec_len, data_len)
         }
-        128 => wire__crate__api__accounts__trakt_scrobble_impl(port, ptr, rust_vec_len, data_len),
         129 => wire__crate__api__accounts__trakt_start_desktop_auth_impl(
             port,
             ptr,
@@ -7786,6 +7780,7 @@ fn pde_ffi_dispatcher_sync_impl(
         120 => wire__crate__api__store__toggle_favorite_impl(ptr, rust_vec_len, data_len),
         121 => wire__crate__api__store__toggle_watched_impl(ptr, rust_vec_len, data_len),
         123 => wire__crate__api__accounts__trakt_cancel_auth_impl(ptr, rust_vec_len, data_len),
+        128 => wire__crate__api__accounts__trakt_scrobble_impl(ptr, rust_vec_len, data_len),
         136 => wire__crate__api__diagnostics__video_initialized_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }

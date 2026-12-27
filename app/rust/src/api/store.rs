@@ -1,7 +1,7 @@
 //! Local persistent storage (settings, favorites, watched, resume progress)
 //! and torrent cache inspection/cleanup exposed to Flutter.
 
-use super::accounts::{push_episodes_in_background, push_toggle_in_background, TraktList};
+use super::accounts::{push_episodes_in_background, push_toggle_in_background, Telling, TraktList};
 use super::app::{apply_sources_settings, compute_rate_limits, run, sharing_on, state};
 use super::discover::now_unix;
 use super::types::{CacheStatsItem, StoredMediaItem, StoredSettingsItem, WatchProgressItem};
@@ -136,8 +136,9 @@ pub fn toggle_favorite(item: StoredMediaItem) -> Result<bool> {
     let st = state()?;
     let mut media: StoredMedia = item.into();
     settle(&mut media, &st.catalog.releases());
+    let telling = Telling::of_title(&media.imdb_id, TraktList::Watchlist);
     let added = st.store.toggle_favorite(media.clone())?;
-    push_toggle_in_background(media, TraktList::Watchlist, added);
+    push_toggle_in_background(telling, media, TraktList::Watchlist, added);
     Ok(added)
 }
 
@@ -155,8 +156,9 @@ pub fn toggle_watched(item: StoredMediaItem) -> Result<bool> {
     let st = state()?;
     let mut media: StoredMedia = item.into();
     settle(&mut media, &st.catalog.releases());
+    let telling = Telling::of_title(&media.imdb_id, TraktList::History);
     let added = st.store.toggle_watched(media.clone())?;
-    push_toggle_in_background(media, TraktList::History, added);
+    push_toggle_in_background(telling, media, TraktList::History, added);
     Ok(added)
 }
 
@@ -172,10 +174,11 @@ pub fn list_watched_episodes(show_imdb_id: Option<String>) -> Result<Vec<String>
 /// Toggles watched status for a single episode; returns `true` if now watched.
 #[flutter_rust_bridge::frb(sync)]
 pub fn toggle_episode_watched(show_imdb_id: String, season: u32, episode: u32) -> Result<bool> {
-    let watched = state()?
-        .store
-        .toggle_episode_watched(&show_imdb_id, season, episode)?;
-    push_episodes_in_background(show_imdb_id, vec![(season, episode)], watched);
+    let store = &state()?.store;
+    let episodes = vec![(season, episode)];
+    let telling = Telling::of_episodes(&show_imdb_id, &episodes);
+    let watched = store.toggle_episode_watched(&show_imdb_id, season, episode)?;
+    push_episodes_in_background(telling, show_imdb_id, episodes, watched);
     Ok(watched)
 }
 
@@ -204,8 +207,9 @@ pub fn set_season_watched(
     } else {
         pairs.clone()
     };
+    let telling = Telling::of_episodes(&show_imdb_id, &to_send);
     store.set_episodes_watched(&show_imdb_id, &pairs, watched)?;
-    push_episodes_in_background(show_imdb_id, to_send, watched);
+    push_episodes_in_background(telling, show_imdb_id, to_send, watched);
     Ok(())
 }
 

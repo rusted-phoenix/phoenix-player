@@ -33,7 +33,9 @@ also its release notes on GitHub.
 - A film nobody had any data of for a long time starts once there is some, instead of loading forever.
 - The last seconds are also saved when you leave the player by picking another title on the TV's home screen.
 - Closing Phoenix during a film saves your place to the second, and so does leaving the app on a phone. It could be up to five seconds back.
-- Trakt takes only one change per second. When Phoenix sent several at once, Trakt could refuse some until the next sync, or lose that you finished a movie. Phoenix now sends them one after another, and again if Trakt asks to wait.
+- Trakt takes only one change per second. When Phoenix sent several at once, Trakt could refuse some until the next sync, or lose that you finished a movie. Phoenix now sends them one after another in the order you made them, and again if Trakt asks to wait.
+- With Trakt, your last tap counts. A favorite you took off again right away, or a series you marked and unmarked as watched, could come back, and what you changed while a sync was running, or without a connection, could be undone by it.
+- Trakt no longer counts a movie or episode twice because a sync ran while you were watching its last minutes, or because you restarted Phoenix shortly after.
 - Top picks, Hidden gems and New episodes no longer disappear from Home when your PC, phone or TV wakes up on a new day before its network is back. They stay, and Phoenix asks for the new ones again shortly after.
 - Home shows the new day's Spotlight, Top 10, New Releases and Top rated when Phoenix stays open overnight or your phone was asleep at midnight. They used to change only after a restart.
 - New episodes no longer leaves out a series for the rest of the day because its episode list didn't load once. Phoenix asks for it again shortly after.

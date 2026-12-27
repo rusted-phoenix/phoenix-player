@@ -1863,17 +1863,17 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       final dur = _player.state.duration.inMilliseconds;
       pct = dur > 0 ? (_localPosition.inMilliseconds / dur * 100).clamp(0.0, 100.0) : 0.0;
     }
-    unawaited(
-      accounts
-          .traktScrobble(
-            action: action,
-            imdbId: imdb,
-            season: req.season,
-            episode: req.episode,
-            progress: pct,
-          )
-          .catchError((Object e) => debugPrint('trakt scrobble failed')),
-    );
+    try {
+      accounts.traktScrobble(
+        action: action,
+        imdbId: imdb,
+        season: req.season,
+        episode: req.episode,
+        progress: pct,
+      );
+    } catch (_) {
+      debugPrint('trakt scrobble failed');
+    }
   }
 
   void _onCompleted(bool completed) {

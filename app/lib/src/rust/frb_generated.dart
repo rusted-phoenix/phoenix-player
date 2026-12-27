@@ -528,7 +528,7 @@ abstract class RustLibApi extends BaseApi {
     required String clientId,
   });
 
-  Future<void> crateApiAccountsTraktScrobble({
+  void crateApiAccountsTraktScrobble({
     required String action,
     required String imdbId,
     int? season,
@@ -4350,28 +4350,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<void> crateApiAccountsTraktScrobble({
+  void crateApiAccountsTraktScrobble({
     required String action,
     required String imdbId,
     int? season,
     int? episode,
     required double progress,
   }) {
-    return handler.executeNormal(
-      NormalTask(
-        callFfi: (port_) {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_String(action, serializer);
           sse_encode_String(imdbId, serializer);
           sse_encode_opt_box_autoadd_u_32(season, serializer);
           sse_encode_opt_box_autoadd_u_32(episode, serializer);
           sse_encode_f_64(progress, serializer);
-          pdeCallFfi(
+          return pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
             funcId: 128,
-            port: port_,
-          );
+          )!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,

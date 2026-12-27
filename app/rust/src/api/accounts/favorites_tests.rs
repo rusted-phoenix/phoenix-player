@@ -14,47 +14,56 @@ use axum::{
 use phoenix_store::JsonFileStore;
 use serde_json::{json, Value};
 
-const FILM: &str = "tt0000101";
-const OTHER_FILM: &str = "tt0000102";
-const SHOW: &str = "tt0000201";
-const OTHER_SHOW: &str = "tt0000202";
+pub(super) const FILM: &str = "tt0000101";
+pub(super) const OTHER_FILM: &str = "tt0000102";
+pub(super) const SHOW: &str = "tt0000201";
+pub(super) const OTHER_SHOW: &str = "tt0000202";
 /// When the favorites of these tests were added on both sides.
-const LISTED: i64 = 1_700_000_000;
+pub(super) const LISTED: i64 = 1_700_000_000;
 /// When something was watched on Trakt.
-const SEEN: i64 = 1_750_000_000;
+pub(super) const SEEN: i64 = 1_750_000_000;
 
 /// One write the fake got: path and body.
 type Write = (String, Value);
 
 /// What the fake Trakt has, and what it does wrong.
-#[derive(Default)]
-struct Fake {
+#[derive(Default, Clone)]
+pub(super) struct Fake {
     /// Id → listed at.
-    watchlist: BTreeMap<String, i64>,
+    pub(super) watchlist: BTreeMap<String, i64>,
     /// Watched movies: id → last watched at.
-    movies: BTreeMap<String, i64>,
+    pub(super) movies: BTreeMap<String, i64>,
+    /// How often each watched title or episode (`tt…:S01E02`) was played.
+    pub(super) plays: BTreeMap<String, u32>,
     /// Watched episodes: (show, season, episode) → last watched at.
-    episodes: BTreeMap<(String, u32, u32), i64>,
+    pub(super) episodes: BTreeMap<(String, u32, u32), i64>,
     /// Aired episodes per show, all in season 1 (3 when not named).
-    aired: HashMap<String, u32>,
+    pub(super) aired: HashMap<String, u32>,
     /// Shows whose entry in the watched list has no IMDb id.
-    no_imdb: HashSet<String>,
+    pub(super) no_imdb: HashSet<String>,
     /// Titles it doesn't know.
-    unknown: HashSet<String>,
+    pub(super) unknown: HashSet<String>,
     /// `METHOD /path` starts that answer 500.
-    broken: Vec<String>,
+    pub(super) broken: Vec<String>,
+    /// `METHOD /path` starts that are answered only after so many milliseconds.
+    /// What they do is done at once.
+    pub(super) slow: Vec<(String, u64)>,
+    /// Answers 429 with this `Retry-After` to the next writes.
+    pub(super) refusals: Vec<&'static str>,
     /// Watched titles leave the watchlist.
-    drops_watched: bool,
+    pub(super) drops_watched: bool,
     /// What it accepts isn't in its lists yet.
-    lagging: bool,
+    pub(super) lagging: bool,
+    /// What its lists still show ([`Fake::lag_behind`]).
+    late: Option<Box<Fake>>,
     /// Its clock, for tests in which the order of writes counts.
-    clock: Option<i64>,
-    writes: Vec<Write>,
-    reads: Vec<String>,
+    pub(super) clock: Option<i64>,
+    pub(super) writes: Vec<Write>,
+    pub(super) reads: Vec<String>,
 }
 
 impl Fake {
-    fn is_show(id: &str) -> bool {
+    pub(super) fn is_show(id: &str) -> bool {
         id.starts_with("tt00002")
     }
 
@@ -71,7 +80,9 @@ impl Fake {
         self.clock.unwrap_or(otherwise)
     }
 
-    fn watch(&mut self, id: &str, ep: Option<(u32, u32)>, at: i64) {
+    pub(super) fn watch(&mut self, id: &str, ep: Option<(u32, u32)>, at: i64) {
+        let key = ep.map_or_else(|| id.to_owned(), |(s, e)| episode_watched_key(id, s, e));
+        *self.plays.entry(key).or_default() += 1;
         match ep {
             Some((s, e)) => self.episodes.insert((id.to_owned(), s, e), at),
             None => self.movies.insert(id.to_owned(), at),
@@ -112,7 +123,20 @@ impl Fake {
         Value::Array(entries.collect())
     }
 
+    /// From now on its lists stay as they are, whatever it is told.
+    pub(super) fn lag_behind(&mut self) {
+        self.late = Some(Box::new(self.clone()));
+    }
+
+    /// Its lists have caught up.
+    pub(super) fn catch_up(&mut self) {
+        self.late = None;
+    }
+
     fn get(&self, path: &str) -> Value {
+        if let Some(late) = &self.late {
+            return late.get(path);
+        }
         let listed = |shows: bool| -> Value {
             self.watchlist
                 .iter()
@@ -192,6 +216,7 @@ impl Fake {
                 "/sync/history" => self.watch(&id, None, self.now(SEEN + 600)),
                 "/sync/history/remove" => {
                     self.movies.remove(&id);
+                    self.plays.remove(&id);
                 }
                 _ => panic!("unexpected write {path}"),
             }
@@ -222,9 +247,11 @@ impl Fake {
                 }
                 "/sync/history/remove" if show["seasons"].is_null() => {
                     self.episodes.retain(|(show, _, _), _| *show != id);
+                    self.plays.retain(|key, _| !key.starts_with(&id));
                 }
                 "/sync/history/remove" => {
                     for (s, e) in eps {
+                        self.plays.remove(&episode_watched_key(&id, s, e));
                         self.episodes.remove(&(id.clone(), s, e));
                     }
                 }
@@ -261,32 +288,52 @@ async fn answer(State(fake): State<Shared>, request: Request) -> Response {
     let (head, body) = request.into_parts();
     let bytes = axum::body::to_bytes(body, 1 << 20).await.unwrap();
     let path = head.uri.path().to_owned();
-    let mut fake = fake.lock().unwrap();
+    let what = format!("{} {path}", head.method);
+    let (answer, slow) = {
+        let mut fake = fake.lock().unwrap();
+        let slow = fake.slow.iter().find(|(start, _)| what.starts_with(start));
+        let slow = slow.map_or(0, |(_, ms)| *ms);
+        (answer_now(&mut fake, &head, &path, &bytes), slow)
+    };
+    tokio::time::sleep(Duration::from_millis(slow)).await;
+    answer
+}
+
+fn answer_now(
+    fake: &mut Fake,
+    head: &axum::http::request::Parts,
+    path: &str,
+    bytes: &[u8],
+) -> Response {
     let what = format!("{} {path}", head.method);
     let post = head.method == axum::http::Method::POST;
-    let body: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    let body: Value = serde_json::from_slice(bytes).unwrap_or(Value::Null);
+    if post && !fake.refusals.is_empty() {
+        let wait = fake.refusals.remove(0);
+        return (StatusCode::TOO_MANY_REQUESTS, [("retry-after", wait)]).into_response();
+    }
     if post {
-        fake.writes.push((path.clone(), body.clone()));
+        fake.writes.push((path.to_owned(), body.clone()));
     } else {
-        fake.reads.push(path.clone());
+        fake.reads.push(path.to_owned());
     }
     if fake.broken.iter().any(|b| what.starts_with(b.as_str())) {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     }
     let answer = if post {
-        fake.post(&path, &body)
+        fake.post(path, &body)
     } else {
-        fake.get(&path)
+        fake.get(path)
     };
     Json(answer).into_response()
 }
 
 /// A Trakt account and a library on disk that already know each other.
-struct Rig {
+pub(super) struct Rig {
     fake: Shared,
     base: String,
-    acct: TraktAccount,
-    store: JsonFileStore,
+    pub(super) acct: TraktAccount,
+    pub(super) store: JsonFileStore,
     path: std::path::PathBuf,
     turn: Option<tokio::sync::MutexGuard<'static, ()>>,
 }
@@ -302,7 +349,7 @@ impl Drop for Rig {
 
 impl Rig {
     /// Starts with `favorites` on both sides, after one finished sync.
-    async fn new(name: &str, favorites: &[&str]) -> Self {
+    pub(super) async fn new(name: &str, favorites: &[&str]) -> Self {
         let rig = Self::unsynced(name, favorites).await;
         for id in favorites {
             rig.trakt().watchlist.insert((*id).to_owned(), LISTED);
@@ -316,7 +363,7 @@ impl Rig {
     /// Starts with `favorites` here only and no sync so far.
     async fn unsynced(name: &str, favorites: &[&str]) -> Self {
         let turn = crate::previews::TEST_TURN.lock().await;
-        RECENT_CHANGES.lock().unwrap().clear();
+        changes::forget_all();
         let fake = Shared::new(StdMutex::new(Fake {
             drops_watched: true,
             ..Fake::default()
@@ -359,23 +406,60 @@ impl Rig {
     }
 
     /// The Favorites button, and what it sends to Trakt.
-    async fn toggle_favorite(&self, id: &str, at: i64) {
-        let item = title(id, at);
+    pub(super) async fn toggle_favorite(&self, id: &str, at: i64) {
+        let (item, list) = (title(id, at), TraktList::Watchlist);
+        let telling = Telling::new(&self.acct, vec![change_key(WATCHLIST, id, None)]);
         let added = self.store.toggle_favorite(item.clone()).unwrap();
-        push_toggle(&self.acct, &self.store, &item, TraktList::Watchlist, added).await;
+        self.date_changes();
+        push_toggle(&self.acct, &self.store, telling, &item, list, added).await;
     }
 
     /// The Watched button of a title, and what it sends to Trakt.
-    async fn toggle_watched(&self, id: &str, at: i64) {
-        let item = title(id, at);
+    pub(super) async fn toggle_watched(&self, id: &str, at: i64) {
+        let (item, list) = (title(id, at), TraktList::History);
+        let telling = Telling::new(&self.acct, vec![change_key(HISTORY, id, None)]);
         let added = self.store.toggle_watched(item.clone()).unwrap();
-        push_toggle(&self.acct, &self.store, &item, TraktList::History, added).await;
+        self.date_changes();
+        push_toggle(&self.acct, &self.store, telling, &item, list, added).await;
     }
 
     /// The Watched button of an episode, and what it sends to Trakt.
-    async fn toggle_episode(&self, id: &str, episode: u32) {
+    pub(super) async fn toggle_episode(&self, id: &str, episode: u32) {
+        let episodes = [(1, episode)];
+        let telling = Telling::new(&self.acct, episode_keys(id, &episodes));
         let added = self.store.toggle_episode_watched(id, 1, episode).unwrap();
-        push_episodes(&self.acct, &self.store, id, &[(1, episode)], added).await;
+        self.date_changes();
+        push_episodes(&self.acct, &self.store, telling, id, &episodes, added).await;
+    }
+
+    /// Dates what was just changed here by the clock of these tests, on which
+    /// Trakt's dates are, too.
+    pub(super) fn date_changes(&self) {
+        let (now, clock) = (now_unix(), self.trakt().now(SEEN + 500));
+        self.store
+            .update_synced_sets(&mut |sets| {
+                let mut sets = sets?;
+                let changes = sets.changed.values_mut();
+                changes
+                    .filter(|c| (now - c.at).abs() < 3_600)
+                    .for_each(|c| c.at = clock);
+                Some(sets)
+            })
+            .unwrap();
+    }
+
+    /// More time has passed than Trakt's lists need to catch up.
+    pub(super) fn hours_later(&mut self) {
+        self.restart();
+        self.store
+            .update_synced_sets(&mut |sets| {
+                let mut sets = sets?;
+                let changes = sets.changed.values_mut();
+                let told = changes.flat_map(|c| [&mut c.told, &mut c.told_before]);
+                told.flatten().for_each(|at| *at -= 4 * 3_600);
+                Some(sets)
+            })
+            .unwrap();
     }
 
     /// What was sent to the watchlist.
@@ -385,38 +469,38 @@ impl Rig {
         writes
     }
 
-    fn trakt(&self) -> std::sync::MutexGuard<'_, Fake> {
+    pub(super) fn trakt(&self) -> std::sync::MutexGuard<'_, Fake> {
         self.fake.lock().unwrap()
     }
 
-    async fn sync(&self) -> TraktSyncReportItem {
+    pub(super) async fn sync(&self) -> TraktSyncReportItem {
         sync_with_trakt(&self.acct, &self.store).await.unwrap()
     }
 
     /// The app was closed and opened: the library as it is on disk, and
     /// nothing left of what this run sent.
-    fn restart(&mut self) {
+    pub(super) fn restart(&mut self) {
         self.store = JsonFileStore::open(&self.path).unwrap();
-        RECENT_CHANGES.lock().unwrap().clear();
+        changes::forget_all();
     }
 
-    fn take_writes(&self) -> Vec<Write> {
+    pub(super) fn take_writes(&self) -> Vec<Write> {
         std::mem::take(&mut self.trakt().writes)
     }
 
-    fn favorite(&self, id: &str) -> Option<i64> {
+    pub(super) fn favorite(&self, id: &str) -> Option<i64> {
         let favorites = self.store.list_favorites();
         Some(favorites.iter().find(|m| m.imdb_id == id)?.added_at)
     }
 
-    fn watched(&self, id: &str) -> Option<i64> {
+    pub(super) fn watched(&self, id: &str) -> Option<i64> {
         let watched = self.store.list_watched();
         Some(watched.iter().find(|m| m.imdb_id == id)?.added_at)
     }
 
     /// Syncs over and over, restarting in between, and fails when a sync sends
     /// anything, says it did something, or changes the library.
-    async fn stays_as_it_is(&mut self) {
+    pub(super) async fn stays_as_it_is(&mut self) {
         let library = |s: &JsonFileStore| {
             let dates = s.list_watched_episode_dates();
             (s.list_favorites(), s.list_watched(), dates)
@@ -435,7 +519,7 @@ impl Rig {
 }
 
 /// Everything a report counts.
-fn done(r: &TraktSyncReportItem) -> u32 {
+pub(super) fn done(r: &TraktSyncReportItem) -> u32 {
     r.imported_bookmarks
         + r.imported_watched
         + r.imported_episodes
@@ -448,7 +532,7 @@ fn done(r: &TraktSyncReportItem) -> u32 {
         + r.removed_on_trakt
 }
 
-fn title(id: &str, at: i64) -> StoredMedia {
+pub(super) fn title(id: &str, at: i64) -> StoredMedia {
     let kind = if Fake::is_show(id) {
         TraktKind::Show
     } else {
@@ -720,9 +804,8 @@ async fn a_film_left_near_its_end_stays_a_favorite() {
         episode: 1,
     };
     for target in [&film, &episode] {
-        scrobble(&rig.acct, &rig.store, ScrobbleAction::Stop, target, 85.0)
-            .await
-            .unwrap();
+        let report = PlayerReport::new(&rig.acct, ScrobbleAction::Stop, target.clone(), 85.0);
+        report.send(&rig.acct, &rig.store).await.unwrap();
     }
     assert!(rig.trakt().watchlist.is_empty());
     let (movies, episodes) = {
@@ -803,9 +886,7 @@ async fn a_favorite_added_again_without_a_connection_is_sent() {
     rig.restart();
     rig.take_writes();
     for id in [FILM, OTHER_FILM] {
-        rig.store
-            .add_favorites(vec![title(id, SEEN + 900)])
-            .unwrap();
+        assert!(rig.store.toggle_favorite(title(id, SEEN + 900)).unwrap());
     }
 
     let report = rig.sync().await;
@@ -988,11 +1069,12 @@ async fn two_devices_that_disagree_come_to_an_end() {
     // Removed on one without a connection; removed and added again on the other.
     a.store.toggle_favorite(title(FILM, 0)).unwrap();
     a.store.toggle_watched(title(OTHER_FILM, 0)).unwrap();
+    a.date_changes();
     for _ in 0..2 {
         b.toggle_favorite(FILM, SEEN + 1_000).await;
         b.toggle_watched(OTHER_FILM, SEEN + 1_000).await;
         b.trakt().clock = Some(SEEN + 2_000);
-        RECENT_CHANGES.lock().unwrap().clear();
+        changes::forget_all();
     }
     for round in 0..6 {
         a.trakt().clock = Some(SEEN + 3_000 + round);
@@ -1108,10 +1190,10 @@ async fn sets_saved_by_an_older_version_protect_watched_favorites_at_once() {
 }
 
 /// Numbers that look random and are the same for the same seed.
-struct Dice(u64);
+pub(super) struct Dice(pub(super) u64);
 
 impl Dice {
-    fn roll(&mut self, sides: u64) -> u64 {
+    pub(super) fn roll(&mut self, sides: u64) -> u64 {
         self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -1119,7 +1201,7 @@ impl Dice {
         (z ^ (z >> 31)) % sides
     }
 
-    fn pick<'a>(&mut self, of: &[&'a str]) -> &'a str {
+    pub(super) fn pick<'a>(&mut self, of: &[&'a str]) -> &'a str {
         of[usize::try_from(self.roll(of.len() as u64)).unwrap()]
     }
 }
@@ -1159,8 +1241,15 @@ async fn random_run(seed: u64) {
         offline[n] |= dice.roll(3) == 0;
         let online = !offline[n];
         let what = dice.roll(12);
-        // Every sync sees what a restarted app would see.
-        RECENT_CHANGES.lock().unwrap().clear();
+        // Every sync sees what a restarted app would see, soon or hours after.
+        let hours_later = dice.roll(2) == 0;
+        for d in &mut devices {
+            if hours_later {
+                d.hours_later();
+            } else {
+                d.restart();
+            }
+        }
         let d = &mut devices[n];
         d.trakt().clock = Some(at);
         match what {
@@ -1171,6 +1260,7 @@ async fn random_run(seed: u64) {
                     d.toggle_favorite(id, at).await;
                 } else {
                     d.store.toggle_favorite(title(id, at)).unwrap();
+                    d.date_changes();
                 }
             }
             2 => {
@@ -1180,6 +1270,7 @@ async fn random_run(seed: u64) {
                     d.toggle_watched(id, at).await;
                 } else {
                     d.store.toggle_watched(title(id, at)).unwrap();
+                    d.date_changes();
                 }
                 told = [false; 2];
             }
@@ -1191,6 +1282,7 @@ async fn random_run(seed: u64) {
                     d.toggle_episode(id, e).await;
                 } else {
                     d.store.toggle_episode_watched(id, 1, e).unwrap();
+                    d.date_changes();
                 }
                 told = [false; 2];
             }
@@ -1248,10 +1340,10 @@ async fn random_run(seed: u64) {
 
     // Then nothing happens any more: everyone ends up with the same.
     for _ in 0..4 {
-        for d in &devices {
+        for d in &mut devices {
             at += 100;
             d.trakt().clock = Some(at);
-            RECENT_CHANGES.lock().unwrap().clear();
+            d.hours_later();
             d.sync().await;
         }
     }
@@ -1282,15 +1374,17 @@ async fn random_run(seed: u64) {
     }
 }
 
+/// The seeds of `PHOENIX_TEST_SEEDS`, or the first `usual` ones.
+pub(super) fn seeds(usual: u64) -> std::ops::Range<u64> {
+    let seeds = std::env::var("PHOENIX_TEST_SEEDS").ok();
+    let range = seeds.as_deref().and_then(|s| s.split_once(".."));
+    range.map_or(0..usual, |(a, b)| a.parse().unwrap()..b.parse().unwrap())
+}
+
 /// More seeds: `PHOENIX_TEST_SEEDS=1000..2000`.
 #[tokio::test]
 async fn no_order_of_changes_loses_a_favorite() {
-    let seeds = std::env::var("PHOENIX_TEST_SEEDS").ok();
-    let (from, to) = seeds
-        .as_deref()
-        .and_then(|s| s.split_once(".."))
-        .map_or((0, 12), |(a, b)| (a.parse().unwrap(), b.parse().unwrap()));
-    for seed in from..to {
+    for seed in seeds(12) {
         random_run(seed).await;
     }
 }
