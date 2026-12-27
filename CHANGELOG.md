@@ -57,6 +57,7 @@ also its release notes on GitHub.
 - iPhone and Android: the top of a page is clear again when its list gets short or empty, for example after switching from a long Favorites to an empty Watched. It used to stay frosted.
 - macOS: scrolling is less work for the Mac, for the same reason: each glass bar at the top used to blur the whole screen in every frame.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
+- iPhone and Android: themes, genres and studios in the search always show their whole name. On small phones and with larger text, long ones ended in "…" or broke in the middle of a word. Where there isn't enough room, **Movies** and **Series** now stand below the name.
 - Windows: starting Phoenix while it's already open brings its window to the front, and a `.torrent` file you double-click opens there. A second copy used to open and could undo what the first one saved, such as favorites or your place in a film. If the open one doesn't answer, Phoenix says so instead of opening another.
 - Windows: closing Phoenix with the **✕** in its window no longer ends in a crash that Windows records. Closing it with Alt+F4 or from the taskbar was fine.
 - Windows and macOS with large text: the buttons of a movie or series no longer cover what is below them, and menus and buttons stay in the window.

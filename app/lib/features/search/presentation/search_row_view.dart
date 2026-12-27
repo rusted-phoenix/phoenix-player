@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/search.dart' as api;
 import '../../../src/rust/api/types.dart';
+import '../../../ui/theme/phoenix_beside_or_below.dart';
 import '../../../ui/theme/phoenix_image.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../browse/application/browse_providers.dart';
@@ -120,17 +121,17 @@ class SearchRowView extends StatelessWidget {
       fontSize: large ? PhoenixType.small : PhoenixType.caption,
     );
     // A phone has little room beside the page buttons: a long name takes a
-    // second line, and with large text the buttons go below it.
-    final twoLines = large && row is SearchTopicRow;
-    final stacked = twoLines && MediaQuery.textScalerOf(context).scale(1) > 1.5;
+    // second line there, and where that isn't enough the buttons go below it.
+    final wraps = large && row is SearchTopicRow;
+    final lines = wraps ? null : (large ? (row is SearchPageRow ? 3 : 2) : 1);
     final name = Text.rich(
       TextSpan(
         text: searchRowTitle(l, row),
         style: nameStyle,
         children: [if (art.year != null) TextSpan(text: '  ${art.year}', style: noteStyle)],
       ),
-      maxLines: twoLines ? 2 : 1,
-      overflow: TextOverflow.ellipsis,
+      maxLines: lines,
+      overflow: lines == null ? null : TextOverflow.ellipsis,
     );
     final pages = [
       if (row is SearchTopicRow)
@@ -142,6 +143,12 @@ class SearchRowView extends StatelessWidget {
             onTap: () => onOpen(kind),
           ),
     ];
+
+    const spinner = SizedBox(
+      width: 14,
+      height: 14,
+      child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textSecondary),
+    );
 
     return Semantics(
       button: true,
@@ -180,33 +187,30 @@ class SearchRowView extends StatelessWidget {
                         children: [
                           name,
                           const SizedBox(height: 3),
-                          Text(note, maxLines: 1, overflow: TextOverflow.ellipsis, style: noteStyle),
+                          Text(note, style: noteStyle),
                         ],
                       )
-                    : stacked
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          name,
-                          const SizedBox(height: 6),
-                          Wrap(spacing: 8, runSpacing: 6, children: pages),
-                        ],
+                    : wraps
+                    ? PhoenixBesideOrBelow(
+                        name: name,
+                        actions: Stack(
+                          alignment: Alignment.centerRight,
+                          children: [
+                            // They keep their place while the row opens, so that the name doesn't move.
+                            Visibility.maintain(
+                              visible: !busy,
+                              child: Wrap(spacing: 8, runSpacing: 6, children: pages),
+                            ),
+                            if (busy) spinner,
+                          ],
+                        ),
                       )
                     : name,
               ),
-              if (busy)
-                const Padding(
-                  padding: EdgeInsets.only(left: 12),
-                  child: SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: PhoenixColors.textSecondary),
-                  ),
-                )
-              else ...[
-                if (!stacked)
-                  for (final button in pages) Padding(padding: EdgeInsets.only(left: large ? 8 : 4), child: button),
+              if (busy && !wraps)
+                const Padding(padding: EdgeInsets.only(left: 12), child: spinner)
+              else if (!wraps) ...[
+                for (final button in pages) Padding(padding: const EdgeInsets.only(left: 4), child: button),
                 if (note != null && !large)
                   Padding(
                     padding: const EdgeInsets.only(left: 12),
