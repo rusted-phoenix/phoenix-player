@@ -12,6 +12,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../../app/close_own_route.dart';
 import '../../../app/perf_probe.dart';
 import '../../../app/shortcut_keys.dart';
 import '../../../app/smooth_wheel.dart';
@@ -2449,7 +2450,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (mounted) {
       ref.invalidate(cachedTorrentHashesProvider);
       ref.invalidate(cacheStatsProvider);
-      Navigator.of(context).pop();
+      closeOwnRoute(context);
     }
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/close_own_route.dart';
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../browse/application/library_providers.dart' show UiMode, uiModeProvider;
 import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
@@ -540,7 +541,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
     try {
       await accounts.traktFinishMobileAuth(callbackUrl: callbackUrl);
       _succeeded = true;
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) closeOwnRoute(context, true);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -586,7 +587,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
 
       await accounts.traktWaitDesktopAuth();
       _succeeded = true;
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) closeOwnRoute(context, true);
     } on PlatformException catch (e) {
       if (!mounted) return;
       if (e.code == 'CANCELLED') {
@@ -602,7 +603,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
       if (!mounted) return;
       final msg = friendlyAccountError(e, operation: 'accounts.sign_in');
       if (msg.contains('was cancelled')) {
-        Navigator.of(context).pop(false);
+        closeOwnRoute(context, false);
         return;
       }
       setState(() => _error = msg);
@@ -621,7 +622,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
     try {
       accounts.traktCancelAuth();
     } catch (_) {}
-    if (mounted) Navigator.of(context).pop(false);
+    if (mounted) closeOwnRoute(context, false);
   }
 
   @override

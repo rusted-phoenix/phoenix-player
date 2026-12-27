@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/close_own_route.dart';
 import '../../../app/stray_clicks.dart';
 import '../../../src/rust/api/sources.dart' as sources_api;
 import '../../../ui/theme/phoenix_controls.dart';
@@ -328,7 +329,8 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
       if (!mounted) return;
       final l = context.l10n;
       final added = res.streamAddonsAdded + res.subtitleAddonsAdded;
-      Navigator.of(context).pop(
+      closeOwnRoute(
+        context,
         added == 0 && !res.catalogUpdated
             ? l.importNothingNew
             : res.catalogUpdated

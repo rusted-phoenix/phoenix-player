@@ -26,12 +26,16 @@ class _Api implements RustLibApi {
   int errors = 0;
   int warnings = 0;
   bool addonFails = false;
+
+  /// Holds the answer about an addon back.
+  Completer<void>? addonWait;
   String? token;
 
   void reset() {
     errors = 0;
     warnings = 0;
     addonFails = false;
+    addonWait = null;
     token = null;
   }
 
@@ -49,6 +53,7 @@ class _Api implements RustLibApi {
 
   @override
   Future<StremioAddonInfoItem> crateApiSourcesInspectStremioAddon({required String url}) async {
+    await addonWait?.future;
     if (addonFails) throw Exception('404 Not Found');
     return StremioAddonInfoItem(name: 'Open films', baseUrl: url, hasStream: true, hasSubtitles: false, hasCatalog: false);
   }
@@ -186,6 +191,26 @@ void main() {
       expect(find.byType(OutlinedButton), findsNothing);
       expect(find.byType(FilledButton), findsNothing);
       expect(find.byType(IconButton), findsNothing);
+    });
+
+    testWidgets('an answer that comes while the panel is closing leaves Settings open', (tester) async {
+      api.addonWait = Completer();
+      final container = await _open(tester, sources: true);
+      await _enter(tester);
+      await _press(tester, LogicalKeyboardKey.arrowDown);
+      await _press(tester, LogicalKeyboardKey.select);
+      tester.widget<PhoenixTextField>(find.byType(PhoenixTextField)).controller.text = _addonUrl;
+      await _downTo(tester, _en.add);
+      await _press(tester, LogicalKeyboardKey.select);
+      unawaited(tester.state<NavigatorState>(find.byType(Navigator).first).maybePop());
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(find.text(_en.tvAddAddon), findsWidgets);
+      api.addonWait!.complete();
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(container.read(settingsProvider).streamAddons, [_addonUrl]);
+      expect(find.byType(PhoenixTextField), findsNothing);
+      expect(find.text(_en.tvAddAddon), findsOneWidget);
     });
 
     testWidgets('an address typed in the panel is added, and the row says so', (tester) async {

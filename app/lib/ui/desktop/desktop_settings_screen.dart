@@ -3,9 +3,9 @@ import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import '../../features/accounts/presentation/accounts_section.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
@@ -142,7 +142,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
       if (!discard || !mounted) return;
       ref.read(recommendationEditorProvider.notifier).discard();
     }
-    if (mounted) context.pop();
+    if (mounted) closeOwnRoute(context);
   }
 
   Future<void> _browseCacheDir(SettingsNotifier notifier) async {
