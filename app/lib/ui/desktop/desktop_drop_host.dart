@@ -33,12 +33,16 @@ class DesktopDropHost extends ConsumerStatefulWidget {
     required this.router,
     required this.child,
     this.enabled,
+    this.open,
     this.close = closeDesktopApp,
   });
 
   final GoRouter router;
   final Widget child;
   final bool? enabled;
+
+  /// Opens what a later start of the app was asked for, other than a torrent file.
+  final void Function(List<String> arguments)? open;
 
   /// Leaves the app.
   final VoidCallback close;
@@ -50,11 +54,6 @@ class DesktopDropHost extends ConsumerStatefulWidget {
 /// Channel on which `macos/Runner/MainFlutterWindow.swift` reports clicks on
 /// the menu bar's "Settings…" (`openSettings`) and "Find…" (`focusSearch`).
 const kMacMenuChannel = MethodChannel('phoenix/menu');
-
-/// Channel on which `windows/runner/flutter_window.cpp` hands over the `.torrent`
-/// file (`openTorrent`) that a second start of the app was asked to open, and has the
-/// app close itself (`close`) when its window is closed from outside, as with Alt+F4.
-const kOpenChannel = MethodChannel('phoenix/open');
 
 class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
   bool _dragging = false;
@@ -79,11 +78,17 @@ class _DesktopDropHostState extends ConsumerState<DesktopDropHost> {
     }
   }
 
-  /// A file opened from outside is the same as one dropped onto the window.
+  /// A torrent file opened from outside is the same as one dropped onto the window.
   Future<void> _handleOpen(MethodCall call) async {
     if (call.method == 'close') return widget.close();
-    final torrent = call.arguments;
-    if (!mounted || call.method != 'openTorrent' || torrent is! String) return;
+    final given = call.arguments;
+    if (!mounted || call.method != 'open' || given is! List) return;
+    final arguments = given.whereType<String>().toList();
+    final torrent = parseLaunchTorrentPath(arguments);
+    if (torrent == null) {
+      widget.open?.call(arguments);
+      return;
+    }
     MiniPlayerWindow.leaveForPage();
     _openInDownloads(torrent);
   }

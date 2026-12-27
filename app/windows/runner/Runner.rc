@@ -106,6 +106,44 @@ BEGIN
 END
 
 #endif    // English (United States) resources
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Said before the app itself runs (one_copy.cpp). Windows picks the language,
+// and the first one for a language that isn't here. The app's own texts are in
+// lib/l10n.
+//
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    IDS_NOT_ANSWERING "Phoenix Player is already running but doesn't answer. Wait a moment and try again. If that doesn't help, end it in Task Manager first."
+END
+
+LANGUAGE LANG_GERMAN, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    IDS_NOT_ANSWERING "Phoenix Player läuft bereits, antwortet aber nicht. Warte einen Moment und versuche es noch einmal. Hilft das nicht, beende es zuerst im Task-Manager."
+END
+
+LANGUAGE LANG_SPANISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    IDS_NOT_ANSWERING "Phoenix Player ya está abierto, pero no responde. Espera un momento y vuelve a intentarlo. Si no sirve, ciérralo primero en el Administrador de tareas."
+END
+
+LANGUAGE LANG_FRENCH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    IDS_NOT_ANSWERING "Phoenix Player est déjà ouvert, mais ne répond pas. Patientez un instant, puis réessayez. Si cela ne suffit pas, arrêtez-le d'abord dans le Gestionnaire des tâches."
+END
+
+LANGUAGE LANG_ITALIAN, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    IDS_NOT_ANSWERING "Phoenix Player è già aperto ma non risponde. Attendi un momento e riprova. Se non basta, chiudilo prima in Gestione attività."
+END
+
 /////////////////////////////////////////////////////////////////////////////
 
 

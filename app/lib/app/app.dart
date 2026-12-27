@@ -28,6 +28,7 @@ import '../ui/desktop/desktop_search_screen.dart';
 import '../ui/desktop/desktop_settings_screen.dart';
 import '../ui/desktop/desktop_shell.dart';
 import '../ui/desktop/desktop_show_details.dart';
+import '../ui/desktop/mini_player_window.dart';
 import '../ui/mobile/mobile_browse_screen.dart';
 import '../ui/mobile/mobile_details_screens.dart';
 import '../ui/mobile/mobile_home_screen.dart';
@@ -45,6 +46,7 @@ import '../ui/tv/tv_settings_screen.dart';
 import '../ui/tv/tv_show_screen.dart';
 import '../ui/tv/tv_shell.dart';
 import '../ui/tv/tv_watch_next.dart';
+import 'top_route.dart';
 
 export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
 
@@ -395,41 +397,59 @@ PlayRequest? parseLaunchPlayRequest(List<String> args) {
   );
 }
 
+/// Opens what a start of the app asked for: a film to [play], or the page of a movie or
+/// show.
+Future<void> _openRequested(
+  GoRouter router, {
+  PlayRequest? play,
+  String? movieId,
+  String? showId,
+}) async {
+  if (play != null) {
+    // One film at a time: a start may ask for one while another plays.
+    unawaited(
+      topRoutePath(router) == '/player'
+          ? router.pushReplacement<void>('/player', extra: play)
+          : router.push<void>('/player', extra: play),
+    );
+  }
+  try {
+    if (movieId != null) {
+      final movie = await catalog.movieDetail(imdbId: movieId);
+      unawaited(router.push('/movie', extra: movie));
+    }
+    if (showId != null) {
+      final detail = await catalog.showDetail(imdbId: showId);
+      unawaited(router.push('/show', extra: detail.show_));
+    }
+  } catch (_) {
+    debugPrint('A requested page failed to load');
+  }
+}
+
+/// The same for a later start of the app, which Windows hands over to this one.
+void _openArguments(GoRouter router, List<String> arguments) {
+  final play = parseLaunchPlayRequest(arguments);
+  final movieId = parseLaunchMovieId(arguments);
+  final showId = parseLaunchMovieId(arguments, flag: '--open-show');
+  if (play == null && movieId == null && showId == null) return;
+  MiniPlayerWindow.leaveForPage();
+  unawaited(_openRequested(router, play: play, movieId: movieId, showId: showId));
+}
+
 final _routerProvider = Provider<GoRouter>((ref) {
   final mode = ref.watch(uiModeProvider);
   final router = createPhoenixRouter(mode);
   ref.onDispose(router.dispose);
-  final launch = launchPlayRequest;
-  if (launch != null) {
-    launchPlayRequest = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(router.push('/player', extra: launch));
-    });
-  }
+  final play = launchPlayRequest;
   final movieId = launchMovieImdbId;
-  if (movieId != null) {
-    launchMovieImdbId = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        final movie = await catalog.movieDetail(imdbId: movieId);
-        unawaited(router.push('/movie', extra: movie));
-      } catch (_) {
-        debugPrint('--open-movie failed');
-      }
-    });
-  }
   final showId = launchShowImdbId;
-  if (showId != null) {
-    launchShowImdbId = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        final detail = await catalog.showDetail(imdbId: showId);
-        unawaited(router.push('/show', extra: detail.show_));
-      } catch (_) {
-        debugPrint('--open-show failed');
-      }
-    });
-  }
+  launchPlayRequest = null;
+  launchMovieImdbId = null;
+  launchShowImdbId = null;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_openRequested(router, play: play, movieId: movieId, showId: showId));
+  });
   final torrentPath = launchTorrentPath;
   if (torrentPath != null) {
     launchTorrentPath = null;
@@ -483,6 +503,7 @@ class PhoenixApp extends ConsumerWidget {
           router: router,
           child: DesktopDropHost(
             router: router,
+            open: (arguments) => _openArguments(router, arguments),
             // Android TV: the home screen's Watch Next row follows Continue Watching.
             child: isTvUi
                 ? TvWatchNextHost(router: router, child: child ?? const SizedBox.shrink())

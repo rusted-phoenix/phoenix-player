@@ -8,6 +8,7 @@
     gates    tools\check.ps1: cargo fmt / clippy / test / deny, flutter analyze / test (ci.yml, called by release.yml)
     changelog  CHANGELOG.md has a section for app/pubspec.yaml's version          (release.yml changelog)
     windows  fetch-ffmpeg.ps1 + flutter build windows --release + libmpv test     (release.yml build-windows)
+             + win-one-copy-check.ps1: only one copy ever works on a library (only here)
     android  flutter build apk --release --split-per-abi (arm, arm64)             (release.yml build-android)
     apple    tools\mac-vm-check.ps1 -Target both, in a local WSM macOS VM          (build-macos, build-ios)
 
@@ -106,7 +107,7 @@ Invoke-Step 'changelog' 'Changelog section' {
     }
 }
 
-Invoke-Step 'windows' 'Windows release build' {
+Invoke-Step 'windows' 'Windows release build and start' {
     Invoke-Native 'fetch-ffmpeg.ps1' { powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'fetch-ffmpeg.ps1') }
     Push-Location app
     try {
@@ -115,6 +116,7 @@ Invoke-Step 'windows' 'Windows release build' {
         # The gates skip it while there is no Windows build to take libmpv from.
         Invoke-Native 'flutter test (real libmpv)' { flutter test test/start_over_test.dart }
     } finally { Pop-Location }
+    Invoke-Native 'win-one-copy-check.ps1' { powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'win-one-copy-check.ps1') }
 }
 
 Invoke-Step 'android' 'Android APK build' {

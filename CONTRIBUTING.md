@@ -131,6 +131,10 @@ This runs formatting, clippy, all Rust and Flutter tests, and the Flutter analyz
 security advisories. `-SkipRust` and `-SkipFlutter` run one half. CI runs the same kinds of checks
 on Linux and Windows.
 
+If you change how the Windows app starts or closes (`app/windows/runner`), make a release build and
+run `tools\win-one-copy-check.ps1`: it starts real copies on a hidden desktop and checks that only one
+ever works on a library.
+
 If your change touches platform code or a build script, `tools\pre-push-check.ps1` also builds the
 Windows and Android apps, and the macOS and iOS apps if you have set up the
 [macOS virtual machine](docs/APPLE_BUILDS_ON_WINDOWS.md). Leave steps out with

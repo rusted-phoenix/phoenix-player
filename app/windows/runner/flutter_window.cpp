@@ -8,6 +8,7 @@
 #include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "one_copy.h"
 #include "utils.h"
 
 namespace {
@@ -24,6 +25,25 @@ constexpr COLORREF kDwmColorDefault = 0xFFFFFFFF; // DWMWA_COLOR_DEFAULT
 // Closes the window of an app that doesn't close itself in time.
 constexpr UINT_PTR kCloseTimer = 0x5043;
 constexpr UINT kCloseTimeoutMs = 2000;
+
+// Ends the process unless it has ended by itself by then. A graphics driver that
+// hangs would otherwise keep it without a window, and with it the library: no
+// other copy could open. All there was to save is saved before the window goes.
+constexpr DWORD kEndTimeoutMs = 5000;
+
+void EndSoon() {
+  HANDLE thread = ::CreateThread(
+      nullptr, 0,
+      [](LPVOID) -> DWORD {
+        ::Sleep(kEndTimeoutMs);
+        ::TerminateProcess(::GetCurrentProcess(), EXIT_SUCCESS);
+        return 0;
+      },
+      nullptr, 0, nullptr);
+  if (thread != nullptr) {
+    ::CloseHandle(thread);
+  }
+}
 
 // Whether |hwnd| is in full screen: its window rect is exactly its monitor's
 // rect. Not IsZoomed: a window made full screen while maximized keeps
@@ -76,6 +96,14 @@ bool FlutterWindow::OnCreate() {
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(), "phoenix/open",
           &flutter::StandardMethodCodec::GetInstance());
+  open_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "closing") {
+      leaving_ = true;
+      result->Success();
+    } else {
+      result->NotImplemented();
+    }
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -93,6 +121,7 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   open_channel_ = nullptr;
   if (flutter_controller_) {
+    EndSoon();
     flutter_controller_ = nullptr;
   }
 
@@ -124,8 +153,28 @@ bool FlutterWindow::AskToClose(HWND hwnd) {
       !SetTimer(hwnd, kCloseTimer, kCloseTimeoutMs, nullptr)) {
     return false;
   }
-  closing_ = true;
+  closing_ = leaving_ = true;
   open_channel_->InvokeMethod("close", nullptr);
+  return true;
+}
+
+bool FlutterWindow::TakeStart(const COPYDATASTRUCT& data) {
+  if (leaving_ || !open_channel_) {
+    return false;
+  }
+  if (::IsIconic(GetHandle())) {
+    ::ShowWindow(GetHandle(), SW_RESTORE);
+  }
+  const StartRequest start = ReadStartRequest(data);
+  if (start.arguments.empty() || !starts_.insert(start.id).second) {
+    return true;
+  }
+  flutter::EncodableList arguments;
+  for (const std::wstring& argument : start.arguments) {
+    arguments.emplace_back(Utf8FromUtf16(argument.c_str()));
+  }
+  open_channel_->InvokeMethod(
+      "open", std::make_unique<flutter::EncodableValue>(std::move(arguments)));
   return true;
 }
 
@@ -162,16 +211,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       break;
     case WM_COPYDATA: {
       const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
-      if (data->dwData != kOpenTorrentMessage || data->lpData == nullptr ||
-          !open_channel_ || closing_) {
+      if (data->dwData != kStartMessage) {
         break;
       }
-      const std::wstring path(static_cast<const wchar_t*>(data->lpData),
-                              data->cbData / sizeof(wchar_t));
-      open_channel_->InvokeMethod(
-          "openTorrent", std::make_unique<flutter::EncodableValue>(
-                             Utf8FromUtf16(path.c_str())));
-      return TRUE;
+      return TakeStart(*data) ? TRUE : FALSE;
     }
   }
 

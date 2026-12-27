@@ -109,10 +109,21 @@ void setDesktopFullScreen(bool enabled) {
   } catch (_) {}
 }
 
+/// Between the app and its Windows window (`windows/runner/flutter_window.cpp`).
+/// The window hands over what a later start of the app was asked to `open`, its
+/// arguments, and has the app `close` itself when the window is closed from outside,
+/// as with Alt+F4. The app tells the window that it is `closing`.
+const kOpenChannel = MethodChannel('phoenix/open');
+
 /// Leaves the app, like Alt+F4. Not with [Window.close]: on Windows it
 /// destroys the window, and the engine with it, while that call is still
 /// running, and Flutter aborts the process.
-void closeDesktopApp() => unawaited(ServicesBinding.instance.exitApplication(AppExitType.cancelable));
+void closeDesktopApp() {
+  // From here on a start of the app waits for this one to end instead of handing
+  // over to it. Only Windows listens.
+  unawaited(kOpenChannel.invokeMethod<void>('closing').catchError((_) {}));
+  unawaited(ServicesBinding.instance.exitApplication(AppExitType.cancelable));
+}
 
 /// Configures the native desktop window for a seamless hidden-titlebar frame
 /// on Windows, macOS, and Linux. Safe no-op on mobile and inside widget tests.

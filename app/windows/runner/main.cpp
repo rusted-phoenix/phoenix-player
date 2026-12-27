@@ -4,12 +4,11 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <functional>
-#include <iterator>
 #include <string>
 #include <vector>
 
 #include "flutter_window.h"
+#include "one_copy.h"
 #include "utils.h"
 
 namespace {
@@ -40,124 +39,38 @@ void ConfigureDiagnosticOutput() {
 
 // Set by the Dart render watchdog when it restarts the app after the GPU
 // context was lost: the new instance waits for the old one to be gone (it
-// still holds ports and files) and never passes the flag on to Dart.
-constexpr char kWaitForPidFlag[] = "--wait-for-pid=";
-
-std::vector<std::string> TakeWaitForPid(std::vector<std::string> args) {
+// still holds ports and files) and never passes the flag on to Dart. Returns
+// the process id, or 0 without the flag.
+DWORD TakeWaitForPid(std::vector<std::string>& args) {
+  DWORD pid = 0;
   std::vector<std::string> rest;
-  for (const std::string& arg : args) {
-    if (arg.rfind(kWaitForPidFlag, 0) != 0) {
-      rest.push_back(arg);
-      continue;
-    }
-    const DWORD pid = std::strtoul(arg.c_str() + sizeof(kWaitForPidFlag) - 1,
-                                   nullptr, 10);
-    HANDLE old = pid != 0 ? ::OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
-    if (old != nullptr) {
-      ::WaitForSingleObject(old, 15000);
-      ::CloseHandle(old);
+  for (std::string& arg : args) {
+    if (arg.rfind(kWaitForPidFlag, 0) == 0) {
+      pid = std::strtoul(arg.c_str() + sizeof(kWaitForPidFlag) - 1, nullptr, 10);
+    } else {
+      rest.push_back(std::move(arg));
     }
   }
-  return rest;
-}
-
-// Names this user's library, for a mutex and a window property: each copy of
-// the app keeps the library in memory and writes all of it, so a second one
-// would undo what the first one saved.
-std::wstring LibraryName() {
-  wchar_t folder[1024] = {};
-  ::GetEnvironmentVariableW(L"PHOENIX_DATA_DIR", folder, 1024);
-  return L"PhoenixPlayer." +
-         std::to_wstring(std::hash<std::wstring>{}(folder));
-}
-
-struct CopySearch {
-  const wchar_t* library;
-  HWND window;
-};
-
-BOOL CALLBACK FindCopy(HWND window, LPARAM param) {
-  auto* search = reinterpret_cast<CopySearch*>(param);
-  if (!::GetPropW(window, search->library)) {
-    return TRUE;
+  args = std::move(rest);
+  HANDLE old = pid != 0 ? ::OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
+  if (old != nullptr) {
+    ::WaitForSingleObject(old, 15000);
+    ::CloseHandle(old);
   }
-  search->window = window;
-  return FALSE;
-}
-
-// The torrent file a start is asked to open, with its whole path: the open copy
-// has another working folder. Empty when it is asked for anything else.
-std::wstring TorrentToOpen(const std::vector<std::string>& arguments) {
-  if (arguments.size() != 1) {
-    return std::wstring();
-  }
-  int count = 0;
-  wchar_t** args = ::CommandLineToArgvW(::GetCommandLineW(), &count);
-  const std::wstring file = args != nullptr && count > 1 ? args[1] : L"";
-  ::LocalFree(args);
-  constexpr wchar_t kExtension[] = L".torrent";
-  constexpr size_t kLength = std::size(kExtension) - 1;
-  if (file.size() <= kLength || file.front() == L'-' ||
-      _wcsicmp(file.c_str() + file.size() - kLength, kExtension) != 0) {
-    return std::wstring();
-  }
-  std::wstring path(::GetFullPathNameW(file.c_str(), 0, nullptr, nullptr), L'\0');
-  path.resize(::GetFullPathNameW(file.c_str(), static_cast<DWORD>(path.size()),
-                                 path.data(), nullptr));
-  return path;
-}
-
-// Hands |torrent| to an open copy. False when it doesn't take it.
-bool SendTorrent(HWND window, const std::wstring& torrent) {
-  COPYDATASTRUCT data = {};
-  data.dwData = kOpenTorrentMessage;
-  data.cbData = static_cast<DWORD>(torrent.size() * sizeof(wchar_t));
-  data.lpData = const_cast<wchar_t*>(torrent.data());
-  DWORD_PTR taken = FALSE;
-  return ::SendMessageTimeoutW(window, WM_COPYDATA, 0,
-                               reinterpret_cast<LPARAM>(&data),
-                               SMTO_ABORTIFHUNG, 5000, &taken) != 0 &&
-         taken == TRUE;
-}
-
-// Brings the window of an open copy to the front, with |torrent| if there is
-// one; the first copy holds |mutex|. Waits for one that has no window yet; false
-// when the last one closed instead.
-bool ShowOpenCopy(HANDLE mutex, const std::wstring& library,
-                  const std::wstring& torrent) {
-  for (int i = 0; i < 100; ++i) {
-    CopySearch search{library.c_str(), nullptr};
-    ::EnumWindows(FindCopy, reinterpret_cast<LPARAM>(&search));
-    if (search.window != nullptr) {
-      if (::IsIconic(search.window)) {
-        ::ShowWindow(search.window, SW_RESTORE);
-      }
-      // Not yet visible: it shows itself with its first frame.
-      if (::IsWindowVisible(search.window)) {
-        ::SetForegroundWindow(search.window);
-      }
-      if (!torrent.empty() && !SendTorrent(search.window, torrent)) {
-        // Most likely closing: its end comes first.
-        ::WaitForSingleObject(mutex, 2000);
-        return false;
-      }
-      // It may have been about to close. A free mutex alone doesn't say so: the
-      // copy found may have been opened with a file next to the first one.
-      if (::WaitForSingleObject(mutex, 2000) == WAIT_TIMEOUT ||
-          ::IsWindow(search.window)) {
-        return true;
-      }
-    } else if (::WaitForSingleObject(mutex, 100) != WAIT_TIMEOUT) {
-      return false;
-    }
-  }
-  return false;
+  return pid;
 }
 
 }  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  std::vector<std::string> command_line_arguments = GetCommandLineArguments();
+  const DWORD leaving = TakeWaitForPid(command_line_arguments);
+  OneCopy one_copy;
+  if (!one_copy.Claim(leaving)) {
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
@@ -183,20 +96,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // must render there too or the video texture can't be shared (black video).
   project.set_gpu_preference(flutter::GpuPreference::HighPerformancePreference);
 
-  std::vector<std::string> command_line_arguments =
-      TakeWaitForPid(GetCommandLineArguments());
-  const std::wstring library = LibraryName();
-  // Held until this process ends.
-  HANDLE mutex = ::CreateMutexW(nullptr, TRUE, library.c_str());
-  const bool is_open =
-      mutex != nullptr && ::GetLastError() == ERROR_ALREADY_EXISTS;
-  const std::wstring torrent = TorrentToOpen(command_line_arguments);
-  // Anything else a start is asked for has no way to the open copy.
-  if (is_open && (command_line_arguments.empty() || !torrent.empty()) &&
-      ShowOpenCopy(mutex, library, torrent)) {
-    return EXIT_SUCCESS;
-  }
-
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
@@ -206,7 +105,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
-  ::SetPropW(window.GetHandle(), library.c_str(), instance);
+  one_copy.Show(window.GetHandle());
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {
