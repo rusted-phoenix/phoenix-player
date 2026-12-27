@@ -150,11 +150,14 @@ class _DesktopShellState extends ConsumerState<DesktopShell> {
               // with the window's own buttons at its end.
               child: MediaQuery.withClampedTextScaling(
                 maxScaleFactor: 1.5,
-                child: _TopNavBar(
-                  location: widget.location,
-                  query: widget.query,
-                  homeTabFocus: _homeTabFocus,
-                  onSelectBranch: widget.onSelectBranch,
+                // One blur of the screen for all islands, not one for each.
+                child: BackdropGroup(
+                  child: _TopNavBar(
+                    location: widget.location,
+                    query: widget.query,
+                    homeTabFocus: _homeTabFocus,
+                    onSelectBranch: widget.onSelectBranch,
+                  ),
                 ),
               ),
             ),

@@ -363,44 +363,47 @@ class DesktopDetailTopBar extends StatelessWidget {
         ),
       );
     }
-    return SizedBox(
-      height: PhoenixMetrics.shellBarExtent,
-      child: DesktopWindowDragArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            PhoenixMetrics.pageGutter,
-            PhoenixMetrics.shellBarTop,
-            PhoenixMetrics.pageGutter,
-            0,
-          ),
-          child: Row(
-            children: [
-              MacTrafficLightIsland(visible: showWindowButtons),
-              PhoenixBackButton(onTap: onBack, label: backLabel, tooltip: backTooltip),
-              const SizedBox(width: 16),
-              Expanded(
-                child: title == null
-                    ? const SizedBox.shrink()
-                    // Part of the title bar: a double click goes through it.
-                    : IgnorePointer(
-                        child: Text(
-                          title!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: PhoenixColors.textPrimary,
-                            fontSize: PhoenixType.title,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.3,
-                            // Readable over artwork and video too.
-                            shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+    // One blur of the screen for all islands, not one for each.
+    return BackdropGroup(
+      child: SizedBox(
+        height: PhoenixMetrics.shellBarExtent,
+        child: DesktopWindowDragArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              PhoenixMetrics.pageGutter,
+              PhoenixMetrics.shellBarTop,
+              PhoenixMetrics.pageGutter,
+              0,
+            ),
+            child: Row(
+              children: [
+                MacTrafficLightIsland(visible: showWindowButtons),
+                PhoenixBackButton(onTap: onBack, label: backLabel, tooltip: backTooltip),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: title == null
+                      ? const SizedBox.shrink()
+                      // Part of the title bar: a double click goes through it.
+                      : IgnorePointer(
+                          child: Text(
+                            title!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: PhoenixColors.textPrimary,
+                              fontSize: PhoenixType.title,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                              // Readable over artwork and video too.
+                              shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                            ),
                           ),
                         ),
-                      ),
-              ),
-              for (final t in trailing) ...[t, const SizedBox(width: 10)],
-              if (showWindowButtons) const DesktopWindowIsland(),
-            ],
+                ),
+                for (final t in trailing) ...[t, const SizedBox(width: 10)],
+                if (showWindowButtons) const DesktopWindowIsland(),
+              ],
+            ),
           ),
         ),
       ),
