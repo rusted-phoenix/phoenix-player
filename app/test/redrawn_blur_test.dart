@@ -1,0 +1,398 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:phoenix/ui/theme/phoenix_redrawn_blur.dart';
+
+/// The glass that draws what is behind it again must look like a real
+/// BackdropFilter, whatever lies behind it and wherever it sits.
+void main() {
+  // The renderer of the tests blurs with boxes of whole pixels. With this sigma
+  // they are exactly twice as wide as with half of it.
+  const sigma = 7.5;
+  final filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.clamp);
+  // Its second drawing is smaller, so the same blur is too.
+  final smaller = ui.ImageFilter.blur(
+    sigmaX: sigma * PhoenixRedrawnBlur.scale,
+    sigmaY: sigma * PhoenixRedrawnBlur.scale,
+    tileMode: TileMode.clamp,
+  );
+
+  Widget glass({required bool redrawn, BackdropKey? sharedKey}) => ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: redrawn
+            ? PhoenixRedrawnBlur(filter: smaller, backdropKey: sharedKey)
+            : BackdropFilter(filter: filter, backdropGroupKey: sharedKey, child: const SizedBox.expand()),
+      );
+
+  Future<Uint8List> picture(WidgetTester tester) async {
+    final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('screen')));
+    return (await tester.runAsync(() async {
+      final image = await boundary.toImage();
+      final data = await image.toByteData();
+      image.dispose();
+      return data!.buffer.asUint8List();
+    }))!;
+  }
+
+  Future<void> show(WidgetTester tester, Widget page) => tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: RepaintBoundary(
+              key: const ValueKey('screen'),
+              child: SizedBox(width: 300, height: 300, child: ClipRect(child: page)),
+            ),
+          ),
+        ),
+      );
+
+  int apart(Uint8List a, Uint8List b) {
+    expect(a.length, b.length);
+    var most = 0;
+    for (var i = 0; i < a.length; i++) {
+      final d = (a[i] - b[i]).abs();
+      if (d > most) most = d;
+    }
+    return most;
+  }
+
+  Future<void> looksTheSame(WidgetTester tester, Widget Function({required bool redrawn}) page) async {
+    await show(tester, const SizedBox());
+    await show(tester, page(redrawn: false));
+    final real = await picture(tester);
+    await show(tester, const SizedBox());
+    await show(tester, page(redrawn: true));
+    expect(apart(real, await picture(tester)), lessThanOrEqualTo(4));
+  }
+
+  /// Coloured tiles, each in a layer of its own, like the posters of a grid.
+  Widget tiles({int seed = 0}) => ColoredBox(
+        color: const Color(0xFF101418),
+        child: GridView.count(
+          crossAxisCount: 6,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            for (var i = 0; i < 36; i++)
+              Padding(
+                padding: const EdgeInsets.all(4),
+                child: ColoredBox(color: Color(0xFF000000 | ((i + seed) * 2654435 & 0xFFFFFF))),
+              ),
+          ],
+        ),
+      );
+
+  Widget under(Widget behind, Widget front) => Stack(
+        fit: StackFit.expand,
+        children: [behind, Positioned(left: 40, top: 60, width: 200, height: 70, child: front)],
+      );
+
+  test("the smaller blur is as wide as the big one by Impeller's own measure", () {
+    // Impeller does not use the sigma it is given: `ScaleSigma` in the engine's
+    // gaussian_blur_filter_contents.cc.
+    double used(double sigma) => sigma * (1 - 3.4e-3 * sigma + 3.4e-6 * sigma * sigma);
+    for (var sigma = 1.0; sigma <= 40; sigma += 0.5) {
+      expect(used(PhoenixRedrawnBlur.smallerSigma(sigma)), closeTo(used(sigma) * PhoenixRedrawnBlur.scale, 1e-6));
+    }
+    // Simply half of it would be a little too soft.
+    expect(PhoenixRedrawnBlur.smallerSigma(22), closeTo(10.57, 0.01));
+  });
+
+  testWidgets('over a grid of posters', (tester) async {
+    await looksTheSame(tester, ({required redrawn}) => under(tiles(), glass(redrawn: redrawn)));
+  });
+
+  testWidgets('at the edge of the screen', (tester) async {
+    await looksTheSame(
+      tester,
+      ({required redrawn}) => Stack(
+        fit: StackFit.expand,
+        children: [
+          tiles(),
+          Positioned(left: 0, top: 0, right: 0, height: 60, child: glass(redrawn: redrawn)),
+        ],
+      ),
+    );
+  });
+
+  testWidgets('moved, turned and scaled with what is around it', (tester) async {
+    await looksTheSame(
+      tester,
+      ({required redrawn}) => ColoredBox(
+        color: const Color(0xFF203040),
+        child: Transform.translate(
+          offset: const Offset(20, 10),
+          child: Transform.rotate(angle: 0.2, child: Transform.scale(scale: 0.86, child: under(tiles(), glass(redrawn: redrawn)))),
+        ),
+      ),
+    );
+  });
+
+  final behind = <String, Widget Function()>{
+    'an opacity': () => Opacity(opacity: 0.5, child: tiles()),
+    'a colour filter': () => ColorFiltered(colorFilter: const ColorFilter.mode(Color(0x8000FF00), BlendMode.srcATop), child: tiles()),
+    'an image filter': () => ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2), child: tiles()),
+    'a shader mask': () => ShaderMask(
+          shaderCallback: (r) => const LinearGradient(colors: [Color(0xFFFFFFFF), Color(0x00FFFFFF)]).createShader(r),
+          child: tiles(),
+        ),
+    'clips': () => ClipPath(
+          clipper: const ShapeBorderClipper(shape: CircleBorder()),
+          child: ClipRSuperellipse(
+            borderRadius: BorderRadius.circular(40),
+            child: ClipRRect(borderRadius: BorderRadius.circular(30), child: RepaintBoundary(child: tiles())),
+          ),
+        ),
+    'a real backdrop filter': () => Stack(
+          fit: StackFit.expand,
+          children: [
+            tiles(),
+            Align(
+              child: SizedBox(
+                width: 152,
+                height: 152,
+                child: ClipRect(
+                  child: BackdropFilter(
+                    filter: const ColorFilter.mode(Color(0x80FF0000), BlendMode.srcATop),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+    'a follower of another box': () {
+      final link = LayerLink();
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          tiles(),
+          Positioned(left: 60, top: 70, child: CompositedTransformTarget(link: link, child: const SizedBox(width: 10, height: 10))),
+          CompositedTransformFollower(
+            link: link,
+            offset: const Offset(30, 10),
+            child: const Align(alignment: Alignment.topLeft, child: SizedBox(width: 50, height: 30, child: ColoredBox(color: Color(0xFFFFFFFF)))),
+          ),
+        ],
+      );
+    },
+  };
+  for (final MapEntry(key: name, value: page) in behind.entries) {
+    testWidgets('over $name', (tester) async {
+      await looksTheSame(
+        tester,
+        ({required redrawn}) => under(ColoredBox(color: const Color(0xFF446688), child: page()), glass(redrawn: redrawn)),
+      );
+    });
+  }
+
+  testWidgets('while it fades in: a blur sees only what is in its own fade', (tester) async {
+    await looksTheSame(
+      tester,
+      ({required redrawn}) => under(
+        tiles(),
+        Opacity(
+          opacity: 0.6,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              glass(redrawn: redrawn),
+              const DecoratedBox(decoration: BoxDecoration(color: Color(0x66FF8800))),
+            ],
+          ),
+        ),
+      ),
+    );
+  });
+
+  testWidgets('on a page that fades in with everything on it', (tester) async {
+    await looksTheSame(
+      tester,
+      ({required redrawn}) => ColoredBox(
+        color: const Color(0xFFFFFFFF),
+        child: Padding(
+          padding: const EdgeInsets.all(11),
+          child: Opacity(opacity: 0.6, child: under(tiles(), glass(redrawn: redrawn))),
+        ),
+      ),
+    );
+  });
+
+  testWidgets('glass over glass', (tester) async {
+    await looksTheSame(
+      tester,
+      ({required redrawn}) => under(
+        under(tiles(), Stack(fit: StackFit.expand, children: [glass(redrawn: redrawn), const ColoredBox(color: Color(0x5500FFFF))])),
+        Padding(padding: const EdgeInsets.fromLTRB(60, 20, 0, 0), child: glass(redrawn: redrawn)),
+      ),
+    );
+  });
+
+  testWidgets('two that share a key do not blur each other', (tester) async {
+    // (The renderer of the tests knows no keys, so there is no real one to compare with.)
+    Future<Uint8List> second({required bool first, BackdropKey? sharedKey}) async {
+      Widget one(double left) => Positioned(
+            left: left,
+            top: 60,
+            width: 120,
+            height: 70,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [PhoenixRedrawnBlur(filter: smaller, backdropKey: sharedKey), const ColoredBox(color: Color(0x88FFFFFF))],
+            ),
+          );
+      await show(tester, const SizedBox());
+      await show(
+        tester,
+        Stack(
+          fit: StackFit.expand,
+          children: [tiles(), if (first) one(20), one(144)],
+        ),
+      );
+      final all = await picture(tester);
+      final row = 300 * 4;
+      return Uint8List.fromList([for (var y = 60; y < 130; y++) ...all.sublist(y * row + 144 * 4, y * row + 264 * 4)]);
+    }
+
+    final alone = await second(first: false);
+    expect(apart(alone, await second(first: true, sharedKey: BackdropKey())), 0);
+    // Without a key it does see its neighbour, like a BackdropFilter.
+    expect(apart(alone, await second(first: true)), greaterThan(20));
+  });
+
+  testWidgets('it follows what is behind it, also when it is not painted again itself', (tester) async {
+    final seed = ValueNotifier(0);
+    addTearDown(seed.dispose);
+    Widget page({required bool redrawn}) => under(
+          RepaintBoundary(child: ValueListenableBuilder(valueListenable: seed, builder: (_, s, _) => tiles(seed: s))),
+          RepaintBoundary(child: glass(redrawn: redrawn)),
+        );
+    await show(tester, page(redrawn: false));
+    seed.value = 9;
+    await tester.pump();
+    final real = await picture(tester);
+    seed.value = 0;
+    await show(tester, const SizedBox());
+    await show(tester, page(redrawn: true));
+    final before = await picture(tester);
+    seed.value = 9;
+    await tester.pump();
+    final after = await picture(tester);
+    expect(apart(before, after), greaterThan(20));
+    expect(apart(real, after), lessThanOrEqualTo(4));
+  });
+
+  testWidgets('it is a new layer only when something behind it changed', (tester) async {
+    // iPhones and Macs draw only the part of the screen again that has new
+    // layers: a spinner far from the glass must not cost the glass too.
+    final far = ValueNotifier(0);
+    final near = ValueNotifier(0);
+    addTearDown(far.dispose);
+    addTearDown(near.dispose);
+    Widget blinking(ValueNotifier<int> by) => RepaintBoundary(
+          child: ValueListenableBuilder(
+            valueListenable: by,
+            builder: (_, v, _) => ColoredBox(color: Color(0xFF000000 | v * 0x4321), child: const SizedBox.expand()),
+          ),
+        );
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          children: [
+            Positioned(left: 0, top: 500, width: 90, height: 90, child: blinking(far)),
+            Positioned(left: 300, top: 20, width: 90, height: 90, child: blinking(near)),
+            Positioned(left: 0, top: 0, right: 0, height: 60, child: glass(redrawn: true)),
+            const Positioned(left: 700, top: 0, width: 9, height: 9, child: ColoredBox(color: Color(0xFFFFFFFF))),
+          ],
+        ),
+      ),
+    );
+    ui.EngineLayer? drawn() {
+      RedrawnBlurLayer? found;
+      void visit(Layer? layer) {
+        for (var l = layer; l != null; l = l.nextSibling) {
+          if (l is RedrawnBlurLayer) found = l;
+          if (l is ContainerLayer) visit(l.firstChild);
+        }
+      }
+
+      visit(tester.binding.renderViews.first.debugLayer);
+      // ignore: invalid_use_of_protected_member
+      return found!.engineLayer;
+    }
+
+    final first = drawn();
+    expect(first, isNotNull);
+    far.value++;
+    await tester.pump();
+    expect(drawn(), same(first));
+    near.value++;
+    await tester.pump();
+    final second = drawn();
+    expect(second, isNot(same(first)));
+    await tester.pump();
+    expect(drawn(), same(second));
+  });
+
+  testWidgets('it keeps hold of one engine layer, not of each clip and move in it', (tester) async {
+    // Every one of them holds on to the pictures of its frame until it is let go.
+    await show(
+      tester,
+      under(ClipRRect(borderRadius: BorderRadius.circular(9), child: RepaintBoundary(child: tiles())), glass(redrawn: true)),
+    );
+    final layer = tester.layers.whereType<RedrawnBlurLayer>().single;
+    layer.filter = filter;
+    final builder = _CountingBuilder();
+    // ignore: invalid_use_of_protected_member
+    layer.addToScene(builder);
+    expect(builder.made.length, greaterThan(3));
+    expect(builder.made.where((l) => !l.disposed), [builder.made.first]);
+    // ignore: invalid_use_of_protected_member
+    expect(layer.engineLayer, same(builder.made.first));
+    await show(tester, const SizedBox());
+    expect(builder.made.first.disposed, isTrue);
+  });
+
+  testWidgets('switched off it draws nothing, and comes back', (tester) async {
+    Widget page({required bool on}) => under(tiles(), PhoenixRedrawnBlur(filter: smaller, enabled: on));
+    await show(tester, tiles());
+    final bare = await picture(tester);
+    await show(tester, page(on: false));
+    expect(apart(bare, await picture(tester)), 0);
+    await show(tester, page(on: true));
+    expect(apart(bare, await picture(tester)), greaterThan(20));
+    await show(tester, page(on: false));
+    expect(apart(bare, await picture(tester)), 0);
+  });
+}
+
+/// Hands out a layer for each push and remembers which were let go.
+class _CountingBuilder implements ui.SceneBuilder {
+  final made = <_CountedLayer>[];
+
+  @override
+  dynamic noSuchMethod(Invocation call) {
+    if (!call.memberName.toString().contains('push')) return null;
+    made.add(_CountedLayer());
+    return made.last;
+  }
+}
+
+class _CountedLayer
+    implements
+        ui.ImageFilterEngineLayer,
+        ui.TransformEngineLayer,
+        ui.ClipRectEngineLayer,
+        ui.ClipRRectEngineLayer,
+        ui.OffsetEngineLayer {
+  bool disposed = false;
+
+  @override
+  void dispose() => disposed = true;
+
+  @override
+  dynamic noSuchMethod(Invocation call) => null;
+}

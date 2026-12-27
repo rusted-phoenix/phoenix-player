@@ -254,58 +254,65 @@ void main() {
         .map((s) => s.position)
         .firstWhere((p) => p.axis == Axis.vertical);
 
-    testWidgets('Home keeps its blurs few over tabs, title pages and the background', (tester) async {
-      final router = await pumpTitleApp(
-        tester,
-        UiMode.mobile,
-        feed: HomeFeed(spotlight: [titleMovies.first], topTenMovies: titleMovies, trendingShows: titleShows),
-        rows: titleMovies,
-      );
-      tester.view.devicePixelRatio = 3;
-      tester.view.physicalSize = const Size(1179, 2556);
-      await settleTitles(tester);
-      Future<void> expectBlurs(int count, String when) async {
+    for (final impeller in [false, true]) {
+      final kind = impeller ? ', and copies the screen for none' : '';
+      testWidgets('Home keeps its blurs few over tabs, title pages and the background$kind', (tester) async {
+        if (impeller) redrawBlurs();
+        final router = await pumpTitleApp(
+          tester,
+          UiMode.mobile,
+          feed: HomeFeed(spotlight: [titleMovies.first], topTenMovies: titleMovies, trendingShows: titleShows),
+          rows: titleMovies,
+        );
+        tester.view.devicePixelRatio = 3;
+        tester.view.physicalSize = const Size(1179, 2556);
         await settleTitles(tester);
-        expect(liveBlurs(tester), count, reason: when);
-      }
+        Future<void> expectBlurs(int count, String when, {int buttons = 0}) async {
+          await settleTitles(tester);
+          // A single real backdrop filter makes Impeller copy and blur the whole
+          // screen. Buttons of a header share a copy but are drawn one by one.
+          expect(liveBlurs(tester), impeller ? 0 : count, reason: when);
+          if (impeller) expect(redrawnBlurs(tester), count + max(0, buttons - 1), reason: when);
+        }
 
-      await expectBlurs(3, 'header buttons, Details in the hero, dock');
-      page(tester)
-        ..jumpTo(790)
-        ..jumpTo(0)
-        ..jumpTo(100);
-      await expectBlurs(3, 'header, Details, dock');
-      page(tester)
-        ..jumpTo(0)
-        ..jumpTo(790);
-      await expectBlurs(2, 'header and dock, past the hero');
+        await expectBlurs(3, buttons: 2, 'header buttons, Details in the hero, dock');
+        page(tester)
+          ..jumpTo(790)
+          ..jumpTo(0)
+          ..jumpTo(100);
+        await expectBlurs(3, 'header, Details, dock');
+        page(tester)
+          ..jumpTo(0)
+          ..jumpTo(790);
+        await expectBlurs(2, 'header and dock, past the hero');
 
-      router.push('/movie', extra: titleMovies.first).ignore();
-      await expectBlurs(1, 'the buttons over a movie');
-      page(tester)
-        ..jumpTo(100)
-        ..jumpTo(0)
-        ..jumpTo(100);
-      await expectBlurs(1, 'the header over a movie');
-      router.pop();
-      await expectBlurs(2, 'back on Home');
+        router.push('/movie', extra: titleMovies.first).ignore();
+        await expectBlurs(1, buttons: 4, 'the buttons over a movie');
+        page(tester)
+          ..jumpTo(100)
+          ..jumpTo(0)
+          ..jumpTo(100);
+        await expectBlurs(1, 'the header over a movie');
+        router.pop();
+        await expectBlurs(2, 'back on Home');
 
-      router.go('/favorites');
-      await settleTitles(tester);
-      router.go('/home');
-      await expectBlurs(2, 'back from another tab');
-      expect(page(tester).pixels, 790);
+        router.go('/favorites');
+        await settleTitles(tester);
+        router.go('/home');
+        await expectBlurs(2, 'back from another tab');
+        expect(page(tester).pixels, 790);
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-      page(tester).jumpTo(0);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await expectBlurs(3, 'back from the background, at the top');
-      await finishTitles(tester);
-    }, variant: TargetPlatformVariant.mobile());
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+        page(tester).jumpTo(0);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await expectBlurs(3, buttons: 2, 'back from the background, at the top');
+        await finishTitles(tester);
+      }, variant: TargetPlatformVariant.mobile());
+    }
 
     testWidgets('an empty list after a long one has a clear header', (tester) async {
       final router = await pumpTitleApp(

@@ -1,0 +1,358 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/widgets.dart';
+
+/// A live blur of what is behind this box, like a [BackdropFilter] that fills
+/// it, but much cheaper under Impeller.
+///
+/// For each [BackdropFilter] Impeller stops drawing, copies the whole screen,
+/// blurs all of the copy and goes on from there, in every frame and however
+/// small the glass is. This box draws what is behind it a second time instead,
+/// only there, at half the size and into a picture not much larger than the
+/// glass, and blurs that. The screen itself is drawn in one go.
+///
+/// It shows what a [BackdropFilter] would. Clip it to the shape of the glass, as
+/// one would there.
+class PhoenixRedrawnBlur extends LeafRenderObjectWidget {
+  const PhoenixRedrawnBlur({super.key, required this.filter, this.enabled = true, this.backdropKey});
+
+  /// The size of the second drawing. What is lost at half of it a blur hides
+  /// (at a quarter, small bright shapes would flicker as they move).
+  static const scale = 0.5;
+
+  /// The sigma that makes a drawing at [scale] look like [sigma] does at full
+  /// size, both in physical pixels, when Impeller blurs it.
+  ///
+  /// Not just half of it: Impeller blurs a little less than it is told, the more
+  /// so the larger the sigma (`ScaleSigma` in its Gaussian blur).
+  static double smallerSigma(double sigma) {
+    double used(double sigma) => sigma * (1 - 3.4e-3 * sigma + 3.4e-6 * sigma * sigma);
+    final goal = used(sigma) * scale;
+    var smaller = sigma * scale;
+    for (var i = 0; i < 12; i++) {
+      smaller += goal - used(smaller);
+    }
+    return smaller;
+  }
+
+  /// The blur of the second drawing (see [smallerSigma]), and what else happens
+  /// to its colours.
+  final ui.ImageFilter filter;
+
+  /// Whether it draws at all.
+  final bool enabled;
+
+  /// Glass that shares a key does not show in each other's blur, as with
+  /// [BackdropFilter.backdropGroupKey].
+  final BackdropKey? backdropKey;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderRedrawnBlur(filter, enabled, backdropKey);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) {
+    (renderObject as _RenderRedrawnBlur)
+      ..filter = filter
+      ..enabled = enabled
+      ..backdropKey = backdropKey;
+  }
+}
+
+class _RenderRedrawnBlur extends RenderBox {
+  _RenderRedrawnBlur(this._filter, this._enabled, this._backdropKey);
+
+  ui.ImageFilter _filter;
+  set filter(ui.ImageFilter value) {
+    if (value == _filter) return;
+    _filter = value;
+    markNeedsPaint();
+  }
+
+  bool _enabled;
+  set enabled(bool value) {
+    if (value == _enabled) return;
+    _enabled = value;
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  BackdropKey? _backdropKey;
+  set backdropKey(BackdropKey? value) {
+    if (value == _backdropKey) return;
+    _backdropKey = value;
+    markNeedsPaint();
+  }
+
+  final _blur = LayerHandle<RedrawnBlurLayer>();
+
+  @override
+  bool get alwaysNeedsCompositing => _enabled;
+
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_enabled || size.isEmpty) {
+      _blur.layer = null;
+      return;
+    }
+    final layer = _blur.layer ??= RedrawnBlurLayer();
+    layer
+      ..filter = _filter
+      ..backdropKey = _backdropKey
+      ..area = offset & size;
+    context.addLayer(layer);
+  }
+
+  @override
+  void dispose() {
+    _blur.layer = null;
+    super.dispose();
+  }
+}
+
+/// Draws what lies below it in the layer tree again, as far as it shows in
+/// [area], under [filter].
+class RedrawnBlurLayer extends Layer {
+  /// What [PhoenixRedrawnBlur.filter] does, and the way back to full size.
+  late ui.ImageFilter _toScreen;
+  set filter(ui.ImageFilter value) => _toScreen = ui.ImageFilter.compose(outer: _toFullSize, inner: value);
+
+  static final _toFullSize = ui.ImageFilter.matrix(
+    Matrix4.diagonal3Values(1 / PhoenixRedrawnBlur.scale, 1 / PhoenixRedrawnBlur.scale, 1).storage,
+    filterQuality: FilterQuality.low,
+  );
+
+  BackdropKey? backdropKey;
+
+  /// The glass, in the coordinates of the layer it is in.
+  Rect area = Rect.zero;
+
+  /// What the picture in [engineLayer] was made of.
+  List<_Step> _drawn = const [];
+
+  /// Pictures that begin further away than this never show in the glass: far
+  /// more than the largest live blur and the largest shadow reach.
+  static const _reach = 180.0;
+
+  // What is behind may have changed when this layer has not.
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    final steps = _Steps(this).list;
+    // The same picture as in the last frame stays the same layer: iPhones and
+    // Macs draw only the part of the screen again that has new layers.
+    if (engineLayer != null && listEquals(steps, _drawn)) {
+      builder.addRetained(engineLayer!);
+      return;
+    }
+    _drawn = steps;
+    engineLayer = steps.isEmpty ? null : _draw(steps, builder);
+  }
+
+  static ui.EngineLayer _draw(List<_Step> steps, ui.SceneBuilder builder) {
+    // The first one holds all the others.
+    final layers = <ui.EngineLayer>[];
+    for (final step in steps) {
+      switch (step) {
+        case (_Do.pop, _, _, _):
+          builder.pop();
+        case (_Do.picture, final ui.Picture picture, final bool complex, final bool changes):
+          builder.addPicture(Offset.zero, picture, isComplexHint: complex, willChangeHint: changes);
+        case (_Do.texture, final int id, final Rect at, (final bool freeze, final FilterQuality quality)):
+          builder.addTexture(id, offset: at.topLeft, width: at.width, height: at.height, freeze: freeze, filterQuality: quality);
+        default:
+          layers.add(_push(step, builder));
+      }
+    }
+    // The scene has them now. A handle left to the garbage collector would keep
+    // the pictures of its frame in memory until then.
+    for (final inside in layers.skip(1)) {
+      inside.dispose();
+    }
+    return layers.first;
+  }
+
+  static ui.EngineLayer _push(_Step step, ui.SceneBuilder builder) => switch (step) {
+        (_Do.transform, final Matrix4 transform, _, _) => builder.pushTransform(transform.storage),
+        (_Do.clipRect, final Rect clip, final Clip how, _) => builder.pushClipRect(clip, clipBehavior: how),
+        (_Do.clipRRect, final RRect clip, final Clip how, _) => builder.pushClipRRect(clip, clipBehavior: how),
+        (_Do.clipSuperellipse, final RSuperellipse clip, final Clip how, _) =>
+          builder.pushClipRSuperellipse(clip, clipBehavior: how),
+        (_Do.clipPath, final Path clip, final Clip how, _) => builder.pushClipPath(clip, clipBehavior: how),
+        (_Do.opacity, final int alpha, final Offset by, _) => builder.pushOpacity(alpha, offset: by),
+        (_Do.colorFilter, final ColorFilter filter, _, _) => builder.pushColorFilter(filter),
+        (_Do.imageFilter, final ui.ImageFilter filter, final Offset by, _) => builder.pushImageFilter(filter, offset: by),
+        (_Do.shaderMask, final Shader shader, final Rect mask, final BlendMode blend) =>
+          builder.pushShaderMask(shader, mask, blend),
+        (_Do.backdropFilter, final ui.ImageFilter filter, final BlendMode blend, _) =>
+          builder.pushBackdropFilter(filter, blendMode: blend),
+        _ => throw StateError('$step'),
+      };
+}
+
+enum _Do {
+  pop,
+  picture,
+  texture,
+  transform,
+  clipRect,
+  clipRRect,
+  clipSuperellipse,
+  clipPath,
+  opacity,
+  colorFilter,
+  imageFilter,
+  shaderMask,
+  backdropFilter,
+}
+
+/// One call to the scene builder and what it is given.
+typedef _Step = (_Do, Object?, Object?, Object?);
+
+/// The steps that draw everything below [glass] a second time, under its
+/// filter. The layers and their pictures stay as they are in the frame's own
+/// scene.
+class _Steps {
+  _Steps(this.glass) {
+    _blur();
+    if (!_draws) list.clear();
+  }
+
+  final RedrawnBlurLayer glass;
+  final list = <_Step>[];
+
+  /// Whether there is anything to blur.
+  bool _draws = false;
+
+  /// The layers [glass] is in, up to its group.
+  final _around = <ContainerLayer>[];
+
+  void _blur() {
+    // A blur sees what its own group has drawn so far: glass that fades in, or
+    // the page it is on, is a picture of its own until the fade is over.
+    var group = glass.parent;
+    while (group != null && !_isGroup(group)) {
+      _around.add(group);
+      group = group.parent;
+    }
+    final fromGroup = Matrix4.identity();
+    for (var i = _around.length - 1; i >= 0; i--) {
+      _around[i].applyTransform(i > 0 ? _around[i - 1] : glass, fromGroup);
+    }
+    final toGroup = Matrix4.tryInvert(fromGroup);
+    if (toGroup == null) return;
+    list
+      ..add((_Do.imageFilter, glass._toScreen, Offset.zero, null))
+      ..add((_Do.transform, Matrix4.diagonal3Values(PhoenixRedrawnBlur.scale, PhoenixRedrawnBlur.scale, 1)..multiply(toGroup), null, null));
+    final needed = MatrixUtils.transformRect(fromGroup, glass.area.inflate(RedrawnBlurLayer._reach));
+    if (group == null) {
+      _add(_around.last, needed);
+    } else {
+      _addChildren(group, needed);
+    }
+    list
+      ..add(_pop)
+      ..add(_pop);
+  }
+
+  static const _Step _pop = (_Do.pop, null, null, null);
+
+  /// Whether the engine draws the children of [layer] into a picture of their
+  /// own first, which is all that a backdrop blur among them sees.
+  static bool _isGroup(ContainerLayer layer) => switch (layer) {
+        OpacityLayer(:final alpha) => alpha != 255,
+        ImageFilterLayer() || ColorFilterLayer() || ShaderMaskLayer() || BackdropFilterLayer() => true,
+        ClipRectLayer(:final clipBehavior) ||
+        ClipRRectLayer(:final clipBehavior) ||
+        ClipRSuperellipseLayer(:final clipBehavior) ||
+        ClipPathLayer(:final clipBehavior) =>
+          clipBehavior == Clip.antiAliasWithSaveLayer,
+        _ => false,
+      };
+
+  /// Adds [layer], as far as it shows in [needed] (in the coordinates [layer]
+  /// is in). False once [glass] is reached: what follows is in front of it.
+  bool _add(Layer layer, Rect needed) {
+    // What is clipped away completely, unless the glass itself is in it.
+    bool hidden(Rect clip) => !clip.overlaps(needed) && !_around.contains(layer);
+    switch (layer) {
+      case RedrawnBlurLayer():
+        final key = glass.backdropKey;
+        if (identical(layer, glass) || (key != null && layer.backdropKey == key)) return false;
+        if (!layer.area.overlaps(needed)) return true;
+        final below = _Steps(layer).list;
+        if (below.isNotEmpty) _draws = true;
+        list.addAll(below);
+        return true;
+      case PictureLayer(:final picture?):
+        if (!layer.canvasBounds.overlaps(needed)) return true;
+        _draws = true;
+        list.add((_Do.picture, picture, layer.isComplexHint, layer.willChangeHint));
+        return true;
+      case TextureLayer(:final rect):
+        _draws = true;
+        list.add((_Do.texture, layer.textureId, rect, (layer.freeze, layer.filterQuality)));
+        return true;
+      case ClipRectLayer(:final clipRect?):
+        if (hidden(clipRect)) return true;
+        list.add((_Do.clipRect, clipRect, layer.clipBehavior, null));
+      case ClipRRectLayer(:final clipRRect?):
+        if (hidden(clipRRect.outerRect)) return true;
+        list.add((_Do.clipRRect, clipRRect, layer.clipBehavior, null));
+      case ClipRSuperellipseLayer(:final clipRSuperellipse?):
+        if (hidden(clipRSuperellipse.outerRect)) return true;
+        list.add((_Do.clipSuperellipse, clipRSuperellipse, layer.clipBehavior, null));
+      case ClipPathLayer(:final clipPath?):
+        list.add((_Do.clipPath, clipPath, layer.clipBehavior, null));
+      case ColorFilterLayer(:final colorFilter?):
+        list.add((_Do.colorFilter, colorFilter, null, null));
+      case ShaderMaskLayer(:final shader?, :final maskRect?, :final blendMode?):
+        list.add((_Do.shaderMask, shader, maskRect, blendMode));
+      case BackdropFilterLayer(:final filter?):
+        list.add((_Do.backdropFilter, filter, layer.blendMode, null));
+      case OpacityLayer(:final alpha?, :final offset):
+        list.add((_Do.opacity, alpha, offset, null));
+        return _inside(layer, needed.shift(-offset));
+      case ImageFilterLayer(:final imageFilter?, :final offset):
+        list.add((_Do.imageFilter, imageFilter, offset, null));
+        // The filter may move what is in it to anywhere.
+        return _inside(layer, Rect.largest);
+      case ContainerLayer(firstChild: null):
+        return true;
+      case ContainerLayer(:final firstChild) when layer is OffsetLayer || layer is LeaderLayer || layer is FollowerLayer:
+        final transform = Matrix4.identity();
+        layer.applyTransform(firstChild, transform);
+        final back = Matrix4.tryInvert(transform);
+        if (back == null) return true;
+        list.add((_Do.transform, transform, null, null));
+        return _inside(layer, MatrixUtils.transformRect(back, needed));
+      case ContainerLayer():
+        return _addChildren(layer, needed);
+      default:
+        return true;
+    }
+    return _inside(layer as ContainerLayer, needed);
+  }
+
+  bool _inside(ContainerLayer layer, Rect needed) {
+    final more = _addChildren(layer, needed);
+    list.add(_pop);
+    return more;
+  }
+
+  bool _addChildren(ContainerLayer layer, Rect needed) {
+    for (Layer? child = layer.firstChild; child != null; child = child.nextSibling) {
+      if (!_add(child, needed)) return false;
+    }
+    return true;
+  }
+}

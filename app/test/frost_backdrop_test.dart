@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phoenix/ui/theme/phoenix_frost_backdrop.dart';
 import 'package:phoenix/ui/theme/phoenix_glass.dart';
+import 'package:phoenix/ui/theme/phoenix_redrawn_blur.dart';
+
+import 'support/live_blurs.dart';
 
 /// Impeller's downsample factor for a blur of [sigma] physical pixels, as in
 /// `GaussianBlurFilterContents::ScaleSigma` + `CalculateScale` (engine
@@ -139,6 +142,43 @@ void main() {
 
       expect(_still, findsNothing);
       expect(_liveFilters(tester), [contains('blur(11.0, 11.0')]);
+    });
+  });
+
+  group('live glass', () {
+    Future<void> pumpIsland(WidgetTester tester) async {
+      tester.view.devicePixelRatio = 2;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: Center(child: PhoenixGlass(blur: true, child: Text('island'))))),
+      );
+    }
+
+    testWidgets('makes no copy of the screen where Impeller draws', (tester) async {
+      redrawBlurs();
+      await pumpIsland(tester);
+      expect(liveBlurs(tester), 0);
+      expect(redrawnBlurs(tester), 1);
+      // The capped 22 px, for a drawing of half the size.
+      final blur = PhoenixRedrawnBlur.smallerSigma(22) / 2;
+      expect(
+        tester.widget<PhoenixRedrawnBlur>(find.byType(PhoenixRedrawnBlur)).filter.toString(),
+        contains('blur($blur, $blur, clamp)'),
+      );
+    });
+
+    testWidgets('is a plain backdrop filter where Skia draws, on Windows and Android TVs', (tester) async {
+      await pumpIsland(tester);
+      expect(liveBlurs(tester), 1);
+      expect(redrawnBlurs(tester), 0);
+    });
+
+    testWidgets('on frost has no blur of either kind', (tester) async {
+      redrawBlurs();
+      await tester.pumpWidget(
+        const MaterialApp(home: PhoenixFrostedBehind(frosted: true, child: PhoenixGlass(blur: true, child: Text('button')))),
+      );
+      expect(liveBlurs(tester) + redrawnBlurs(tester), 0);
     });
   });
 }

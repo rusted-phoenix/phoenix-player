@@ -8,6 +8,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import 'phoenix_baked_blur.dart';
+import 'phoenix_redrawn_blur.dart';
 
 /// Frosted glass backdrops that stay smooth on every renderer.
 ///
@@ -25,11 +26,13 @@ import 'phoenix_baked_blur.dart';
 ///   Impeller computes at 1/4 resolution or finer ([phoenixLiveSigma]), with a
 ///   denser tint to make up for it ([phoenixLiveTint]).
 ///
-/// Every live blur makes Impeller stop, copy the screen and blur all of it, in
-/// every frame and however small the surface is: a phone gets hot from the
-/// number of blurs, not from their size. So glass on a surface that is frosted
-/// already has none ([PhoenixFrostedBehind]), and glass side by side shares one
-/// copy (a [BackdropGroup] around it).
+/// A [BackdropFilter] makes Impeller stop, copy the screen and blur all of it, in
+/// every frame and however small the surface is, and even a single one costs the
+/// frame a detour through a picture of its own. That is what makes a phone hot. So
+/// under Impeller live glass draws what is behind it a second time instead, only
+/// there ([PhoenixRedrawnBlur]), and glass on a surface that is frosted already
+/// has no blur ([PhoenixFrostedBehind]). Glass side by side needs a
+/// [BackdropGroup] around it, or each would show in its neighbour's blur.
 
 /// Whether GPU blurs are drawn by Impeller (every platform but Windows).
 /// `--dart-define=PHOENIX_IMPELLER_BLUR=true` takes the Impeller path on
@@ -39,6 +42,14 @@ import 'phoenix_baked_blur.dart';
 bool get phoenixImpellerBlur => _forceImpellerBlur || defaultTargetPlatform != TargetPlatform.windows;
 
 const _forceImpellerBlur = bool.fromEnvironment('PHOENIX_IMPELLER_BLUR');
+
+/// Whether live glass is a [PhoenixRedrawnBlur]: where Impeller really draws.
+/// Skia (Windows, Android TVs, tests) copies no more than the glass needs, so
+/// there it stays a [BackdropFilter].
+bool get phoenixRedrawsBlur => debugPhoenixRedrawsBlur ?? ui.ImageFilter.isShaderFilterSupported;
+
+/// Set in tests and measurements to choose the kind of live glass.
+bool? debugPhoenixRedrawsBlur;
 
 /// Largest live blur, in physical pixels, that Impeller still computes at 1/4
 /// resolution or finer (it switches to 1/8 near 24 px).
@@ -277,6 +288,23 @@ class _PhoenixFrostBackdropState extends State<PhoenixFrostBackdrop> with Single
     return m == null ? blur : ui.ImageFilter.compose(outer: ui.ColorFilter.matrix(m), inner: blur);
   }
 
+  Widget _live(double sigma, {required bool enabled, required BackdropKey? sharedKey}) {
+    if (!phoenixRedrawsBlur) {
+      return BackdropFilter(
+        enabled: enabled,
+        backdropGroupKey: sharedKey,
+        filter: _filter(sigma),
+        child: const SizedBox.expand(),
+      );
+    }
+    final pixel = 1 / MediaQuery.devicePixelRatioOf(context);
+    return PhoenixRedrawnBlur(
+      enabled: enabled,
+      backdropKey: sharedKey,
+      filter: _filter(PhoenixRedrawnBlur.smallerSigma(sigma / pixel) * pixel),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final decoration = widget.decoration;
@@ -313,12 +341,7 @@ class _PhoenixFrostBackdropState extends State<PhoenixFrostBackdrop> with Single
               // when the still backdrop arrives.
               Positioned.fill(
                 child: t < 1
-                    ? BackdropFilter(
-                        enabled: blurs,
-                        backdropGroupKey: BackdropGroup.of(context)?.backdropKey,
-                        filter: _filter(liveSigma),
-                        child: const SizedBox.expand(),
-                      )
+                    ? _live(liveSigma, enabled: blurs, sharedKey: BackdropGroup.of(context)?.backdropKey)
                     : const SizedBox.shrink(),
               ),
               Positioned.fill(
