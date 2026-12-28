@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:ui' as ui;
 
 import 'package:ffi/ffi.dart';
@@ -120,8 +121,7 @@ Future<bool> probeGpu({Duration timeout = const Duration(seconds: 5)}) async {
 /// restart; on yes starts a new instance and ends this one at once.
 Future<void> _offerRestart(List<String> args) async {
   final l10n = currentL10n;
-  final answer = _messageBox(l10n.renderLostTitle, l10n.renderLostBody);
-  if (answer != _idYes) return;
+  if (!await askRestart(l10n.renderLostTitle, l10n.renderLostBody)) return;
   try {
     await Process.start(
       Platform.resolvedExecutable,
@@ -136,6 +136,18 @@ Future<void> _offerRestart(List<String> args) async {
   // hang a normal shutdown. Store writes are atomic, so nothing is torn.
   _terminateProcess(_getCurrentProcess(), 0);
 }
+
+/// Whether the answer to the native question is Yes.
+///
+/// It waits on a thread of its own, not on the one that runs the app and its
+/// window: that thread ends when the window is closed, and Windows then ends the
+/// question with a Yes nobody gave. The app that was closed started again.
+@visibleForTesting
+Future<bool> askRestart(
+  String title,
+  String body, {
+  int Function(String title, String body) show = _messageBox,
+}) => Isolate.run(() => show(title, body) == _idYes);
 
 const int _idYes = 6;
 // MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST

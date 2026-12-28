@@ -67,7 +67,7 @@ also its release notes on GitHub.
 - All platforms: the card that appears when a stream is stuck fits its buttons in every language. In Spanish, French and Italian one of them stuck out of the card.
 - Every text of the app can now be read whole, in every language and also with large text: headings, the descriptions and buttons in Settings, the facts of a source, the episode list, the questions Phoenix asks and the controls while casting. Some were cut off or ended in "…", on small phones and in **Settings** on a TV even at normal size.
 - Windows: starting Phoenix while it's already open brings its window to the front, and a `.torrent` file you double-click opens there. A second copy used to open and could undo what the first one saved, such as favorites or your place in a film. If the open one doesn't answer, Phoenix says so instead of opening another.
-- Windows: when the graphics driver hangs, Phoenix now always offers to restart. When it happened right after a click on a quiet page, the window just stayed frozen.
+- Windows: when the graphics driver hangs, Phoenix now always offers to restart. When it happened right after a click on a quiet page, the window just stayed frozen. Closing the frozen window while Phoenix asks no longer starts Phoenix again.
 - Windows: closing Phoenix with the **✕** in its window no longer ends in a crash that Windows records. Closing it with Alt+F4 or from the taskbar was fine.
 - Windows and macOS with large text: the buttons of a movie or series no longer cover what is below them, and menus and buttons stay in the window. So does everything on the Downloads page.
 - Legacy mode: the year menu of Movies and Series is back once your network is. When Phoenix had started without one, it stayed away until a restart.
