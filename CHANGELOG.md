@@ -19,12 +19,14 @@ also its release notes on GitHub.
 ### Changed
 
 - **Era** at More or Most gives more weight to release years like the ones you watch. Higher Rating settings and your choice of popular or lesser-known titles also have more influence on personal picks.
+- **Cast**, **Directors and creators** and **Themes** at More or Most give familiar people and recurring subjects more influence on your picks and Hidden Gems. More Like This uses more of those favorites and can use your Era and Rating preferences to sort close matches.
 - The recommendation preview follows your Movies or Series settings, shows release years, and counts new and reordered picks across the whole row.
 - What you type is now searched on your device. It goes to TMDB (or Cinemeta) only when you press Enter, or when nothing on your device matches. For this, Phoenix loads a list of well-known titles in the background, about 4 MB the first time.
 - **Show all movies** and **Show all series** now open the rest on the search page itself. Movies and Series no longer have a search of their own.
 
 ### Fixed
 
+- The recommendation preview switches to the row your change affects. All picks explains when movies or series have their own settings, and tapping the current level no longer creates separate settings by accident.
 - Windows and macOS: the buttons at the top of the window react at once. Every click used to wait a third of a second.
 - A favorite no longer disappears from Favorites after a Trakt sync just because you watched it. Trakt takes watched titles off your watchlist by itself, a series after a single episode, and Phoenix took that for a removal. This also happened when you marked a favorite as watched by mistake and undid it. Favorites that are already gone don't come back by themselves.
 - A title you remove on one device and add again on another stays. The next Trakt sync of the first device used to remove it everywhere, and sometimes the two devices went on adding and removing it at every sync.

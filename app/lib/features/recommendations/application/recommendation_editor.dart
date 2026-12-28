@@ -518,7 +518,9 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   void _editScope(RecWeights Function(RecWeights) edit) {
     final d = state.draft;
     if (d == null || state.applying) return;
-    final next = edit(scopeWeights(d, state.scope));
+    final current = scopeWeights(d, state.scope);
+    final next = edit(current);
+    if (next == current) return; // Don't create an override for an unchanged level.
     _setDraft(switch (state.scope) {
       RecScope.shared => _withPrefs(d, shared: next),
       RecScope.movies => _withPrefs(d, movies: () => next),
@@ -557,11 +559,23 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   }
 
   void _setDraft(RecPreferences draft, {String? notice}) {
+    // Follow the row that actually changed, including shared edits when
+    // the other row has its own settings. Keep the selected tab for both.
+    final old = state.draft!;
+    final moviesChanged = old.intoMovies != draft.intoMovies ||
+        (old.movies ?? old.shared) != (draft.movies ?? draft.shared);
+    final showsChanged = old.intoShows != draft.intoShows ||
+        old.hideAnime != draft.hideAnime ||
+        (old.shows ?? old.shared) != (draft.shows ?? draft.shared);
     _request++;
     _retryingExpired = false;
     state = state.copyWith(draft: draft, notice: () => notice);
     _syncLifecycleFlags(dirty: state.dirty, applying: state.applying);
-    _schedulePreview();
+    if (moviesChanged != showsChanged && state.previewShows != showsChanged) {
+      unawaited(setPreviewShows(showsChanged));
+    } else {
+      _schedulePreview();
+    }
   }
 
   /// Shows series (or movie) picks in the preview (cache-only, zero requests).

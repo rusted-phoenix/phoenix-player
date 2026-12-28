@@ -3930,6 +3930,18 @@ class AppLocalizationsIt extends AppLocalizations {
   String get recScopeOwn => 'Impostazioni proprie per questo tipo.';
 
   @override
+  String get recSharedMoviesOnly =>
+      'Queste preferenze valgono solo per i film. Le serie hanno impostazioni proprie.';
+
+  @override
+  String get recSharedSeriesOnly =>
+      'Queste preferenze valgono solo per le serie. I film hanno impostazioni proprie.';
+
+  @override
+  String get recSharedNeither =>
+      'Film e serie hanno impostazioni separate. Seleziona Film o Serie per modificarle.';
+
+  @override
   String get recFollowShared => 'Usa le impostazioni generali';
 
   @override

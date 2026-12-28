@@ -154,9 +154,7 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
         const SizedBox(height: 10),
         TvChoiceRow<RecScope>(
           title: l.recScopeShared,
-          subtitle: s.scope == RecScope.shared
-              ? null
-              : (overridden ? l.recScopeOwn : l.recScopeFollowsShared),
+          subtitle: recScopeHint(l, draft, s.scope),
           value: s.scope,
           options: RecScope.values,
           label: (sc) => recScopeLabel(l, sc),

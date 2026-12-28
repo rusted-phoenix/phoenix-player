@@ -6686,6 +6686,24 @@ abstract class AppLocalizations {
   /// **'Own settings for this kind.'**
   String get recScopeOwn;
 
+  /// No description provided for @recSharedMoviesOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'These weights apply only to movies. Series use their own settings.'**
+  String get recSharedMoviesOnly;
+
+  /// No description provided for @recSharedSeriesOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'These weights apply only to series. Movies use their own settings.'**
+  String get recSharedSeriesOnly;
+
+  /// No description provided for @recSharedNeither.
+  ///
+  /// In en, this message translates to:
+  /// **'Movies and series both use their own settings. Select Movies or Series to change them.'**
+  String get recSharedNeither;
+
   /// Button: drop the movie/series override
   ///
   /// In en, this message translates to:

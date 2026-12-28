@@ -25,6 +25,18 @@ String recScopeLabel(AppLocalizations l, RecScope s) => switch (s) {
   RecScope.shows => l.recScopeShows,
 };
 
+String? recScopeHint(AppLocalizations l, RecPreferences draft, RecScope scope) {
+  if (scope != RecScope.shared) {
+    return scopeOverridden(draft, scope) ? l.recScopeOwn : l.recScopeFollowsShared;
+  }
+  return switch ((draft.movies != null, draft.shows != null)) {
+    (true, true) => l.recSharedNeither,
+    (true, false) => l.recSharedSeriesOnly,
+    (false, true) => l.recSharedMoviesOnly,
+    (false, false) => null,
+  };
+}
+
 String recSignalLabel(AppLocalizations l, RecSignal s) => switch (s) {
   RecSignal.themes => l.recSignalThemes,
   RecSignal.genres => l.recSignalGenres,
@@ -305,12 +317,12 @@ class RecommendationsSettingsSection extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (s.scope != RecScope.shared)
+              if (recScopeHint(l, draft, s.scope) case final hint?)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
                   child: Row(
                     children: [
-                      Expanded(child: Text(overridden ? l.recScopeOwn : l.recScopeFollowsShared, style: _mutedStyle)),
+                      Expanded(child: Text(hint, style: _mutedStyle)),
                       if (overridden)
                         TextButton(
                           style: phoenixTextButtonStyle(foregroundColor: PhoenixColors.textMuted),

@@ -984,6 +984,17 @@ impl Recommender {
     ) -> phoenix_catalog::SimilarPreferences {
         let taste = self.local_taste(history, kind, now, settings);
         let w = settings.weights;
+        // Four people or six subjects cover little of a large library.
+        // Broaden only the local lookup at More and Most.
+        let breadth = |weight: f32| {
+            if weight >= 2.0 {
+                4
+            } else if weight > 1.0 {
+                2
+            } else {
+                1
+            }
+        };
         phoenix_catalog::SimilarPreferences {
             genres: if w.genres > 0.0 {
                 taste.top_genres(3).into_iter().collect()
@@ -991,19 +1002,22 @@ impl Recommender {
                 HashSet::new()
             },
             themes: if w.themes > 0.0 {
-                taste.top_themes(6).into_iter().collect()
+                taste
+                    .top_themes(6 * breadth(w.themes))
+                    .into_iter()
+                    .collect()
             } else {
                 HashSet::new()
             },
             makers: if w.makers > 0.0 {
-                TasteProfile::top_people(&taste.makers, 4, 1.5)
+                TasteProfile::top_people(&taste.makers, 4 * breadth(w.makers), 1.5)
                     .into_iter()
                     .collect()
             } else {
                 HashSet::new()
             },
             cast: if w.cast > 0.0 {
-                TasteProfile::top_people(&taste.cast, 4, 1.5)
+                TasteProfile::top_people(&taste.cast, 4 * breadth(w.cast), 1.5)
                     .into_iter()
                     .collect()
             } else {
@@ -1013,6 +1027,10 @@ impl Recommender {
             theme_weight: w.themes,
             maker_weight: w.makers,
             cast_weight: w.cast,
+            preferred_years: taste.year_mean.map(|mean| (mean, taste.year_std)),
+            quality_bar: taste.quality_bar,
+            era_emphasis: (w.era - 1.0).clamp(0.0, 1.0),
+            rating_emphasis: (w.rating - 1.0).clamp(0.0, 1.0),
             familiarity_shift: w.familiarity,
             hide_anime: settings.hide_anime,
         }
@@ -2797,7 +2815,7 @@ mod tests {
                     ("Sci-Fi", "Dir Space")
                 };
                 let body = format!(
-                    r#"{{"meta":{{"id":"{id}","type":"movie","name":"Title {id}","genres":["{genre}"],"director":["{dir}"],"imdbRating":"8.0"}}}}"#
+                    r#"{{"meta":{{"id":"{id}","type":"movie","name":"Title {id}","year":"2018","genres":["{genre}"],"director":["{dir}"],"imdbRating":"8.0"}}}}"#
                 );
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -2859,11 +2877,17 @@ mod tests {
 
         let mut settings = RecommendSettings::default();
         settings.ignored.insert("tt0000001".into());
+        settings.weights.era = 2.0;
+        settings.weights.rating = 1.5;
         let ignored_west =
             rec.similar_preferences_with_settings(&history, ContentKind::Movie, now, &settings);
         assert_eq!(requests.load(Ordering::Relaxed), after_warm);
         assert!(ignored_west.genres.contains("sci-fi"));
         assert!(!ignored_west.genres.contains("western"));
+        assert_eq!(ignored_west.preferred_years, Some((2018.0, 6.0)));
+        assert_eq!(ignored_west.quality_bar, Some(8.0));
+        assert_eq!(ignored_west.era_emphasis, 1.0);
+        assert_eq!(ignored_west.rating_emphasis, 0.5);
 
         let mut no_genres = RecommendSettings::default();
         no_genres.weights.genres = 0.0;

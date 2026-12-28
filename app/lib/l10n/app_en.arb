@@ -2805,6 +2805,9 @@
   "recScopeShows": "Series",
   "recScopeFollowsShared": "Uses the settings for all picks.",
   "recScopeOwn": "Own settings for this kind.",
+  "recSharedMoviesOnly": "These weights apply only to movies. Series use their own settings.",
+  "recSharedSeriesOnly": "These weights apply only to series. Movies use their own settings.",
+  "recSharedNeither": "Movies and series both use their own settings. Select Movies or Series to change them.",
   "recFollowShared": "Use the settings for all picks",
   "@recFollowShared": {
     "description": "Button: drop the movie/series override"

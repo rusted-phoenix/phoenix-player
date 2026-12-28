@@ -548,6 +548,69 @@ void main() {
     expect(api.begins, [(false, false), (true, false), (false, false)]);
   });
 
+  test('one-way influences and series filtering preview the affected row from cache', () async {
+    final (c, api) = _container();
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    editor.setIntoShows(4);
+    await _settle();
+    expect(c.read(recommendationEditorProvider).previewShows, isTrue);
+    expect(api.previews.last.$2.intoShows, 4);
+    editor.setIntoMovies(0);
+    await _settle();
+    expect(c.read(recommendationEditorProvider).previewShows, isFalse);
+    expect(api.previews.last.$2.intoMovies, 0);
+    editor.setHideAnime(false);
+    await _settle();
+    expect(api.begins, [(false, false), (true, false), (false, false), (true, false)]);
+    expect(api.previews.last.$2.hideAnime, isFalse);
+  });
+
+  test('All picks explains which rows still follow the shared settings', () {
+    final (c, _) = _container();
+    addTearDown(c.dispose);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    final l = AppLocalizationsEn();
+    String? hint() => recScopeHint(l, c.read(recommendationEditorProvider).draft!, RecScope.shared);
+    expect(hint(), isNull);
+    editor.setScope(RecScope.shows);
+    editor.setLevel(RecSignal.rating, 3);
+    expect(hint(), l.recSharedMoviesOnly);
+    editor.setScope(RecScope.movies);
+    editor.setLevel(RecSignal.era, 4);
+    expect(hint(), l.recSharedNeither);
+    editor.setScope(RecScope.shows);
+    editor.followShared();
+    expect(hint(), l.recSharedSeriesOnly);
+  });
+
+  test('a shared change previews the row still following shared settings', () async {
+    final (c, _) = _container();
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    editor.setScope(RecScope.movies);
+    editor.setLevel(RecSignal.cast, 4);
+    editor.setScope(RecScope.shared);
+    editor.setRecency(1);
+    expect(c.read(recommendationEditorProvider).previewShows, isTrue);
+    editor.setScope(RecScope.movies);
+    await editor.setPreviewShows(true);
+    editor.setFamiliarity(1);
+    expect(c.read(recommendationEditorProvider).previewShows, isFalse);
+  });
+
+  test('selecting the current level leaves the row following shared settings', () {
+    final (c, _) = _container();
+    addTearDown(c.dispose);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    editor.setScope(RecScope.movies);
+    editor.setLevel(RecSignal.cast, _std.cast);
+    expect(c.read(recommendationEditorProvider).draft!.movies, isNull);
+    expect(c.read(recommendationEditorProvider).dirty, isFalse);
+  });
+
   test('a movies edit starts an override that can follow shared again', () async {
     final (c, _) = _container();
     addTearDown(c.dispose);

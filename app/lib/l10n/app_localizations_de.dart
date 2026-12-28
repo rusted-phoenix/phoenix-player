@@ -3927,6 +3927,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get recScopeOwn => 'Eigene Einstellungen für diese Art.';
 
   @override
+  String get recSharedMoviesOnly =>
+      'Diese Gewichtung gilt nur für Filme. Serien haben eigene Einstellungen.';
+
+  @override
+  String get recSharedSeriesOnly =>
+      'Diese Gewichtung gilt nur für Serien. Filme haben eigene Einstellungen.';
+
+  @override
+  String get recSharedNeither =>
+      'Filme und Serien haben eigene Einstellungen. Wähle Filme oder Serien, um sie zu ändern.';
+
+  @override
   String get recFollowShared => 'Einstellungen für alle verwenden';
 
   @override

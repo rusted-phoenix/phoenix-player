@@ -83,6 +83,31 @@ pub struct TitleProfile {
     pub themes: Vec<String>,
 }
 
+impl TitleProfile {
+    /// Release year in the range considered for taste matching.
+    pub fn valid_year(&self) -> Option<u16> {
+        self.year.filter(|y| (1880..=2100).contains(y))
+    }
+
+    /// Closeness to the viewer's usual release years, if both are known.
+    pub fn era_fit(&self, years: Option<(f32, f32)>) -> Option<f32> {
+        let (mean, spread) = years?;
+        let z = (f32::from(self.valid_year()?) - mean) / (1.5 * spread.max(6.0));
+        Some((-(z * z)).exp())
+    }
+
+    /// Fit against the viewer's usual rating. Missing ratings are neutral.
+    pub fn rating_fit(&self, bar: Option<f32>) -> f32 {
+        match self.rating.filter(|r| (0.0..=10.0).contains(r)) {
+            None => 0.0,
+            Some(r) => match bar {
+                Some(bar) => ((r - (bar - 0.7)) / 1.5).clamp(-1.5, 1.0),
+                None => ((r - 6.5) / 2.0).clamp(-1.0, 1.0),
+            },
+        }
+    }
+}
+
 /// What is known about a candidate and the seed before and after looking it
 /// up, and about a pick and a title the viewer likes; [`Evidence::score`] is
 /// the same for all.
@@ -486,6 +511,14 @@ pub struct SimilarPreferences {
     pub maker_weight: f32,
     /// Multiplier for preferred cast.
     pub cast_weight: f32,
+    /// Mean and standard deviation of the viewer's release years.
+    pub preferred_years: Option<(f32, f32)>,
+    /// Mean rating of the viewer's picks.
+    pub quality_bar: Option<f32>,
+    /// Era emphasis above Standard (0 to 1).
+    pub era_emphasis: f32,
+    /// Rating emphasis above Standard (0 to 1).
+    pub rating_emphasis: f32,
     /// Familiarity shift in `-1.0..=1.0` (lesser-known ↔ popular).
     pub familiarity_shift: f32,
     /// Hide likely anime series from show similarity results.
@@ -503,6 +536,10 @@ impl Default for SimilarPreferences {
             theme_weight: 1.0,
             maker_weight: 1.0,
             cast_weight: 1.0,
+            preferred_years: None,
+            quality_bar: None,
+            era_emphasis: 0.0,
+            rating_emphasis: 0.0,
             familiarity_shift: 0.0,
             hide_anime: false,
         }
@@ -644,7 +681,21 @@ fn score_all<T>(
         } else {
             0.4
         };
-        s += (personal * seed_strength).min(1.65);
+        // A mismatch can still matter after genre and subject bonuses
+        // reach the ceiling. Keep the total personal adjustment bounded.
+        let mut bonus = (personal * seed_strength).min(1.65);
+        if preferences.era_emphasis > 0.0
+            && let Some(fit) = p.era_fit(preferences.preferred_years)
+        {
+            bonus += seed_strength * preferences.era_emphasis * (fit - 0.8);
+        }
+        if preferences.rating_emphasis > 0.0 && preferences.quality_bar.is_some() {
+            bonus += seed_strength
+                * preferences.rating_emphasis
+                * 0.7
+                * p.rating_fit(preferences.quality_bar);
+        }
+        s += bonus.clamp(-1.65, 1.65);
         let directors: HashSet<String> = cand_norm.makers.into_iter().collect();
 
         scored.push(Scored {
@@ -1353,6 +1404,37 @@ mod tests {
     }
 
     #[test]
+    fn explicit_era_and_rating_break_close_matches_only_with_history() {
+        let seed = profile("s", "Seed", &["Drama"]);
+        let mut a = profile("a", "Alpha", &["Drama"]);
+        a.year = Some(2020);
+        let mut b = profile("b", "Beta", &["Drama"]);
+        b.year = Some(1990);
+        b.rating = Some(8.0);
+        let order = |prefs: &SimilarPreferences| {
+            super::rank_similar(
+                &seed,
+                &[],
+                vec![cand(a.clone(), FROM_GENRE), cand(b.clone(), FROM_GENRE)],
+                &HashSet::new(),
+                2,
+                prefs,
+            )
+        };
+        let mut prefs = SimilarPreferences::default();
+        assert_eq!(order(&prefs), ["a", "b"]);
+        prefs.era_emphasis = 1.0;
+        assert_eq!(order(&prefs), ["a", "b"]);
+        prefs.preferred_years = Some((1990.0, 6.0));
+        assert_eq!(order(&prefs), ["b", "a"]);
+        prefs.era_emphasis = 0.0;
+        prefs.rating_emphasis = 1.0;
+        assert_eq!(order(&prefs), ["a", "b"]);
+        prefs.quality_bar = Some(8.0);
+        assert_eq!(order(&prefs), ["b", "a"]);
+    }
+
+    #[test]
     fn capped_personalization_never_rescues_an_unrelated_favorite_past_seed_matches() {
         let mut seed = profile("s", "Starfall", &["Sci-Fi", "Adventure", "Drama"]);
         seed.directors = strs(&["Ava Lund"]);
@@ -1372,6 +1454,10 @@ mod tests {
         unrelated_fav.popularity = Some(500_000.0);
 
         let mut max_prefs = SimilarPreferences {
+            preferred_years: Some((2020.0, 6.0)),
+            quality_bar: Some(7.8),
+            era_emphasis: 1.0,
+            rating_emphasis: 1.0,
             genre_weight: 2.0,
             theme_weight: 2.0,
             maker_weight: 2.0,

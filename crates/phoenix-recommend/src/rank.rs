@@ -98,10 +98,6 @@ fn valid_rating(r: Option<f32>) -> Option<f32> {
     r.filter(|v| v.is_finite() && (0.0..=10.0).contains(v))
 }
 
-fn valid_year(y: Option<u16>) -> Option<u16> {
-    y.filter(|v| (1880..=2100).contains(v))
-}
-
 #[derive(Debug, Clone, Copy)]
 struct ItemSim {
     total: f32,
@@ -923,25 +919,8 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         3.0 * neighbor_fit
     };
 
-    let year = valid_year(p.year);
-    let era_fit = match (taste.year_mean, year) {
-        (Some(mean), Some(y)) => {
-            let z = (f32::from(y) - mean) / (1.5 * taste.year_std);
-            (-(z * z)).exp()
-        }
-        // Missing year is treated as unknown (neutral 0.0), never rewarded.
-        _ => 0.0,
-    };
-    let quality = match rating {
-        // Missing rating is treated as unknown (neutral 0.0): good rated titles
-        // still outrank it positively, known-poor titles score below it, and
-        // the structural < 5.0 floor remains enforced above.
-        None => 0.0,
-        Some(r) => match taste.quality_bar {
-            Some(bar) => ((r - (bar - 0.7)) / 1.5).clamp(-1.5, 1.0),
-            None => ((r - 6.5) / 2.0).clamp(-1.0, 1.0),
-        },
-    };
+    let era_fit = p.era_fit(taste.year_mean.map(|mean| (mean, taste.year_std)));
+    let quality = p.rating_fit(taste.quality_bar);
     let pop_fit = match p.popularity {
         Some(pop) if pop.is_finite() && pop > 0.0 && max_pop > 0.0 => {
             #[allow(clippy::cast_possible_truncation)]
@@ -978,7 +957,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         + 2.0 * maker_fit
         + 1.2 * cast_fit
         + 0.6 * writer_fit
-        + 0.8 * w.era * era_fit
+        + 0.8 * w.era * era_fit.unwrap_or_default()
         + 1.0 * w.rating * quality
         + (0.6 + 0.9 * w.familiarity) * pop_fit
         + 0.4 * country_fit;
@@ -1002,7 +981,24 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
     // Fixed points alone barely move strong matches, especially when genres
     // and themes are both at Most. Scale qualified matches before exposure
     // and variety penalties. Standard and lower levels keep the base score.
-    if w.era > 1.0 && taste.year_mean.is_some() && year.is_some() {
+    // Use each signal's unweighted affinity once. In a large library almost
+    // every title shares some subject, so prefer the recurring ones.
+    let emphasis = |weight: f32, weighted_fit: f32| {
+        (weight - 1.0).max(0.0) * (weighted_fit / weight.max(1.0)).clamp(0.0, 1.0)
+    };
+    let subject = if taste.theme_weights.is_empty() {
+        theme_fit
+    } else {
+        repeated_fit.max(0.35 * theme_fit)
+    };
+    score *= 1.0
+        + 0.30
+            * (emphasis(w.cast, cast_fit)
+                + emphasis(w.makers, maker_fit.max(0.5 * writer_fit))
+                + emphasis(w.themes, subject));
+    if w.era > 1.0
+        && let Some(era_fit) = era_fit
+    {
         // At Most a close match gains up to 16%, a distant one loses up to
         // 64%. Use the viewer's own spread in both directions.
         // More applies a quarter of that adjustment.
@@ -1150,7 +1146,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
                     .any(|k| is_strong_subject(k) && !taste.themes.contains_key(k)))
             // Don't promote a mismatch for novelty when the viewer explicitly
             // asked for more picks from their usual era.
-            || (w.era > 0.0 && w.era <= 1.0 && year.is_some() && era_fit < 0.2));
+            || (w.era > 0.0 && w.era <= 1.0 && p.valid_year().is_some() && era_fit.unwrap_or_default() < 0.2));
     let mut special = None;
     let special_rating_ok = w.rating <= 0.0 || rating.is_some_and(|r| r >= 7.0);
     if !is_same_franchise && w.genres > 0.0 && factor >= 1.0 && special_rating_ok {
@@ -2194,6 +2190,42 @@ mod tests {
             .collect();
         let picks = rank(&t, pool, 30);
         assert!(picks.iter().take(12).all(|p| p.item < 40));
+    }
+
+    #[test]
+    fn most_makes_a_familiar_person_or_subject_count_even_in_a_strong_pool() {
+        let mut taste = sci_fi_fan();
+        taste.weights.genres = 2.0;
+        taste.makers.insert("maker".into(), 3.0);
+        taste.cast.insert("actor".into(), 3.0);
+        taste.themes.insert("heist".into(), 1.0);
+        let plain = prof("plain", &["Action", "Adventure", "Sci-Fi"], 8.0);
+        for signal in ["maker", "actor", "heist"] {
+            let mut matched = plain.clone();
+            matched.imdb_id = "matched".into();
+            let mut tuned = taste.clone();
+            match signal {
+                "maker" => {
+                    matched.directors.push(signal.into());
+                    tuned.weights.makers = 2.0;
+                }
+                "actor" => {
+                    matched.cast.push(signal.into());
+                    tuned.weights.cast = 2.0;
+                }
+                _ => {
+                    matched.themes.push(signal.into());
+                    tuned.weights.themes = 2.0;
+                }
+            }
+            let score =
+                |t: &TasteProfile, p: &TitleProfile| rank(t, vec![(p.clone(), ())], 1)[0].score;
+            assert_eq!(score(&taste, &plain), score(&tuned, &plain));
+            assert!(
+                score(&tuned, &matched) > 1.2 * score(&taste, &matched),
+                "{signal}"
+            );
+        }
     }
 
     #[test]
