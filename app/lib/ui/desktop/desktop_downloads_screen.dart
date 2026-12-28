@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/stray_clicks.dart';
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/downloads/application/drop_providers.dart';
@@ -54,6 +55,8 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   String? _inspectError;
   TorrentListingItem? _listing;
   String? _listedInput;
+  final _removingIds = <int>{};
+  final _pausingIds = <int>{};
 
   @override
   void initState() {
@@ -195,9 +198,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   void _playCustom(String magnetOrPath, {String? title, int? fileIndex}) {
     final raw = magnetOrPath.trim();
     if (raw.isEmpty) return;
-    context.push(
-      '/player',
-      extra: PlayRequest(
+    openPlayer(
+      GoRouter.of(context),
+      PlayRequest(
         title: title?.isNotEmpty == true ? title! : context.l10n.customStream,
         source: SourceItem(magnet: raw, quality: 'Custom', height: 1080, seeds: 0, peers: 0),
         fileIndex: fileIndex,
@@ -249,6 +252,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   }
 
   Future<void> _togglePause(ManagedTorrentItem t) async {
+    if (_removingIds.contains(t.torrentId) || !_pausingIds.add(t.torrentId)) return;
     try {
       if (t.state == 'paused') {
         await stream.resumeTorrent(torrentId: t.torrentId);
@@ -258,10 +262,13 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       unawaited(_refresh());
     } catch (e) {
       reportError(t.state == 'paused' ? 'downloads.resume' : 'downloads.pause', e);
+    } finally {
+      _pausingIds.remove(t.torrentId);
     }
   }
 
   Future<void> _remove(ManagedTorrentItem t, {required bool deleteFiles}) async {
+    if (!_removingIds.add(t.torrentId)) return;
     try {
       await stream.removeTorrent(torrentId: t.torrentId, deleteFiles: deleteFiles);
       unawaited(_refresh());
@@ -271,6 +278,8 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       }
     } catch (e) {
       reportError('downloads.remove', e);
+    } finally {
+      _removingIds.remove(t.torrentId);
     }
   }
 
@@ -644,7 +653,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
           children: [
             for (var i = 0; i < _torrents.length; i++) ...[
               if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
-              ClickTarget(_torrents[i].torrentId, child: card(_torrents[i])),
+              ClickTarget((_torrents[i].torrentId, _torrents[i].infoHash), child: card(_torrents[i])),
             ],
           ],
         ),
@@ -663,7 +672,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
               SizedBox(
                 width: w,
                 child: ClickTarget(
-                  t.torrentId,
+                  (t.torrentId, t.infoHash),
                   child: _DownloadCard(item: t, actions: _cardActions(t)),
                 ),
               ),

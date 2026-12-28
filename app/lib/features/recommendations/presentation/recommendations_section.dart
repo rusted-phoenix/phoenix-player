@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/close_own_route.dart';
 import '../../../app/stray_clicks.dart';
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/recommendations.dart';
@@ -116,12 +117,12 @@ Future<bool> confirmDiscardRecommendationDraft(BuildContext context) async {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
+          onPressed: () => closeOwnRoute(ctx, false),
           style: phoenixTextButtonStyle(),
           child: Text(l.recKeepEditing),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(ctx).pop(true),
+          onPressed: () => closeOwnRoute(ctx, true),
           style: phoenixAccentButtonStyle(),
           child: Text(l.recDiscardAction),
         ),
@@ -166,12 +167,12 @@ class RecommendationsSettingsSection extends ConsumerWidget {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => closeOwnRoute(ctx, false),
             style: phoenixTextButtonStyle(),
             child: Text(l.cancel),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: () => closeOwnRoute(ctx, true),
             style: phoenixAccentButtonStyle(),
             child: Text(l.recRestoreDefaults),
           ),
@@ -734,7 +735,7 @@ class _PreviewTile extends StatelessWidget {
         ),
         actions: [
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => closeOwnRoute(ctx),
             style: phoenixAccentButtonStyle(),
             child: Text(l.close),
           ),
@@ -1022,7 +1023,7 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
             separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
             itemBuilder: (context, i) => i < page.items.length
                 ? ClickTarget(
-                    page.items[i].imdbId,
+                    (page.items[i].isShow, page.items[i].imdbId),
                     child: _historyRow(l, page.items[i], editor, phone: phone),
                   )
                 : Center(
@@ -1049,7 +1050,7 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
             children: [
               Expanded(child: MobileSectionTitle(l.recHistoryTitle)),
               IconButton(
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: () => closeOwnRoute(context),
                 icon: const Icon(Icons.close_rounded, color: PhoenixColors.textSecondary),
                 tooltip: l.close,
               ),

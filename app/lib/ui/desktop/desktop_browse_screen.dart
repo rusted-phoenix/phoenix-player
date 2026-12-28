@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/library_view.dart';
@@ -28,12 +29,17 @@ import '../../features/diagnostics/presentation/phoenix_error_text.dart';
 int _chosen = 0;
 
 /// Tells, once a title is looked up, whether the user still waits for it: on
-/// the same page and with nothing else chosen since.
+/// the same active route and with nothing else chosen since.
 bool Function() whileWaitingFor(BuildContext context) {
   final chosen = ++_chosen;
   final router = GoRouter.of(context).routerDelegate;
   final page = router.currentConfiguration;
-  return () => context.mounted && chosen == _chosen && router.currentConfiguration == page;
+  final route = ModalRoute.of(context);
+  return () =>
+      context.mounted &&
+      chosen == _chosen &&
+      router.currentConfiguration == page &&
+      (route == null || route.isCurrent);
 }
 
 /// Opens a persisted [LibraryEntry], fetching full live movie torrents when
@@ -238,9 +244,12 @@ class DesktopBrowseScreen extends ConsumerWidget {
                     runSpacing: 8,
                     children: [
                       if (query.theme case final theme?)
-                        BrowseThemeChip(
-                          label: themeLabel(l, theme) ?? theme,
-                          onRemove: () => filterNotifier.setTheme(null),
+                        ClickTarget(
+                          'browse-theme-chip',
+                          child: BrowseThemeChip(
+                            label: themeLabel(l, theme) ?? theme,
+                            onRemove: () => filterNotifier.setTheme(null),
+                          ),
                         ),
                       if (studios.isNotEmpty)
                         BrowseStudioMenu(
@@ -324,6 +333,7 @@ Widget buildBrowseCard(BuildContext context, Object item) {
     return switch (item) {
       MovieItem m => _LibraryAwareMediaCard(
           imdbId: m.imdbId,
+          isMovie: true,
           title: m.title,
           subtitle: m.year?.toString() ?? '',
           poster: m.poster,
@@ -334,6 +344,7 @@ Widget buildBrowseCard(BuildContext context, Object item) {
         ),
       ShowItem s => _LibraryAwareMediaCard(
           imdbId: s.imdbId,
+          isMovie: false,
           title: s.title,
           subtitle: [
             if (s.year != null) '${s.year}',
@@ -355,6 +366,7 @@ Widget buildBrowseCard(BuildContext context, Object item) {
 class _LibraryAwareMediaCard extends ConsumerWidget {
   const _LibraryAwareMediaCard({
     required this.imdbId,
+    required this.isMovie,
     required this.title,
     required this.subtitle,
     required this.poster,
@@ -365,6 +377,7 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
   });
 
   final String imdbId;
+  final bool isMovie;
   final String title;
   final String subtitle;
   final String? poster;
@@ -379,6 +392,7 @@ class _LibraryAwareMediaCard extends ConsumerWidget {
       libraryProvider.select((l) => (l.isFavorite(imdbId), l.isWatched(imdbId))),
     );
     return DesktopMediaCard(
+      id: (isMovie ? 'movie' : 'show', imdbId),
       title: title,
       subtitle: subtitle,
       poster: poster,
@@ -558,6 +572,7 @@ class _DesktopLibraryScreenState extends ConsumerState<DesktopLibraryScreen> {
                       ].join(' · ');
                 return _LibraryAwareMediaCard(
                   imdbId: e.id,
+                  isMovie: e.isMovie,
                   title: e.title,
                   subtitle: subtitle,
                   poster: e.poster,

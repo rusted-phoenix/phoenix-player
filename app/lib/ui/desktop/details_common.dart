@@ -1230,6 +1230,16 @@ class _TorrentRowState extends State<_TorrentRow> {
   final _clicks = DoubleClicks();
 
   @override
+  void didUpdateWidget(covariant _TorrentRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source.magnet != widget.source.magnet ||
+        oldWidget.source.fileIndex != widget.source.fileIndex) {
+      _copiedTimer?.cancel();
+      _copied = false;
+    }
+  }
+
+  @override
   void dispose() {
     _copiedTimer?.cancel();
     super.dispose();
@@ -1246,7 +1256,7 @@ class _TorrentRowState extends State<_TorrentRow> {
 
   void _handleTap() {
     if (widget.tooBig) return;
-    if (_clicks.isSecond) {
+    if (_clicks.isSecondOn(('source', widget.source.magnet, widget.source.fileIndex))) {
       widget.onDoubleTap();
     } else {
       widget.onTap();
@@ -1511,6 +1521,7 @@ class _TorrentRowState extends State<_TorrentRow> {
 class SimilarRailTitle {
   const SimilarRailTitle({
     required this.imdbId,
+    required this.isMovie,
     required this.title,
     required this.year,
     required this.poster,
@@ -1522,6 +1533,7 @@ class SimilarRailTitle {
   });
 
   final String imdbId;
+  final bool isMovie;
   final String title;
   final int? year;
   final String? poster;
@@ -1621,6 +1633,7 @@ class _SimilarTitlesRailState extends State<SimilarTitlesRail> {
                 return SizedBox(
                   width: 166,
                   child: DesktopMediaCard(
+                    id: (item.isMovie ? 'movie' : 'show', item.imdbId),
                     title: item.title,
                     subtitle: item.year?.toString() ?? '',
                     poster: item.poster,

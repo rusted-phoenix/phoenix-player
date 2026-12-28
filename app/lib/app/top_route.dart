@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 
 /// Path of the page on top, including pages opened with `push` (Settings,
@@ -23,4 +25,11 @@ bool playerOnTop(GoRouter router) {
   } catch (_) {
     return false;
   }
+}
+
+/// Pushes `/player` with [request] unless the player is already on top,
+/// preventing duplicate player launches from rapid or concurrent triggers.
+void openPlayer(GoRouter router, Object request) {
+  if (playerOnTop(router)) return;
+  unawaited(router.push<void>('/player', extra: request));
 }

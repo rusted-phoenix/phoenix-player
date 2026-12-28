@@ -38,6 +38,9 @@ class StrayClicks {
 
   Press? _press;
   Duration? _lastEnd;
+  int _seq = 0;
+  Press? _doubleFirst;
+  Object? _doubleTarget;
   final _targets = <int, Object>{};
   final _held = <int, GestureArenaEntry>{};
 
@@ -47,6 +50,7 @@ class StrayClicks {
   /// Follows the pages of [router], which must have an observer from [observer].
   void watch(GoRouter router) {
     _press = _lastEnd = null;
+    _doubleFirst = _doubleTarget = null;
     _drawnAt = _now();
     _allNew = _cameByItself = false;
     _targets.clear();
@@ -66,6 +70,7 @@ class StrayClicks {
   NavigatorObserver observer() => _Observer(this);
 
   void _onPageChanged({required bool allNew, required bool back}) {
+    _doubleFirst = _doubleTarget = null;
     final last = _lastEnd;
     final asked = last != null && _now() - last <= _answer || _press != null && _press!._until == null;
     final page = ++_pages;
@@ -96,10 +101,19 @@ class StrayClicks {
         _onEnd(event);
         _held.remove(event.pointer)?.resolve(GestureDisposition.accepted);
       case PointerCancelEvent():
+        _onCancel(event);
         _onEnd(event);
         _held.remove(event.pointer)?.resolve(GestureDisposition.rejected);
       default:
         _delay(event);
+    }
+  }
+
+  void _onCancel(PointerCancelEvent event) {
+    final press = _press;
+    if (press != null && press.pointer == event.pointer) {
+      press._cancelled = true;
+      if (identical(_doubleFirst, press)) _doubleFirst = _doubleTarget = null;
     }
   }
 
@@ -111,7 +125,12 @@ class StrayClicks {
 
   void _onDown(PointerDownEvent event) {
     final last = _press;
-    final press = _press = Press._(event, at: _now() - _delay(event), target: _targets.remove(event.pointer));
+    final press = _press = Press._(
+      event,
+      seq: ++_seq,
+      at: _now() - _delay(event),
+      target: _targets.remove(event.pointer),
+    );
     // Back stands in the same place on every page, so that one can go back several quickly.
     final goesOn = press.target == _back && last?.target == _back;
     final stray = press.buttons == kPrimaryButton && !goesOn && _isStray(press, last);
@@ -149,6 +168,34 @@ class StrayClicks {
     return Duration(microseconds: clock.now().microsecondsSinceEpoch);
   }
 
+  /// Whether the active tap on [target] completes a consecutive, compatible
+  /// double-click on the same [target] and page within [doubleClickTime].
+  bool _isDoubleClick(Object target) {
+    final press = _press;
+    if (press == null || press._cancelled || press._page == _none || press._doubleClaimed) {
+      _doubleFirst = _doubleTarget = null;
+      return false;
+    }
+    press._doubleClaimed = true;
+    final first = _doubleFirst;
+    final firstTarget = _doubleTarget;
+    final reach = press.kind == PointerDeviceKind.mouse ? kTouchSlop : 2 * kTouchSlop;
+    final second = first != null &&
+        !first._cancelled &&
+        firstTarget == target &&
+        press._seq == first._seq + 1 &&
+        press._page == first._page &&
+        press._isNear(first, reach) &&
+        press.isSoonAfter(first);
+    if (second) {
+      _doubleFirst = _doubleTarget = null;
+      return true;
+    }
+    _doubleFirst = press;
+    _doubleTarget = target;
+    return false;
+  }
+
   Duration? _leastDelay;
 
   /// How long ago [event] happened, when the app was busy. Where the system says when, on a
@@ -172,12 +219,13 @@ bool _within(Duration time, {required Duration from, required Duration to}) => f
 
 /// A mouse button or finger going down.
 class Press {
-  Press._(PointerDownEvent event, {required this.at, required this.target})
+  Press._(PointerDownEvent event, {required this._seq, required this.at, required this.target})
     : pointer = event.pointer,
       position = event.position,
       kind = event.kind,
       buttons = event.buttons;
 
+  final int _seq;
   final int pointer;
   final Offset position;
   final PointerDeviceKind kind;
@@ -189,6 +237,12 @@ class Press {
 
   /// When it was let go.
   Duration? _until;
+
+  /// Whether the pointer gesture was cancelled (e.g. turned into a scroll).
+  bool _cancelled = false;
+
+  /// Whether [DoubleClicks] already consumed this press.
+  bool _doubleClaimed = false;
 
   /// The page it was made for.
   int _page = 0;
@@ -208,16 +262,13 @@ class Press {
 /// that is certain, as `GestureDetector.onDoubleTap` does.
 class DoubleClicks {
   final _guard = StrayClicks.instance;
-  Press? _first;
 
-  /// To be asked once for every click: whether it is the second one of a double-click.
-  bool get isSecond {
-    final press = _guard.press;
-    final first = _first;
-    final second = press != null && first != null && press.isSoonAfter(first);
-    _first = second ? null : press;
-    return second;
-  }
+  /// To be asked once for every click on a row identified by [target]: whether
+  /// this click completes a consecutive double-click on that same [target].
+  bool isSecondOn(Object target) => _guard._isDoubleClick(target);
+
+  /// Convenience for a fixed widget whose own instance is its target identity.
+  bool get isSecond => isSecondOn(this);
 }
 
 class _Observer extends NavigatorObserver {

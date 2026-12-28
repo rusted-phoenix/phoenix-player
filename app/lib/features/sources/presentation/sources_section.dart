@@ -255,7 +255,10 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                     children: [
                       for (int i = 0; i < installed.length; i++) ...[
                         if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                        ClickTarget(installed[i].url, child: _InstalledSourceRow(item: installed[i])),
+                        ClickTarget(
+                          (installed[i].badge, installed[i].url),
+                          child: _InstalledSourceRow(item: installed[i]),
+                        ),
                       ],
                     ],
                   ),
@@ -410,7 +413,7 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _importing ? null : () => Navigator.of(context).pop(),
+          onPressed: _importing ? null : () => closeOwnRoute(context),
           style: phoenixTextButtonStyle(),
           child: Text(l.cancel),
         ),

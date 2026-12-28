@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/stray_clicks.dart';
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/details/application/show_route.dart';
@@ -171,9 +172,9 @@ void resumeWatchProgress(
         ? ' · S${p.season!.toString().padLeft(2, '0')}E${p.episode!.toString().padLeft(2, '0')}'
         : '';
     final quality = (p.sourceLabel ?? '').split(' · ').first;
-    context.push(
-      '/player',
-      extra: PlayRequest(
+    openPlayer(
+      GoRouter.of(context),
+      PlayRequest(
         title: '${p.media.title}$epCode',
         source: SourceItem(
           magnet: magnet,
@@ -396,6 +397,7 @@ class _HomeRediscoverSection extends ConsumerWidget {
         itemBuilder: (context, i) {
           final e = entries[i];
           return DesktopMediaCard(
+            id: (e.isMovie ? 'movie' : 'show', e.id),
             title: e.title,
             subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
             poster: e.poster,
@@ -434,6 +436,7 @@ class _HomeNewEpisodesSection extends ConsumerWidget {
           final item = items[i];
           final show = item.show_;
           return DesktopMediaCard(
+            id: ('new-episode', show.imdbId, item.season, item.episode),
             title: show.title,
             subtitle: newEpisodeLabel(context.l10n, item),
             subtitleTooltip: item.premiere ? null : item.episodeTitle,
@@ -1058,6 +1061,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
               final card = SizedBox(
                 width: 166,
                 child: DesktopMediaCard(
+                  id: ('movie', m.imdbId),
                   title: m.title,
                   subtitle: custom != null && i < custom.length
                       ? custom[i]
@@ -1231,6 +1235,7 @@ class _TopTenRowState extends State<_TopTenRow> {
               return _RankedPoster(
                 rank: i + 1,
                 child: DesktopMediaCard(
+                  id: ('movie', m.imdbId),
                   title: m.title,
                   subtitle: m.year?.toString() ?? '',
                   poster: m.poster,
@@ -1525,6 +1530,7 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
               final card = SizedBox(
                 width: 166,
                 child: DesktopMediaCard(
+                  id: ('show', s.imdbId),
                   title: s.title,
                   subtitle: sub,
                   subtitleTooltip: widget.subtitleTooltips?.elementAtOrNull(i),
