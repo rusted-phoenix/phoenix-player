@@ -168,9 +168,16 @@ class StrayClicks {
     return Duration(microseconds: clock.now().microsecondsSinceEpoch);
   }
 
+  /// Elapsed time on the same clock since [press] went down.
+  Duration elapsedSince(Press press) {
+    final now = _now();
+    return now >= press.at ? now - press.at : Duration.zero;
+  }
+
   /// Whether the active tap on [target] completes a consecutive, compatible
-  /// double-click on the same [target] and page within [doubleClickTime].
-  bool _isDoubleClick(Object target) {
+  /// double-click on the same [target] and page within [doubleClickTime]
+  /// (or [maxGap] when shorter).
+  bool _isDoubleClick(Object target, {Duration? maxGap}) {
     final press = _press;
     if (press == null || press._cancelled || press._page == _none || press._doubleClaimed) {
       _doubleFirst = _doubleTarget = null;
@@ -186,7 +193,7 @@ class StrayClicks {
         press._seq == first._seq + 1 &&
         press._page == first._page &&
         press._isNear(first, reach) &&
-        press.isSoonAfter(first);
+        press.isSoonAfter(first, maxGap: maxGap);
     if (second) {
       _doubleFirst = _doubleTarget = null;
       return true;
@@ -194,6 +201,14 @@ class StrayClicks {
     _doubleFirst = press;
     _doubleTarget = target;
     return false;
+  }
+
+  /// Retires any pending first click for [target] once its single-click action
+  /// has committed or been cancelled, so it cannot pair with a later click.
+  void clearDoubleClick(Object target, {Press? onlyIfFirst}) {
+    if (_doubleTarget != target) return;
+    if (onlyIfFirst != null && !identical(_doubleFirst, onlyIfFirst)) return;
+    _doubleFirst = _doubleTarget = null;
   }
 
   Duration? _leastDelay;
@@ -249,9 +264,10 @@ class Press {
 
   /// Whether this and [last] are soon enough after each other for a double-click. A
   /// computer counts from press to press, a phone from when the finger was lifted.
-  bool isSoonAfter(Press last) {
+  bool isSoonAfter(Press last, {Duration? maxGap}) {
     final from = kind == PointerDeviceKind.touch ? last._until ?? last.at : last.at;
-    return !identical(this, last) && _within(doubleClickTime, from: from, to: at);
+    final limit = maxGap != null && maxGap < doubleClickTime ? maxGap : doubleClickTime;
+    return !identical(this, last) && _within(limit, from: from, to: at);
   }
 
   bool _isNear(Press last, double reach) =>
@@ -265,7 +281,13 @@ class DoubleClicks {
 
   /// To be asked once for every click on a row identified by [target]: whether
   /// this click completes a consecutive double-click on that same [target].
-  bool isSecondOn(Object target) => _guard._isDoubleClick(target);
+  /// When [maxGap] is shorter than [doubleClickTime], it bounds the window.
+  bool isSecondOn(Object target, {Duration? maxGap}) => _guard._isDoubleClick(target, maxGap: maxGap);
+
+  /// Retires any pending first click for [target] (optionally only if it is
+  /// [onlyIfFirst]), so a committed or cancelled single-click cannot consume
+  /// the first click of a later double-click.
+  void clear(Object target, {Press? onlyIfFirst}) => _guard.clearDoubleClick(target, onlyIfFirst: onlyIfFirst);
 
   /// Convenience for a fixed widget whose own instance is its target identity.
   bool get isSecond => isSecondOn(this);

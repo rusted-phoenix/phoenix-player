@@ -16,7 +16,7 @@ import '../../../app/close_own_route.dart';
 import '../../../app/perf_probe.dart';
 import '../../../app/shortcut_keys.dart';
 import '../../../app/smooth_wheel.dart';
-import '../../../app/stray_clicks.dart';
+import '../application/canvas_tap_controller.dart';
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/catalog.dart' as catalog;
@@ -264,7 +264,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   final _tvPlayNode = FocusNode(debugLabel: 'tv-player-play');
   final _tvTracksNode = FocusNode(debugLabel: 'tv-player-tracks');
   Timer? _osdTimer;
-  Timer? _singleTapTimer;
   StreamSubscription<Duration>? _durationSub;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<bool>? _playingSub;
@@ -326,7 +325,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _controlsVisible = true;
   /// Where the last double tap landed (touch: left / right third seeks).
   double _doubleTapX = 0;
-  final _canvasClicks = DoubleClicks();
+  final _canvasTap = DesktopCanvasTapController();
   bool _isFullScreen = false;
   final _mini = MiniPlayerWindow();
   bool _enteredFullScreenHere = false;
@@ -557,6 +556,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       try {
         _windowListenerId = WindowManager.instance.addListener((event) {
           if (event is WindowEnteredFullScreenEvent || event is WindowExitedFullScreenEvent) {
+            _canvasTap.cancel();
             final fs = isDesktopFullScreen();
             if (mounted && fs != _isFullScreen) {
               setState(() => _isFullScreen = fs);
@@ -922,6 +922,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       return;
     }
     final cur = _active;
+    _canvasTap.cancel();
     _triedSources.add(sourceKey(cur.source));
     final pos = _localPosition.inSeconds;
     final resume = pos >= kMinResumeSecs ? pos : cur.resumePositionSecs;
@@ -1419,6 +1420,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _toggleMini() {
     if (_closing || !isDesktopHost) return;
+    _canvasTap.cancel();
     if (_mini.showing) {
       _mini.leave();
     } else {
@@ -1434,6 +1436,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _toggleFullScreen() {
     if (!isDesktopHost) return;
+    _canvasTap.cancel();
     if (_mini.showing) return _toggleMini();
     final target = !_isFullScreen;
     setDesktopFullScreen(target);
@@ -1446,6 +1449,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _openCastPicker() async {
     final info = _info;
     if (info == null) return;
+    _canvasTap.cancel();
     _hideControlsTimer?.cancel();
     final picked = await showCastPickerDialog(context);
     if (picked != null && !_disposed && mounted) {
@@ -2409,6 +2413,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// exits fullscreen, and closes the player.
   Future<void> _closePlayer() async {
     if (_closing) return;
+    _canvasTap.cancel();
     _mini.leave(closing: true);
     if (_lastPlaybackWasExternal) {
       try {
@@ -2458,34 +2463,24 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _handleCanvasTap() {
     if (_drawerOpen) {
-      _singleTapTimer?.cancel();
-      _singleTapTimer = null;
+      _canvasTap.cancel();
       setState(() => _drawerOpen = false);
       _scheduleHideControls();
       _focusNode.requestFocus();
       return;
     }
-    final isDouble = _canvasClicks.isSecondOn('player-canvas');
-    if (_singleTapTimer != null) {
-      _singleTapTimer!.cancel();
-      _singleTapTimer = null;
-      if (isDouble) {
-        // Second consecutive, nearby click within 240 ms -> fullscreen without pausing!
+    _canvasTap.handleTap(
+      canCommit: () => mounted && !_disposed && !_closing && !_drawerOpen && (ModalRoute.isCurrentOf(context) ?? true),
+      onSingleTap: () {
+        unawaited(_player.playOrPause());
+        _showControls();
+        _focusNode.requestFocus();
+      },
+      onDoubleTap: () {
         _toggleFullScreen();
         _focusNode.requestFocus();
-        return;
-      }
-    }
-    final tapPress = StrayClicks.instance.press;
-    _singleTapTimer = Timer(const Duration(milliseconds: 240), () {
-      _singleTapTimer = null;
-      if (!mounted || _disposed || _closing || _drawerOpen) return;
-      if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
-      if (tapPress != null && !identical(StrayClicks.instance.press, tapPress)) return;
-      unawaited(_player.playOrPause());
-      _showControls();
-      _focusNode.requestFocus();
-    });
+      },
+    );
   }
 
   /// Phones: a tap shows / hides the controls (there is no hover), it never
@@ -2880,10 +2875,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
     }
     if (seekSecs != null) {
+      _canvasTap.cancel();
       _seekRelative(seekSecs);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.space) {
+      _canvasTap.cancel();
       unawaited(_player.playOrPause());
       _showOsd(_player.state.playing ? currentL10n.osdPaused : currentL10n.osdPlaying);
       _showControls();
@@ -2952,6 +2949,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         return KeyEventResult.handled;
       }
       if (_drawerOpen) {
+        _canvasTap.cancel();
         setState(() => _drawerOpen = false);
         _scheduleHideControls();
         return KeyEventResult.handled;
@@ -3011,7 +3009,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _tvTracksNode.dispose();
     _hideControlsTimer?.cancel();
     _osdTimer?.cancel();
-    _singleTapTimer?.cancel();
+    _canvasTap.dispose();
     _durationSub?.cancel();
     _completedSub?.cancel();
     _playingSub?.cancel();
@@ -3491,6 +3489,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           unawaited(_player.setVolume(v));
                         },
                         onToggleSubtitlesDrawer: () {
+                          _canvasTap.cancel();
                           setState(() => _drawerOpen = !_drawerOpen);
                           if (_drawerOpen) {
                             _hideControlsTimer?.cancel();
@@ -3568,6 +3567,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     onChangeSubScale: _setSubScale,
                     onChangeVolume: (v) => _setVolume(v, showControls: false),
                     onClose: () {
+                      _canvasTap.cancel();
                       setState(() => _drawerOpen = false);
                       _scheduleHideControls();
                       _focusNode.requestFocus();
