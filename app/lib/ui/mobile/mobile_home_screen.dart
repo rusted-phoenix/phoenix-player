@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/details/application/show_route.dart';
@@ -242,7 +243,7 @@ Future<void> _showContinueWatchingActions(
             contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
             leading: Icon(icon, color: color),
             title: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-            onTap: () => Navigator.of(sheetContext).pop(a),
+            onTap: () => closeOwnRoute(sheetContext, a),
           );
       return MobileGlassSheet(
         child: SafeArea(

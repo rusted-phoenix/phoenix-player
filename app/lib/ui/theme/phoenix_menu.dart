@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import 'phoenix_focus.dart';
 import 'phoenix_glass.dart';
 import 'phoenix_theme.dart';
@@ -228,7 +229,7 @@ class _PhoenixMenuRoute<T> extends PopupRoute<T> {
                                 // (or the first one when nothing is chosen).
                                 autofocus: item.value == selected ||
                                     (selected == null && identical(item, _firstChoosable)),
-                                onTap: () => Navigator.of(context).pop(item.value),
+                                onTap: () => closeOwnRoute(context, item.value),
                               ),
                           },
                       ],

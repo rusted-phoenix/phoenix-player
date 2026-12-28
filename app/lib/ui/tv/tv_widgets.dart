@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import '../../l10n/l10n.dart';
 import '../theme/phoenix_fade.dart';
 import '../theme/phoenix_focus.dart';
@@ -666,7 +667,9 @@ Future<void> showTvActions(BuildContext context, {required String title, require
             title: a.label,
             autofocus: i == 0,
             onPressed: () {
-              Navigator.of(panelContext).pop();
+              final route = ModalRoute.of(panelContext);
+              if (route == null || !route.isCurrent) return;
+              closeOwnRoute(panelContext);
               a.onSelected();
             },
           ),

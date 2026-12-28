@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
+import '../../app/stray_clicks.dart';
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/metadata_source.dart';
@@ -100,7 +102,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                         ),
                       ),
                       trailing: o == current ? const Icon(Icons.check_rounded, color: PhoenixColors.accent) : null,
-                      onTap: () => Navigator.of(sheetContext).pop(o),
+                      onTap: () => closeOwnRoute(sheetContext, o),
                     );
                   },
                 ),
@@ -229,11 +231,14 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               children: [
                 // Picked in the search; a tap removes it.
                 if (query.theme case final theme?)
-                  MobileChip(
-                    label: themeLabel(l, theme) ?? theme,
-                    active: true,
-                    trailingIcon: Icons.close_rounded,
-                    onTap: () => ref.read(browseFilterProvider(widget.kind).notifier).setTheme(null),
+                  ClickTarget(
+                    'browse-theme-chip',
+                    child: MobileChip(
+                      label: themeLabel(l, theme) ?? theme,
+                      active: true,
+                      trailingIcon: Icons.close_rounded,
+                      onTap: () => ref.read(browseFilterProvider(widget.kind).notifier).setTheme(null),
+                    ),
                   ),
                 // TMDB: every sort takes a year or decade too, picked from a sheet.
                 if (tmdb)

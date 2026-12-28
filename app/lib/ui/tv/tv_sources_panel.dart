@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/application/device_decoders.dart';
@@ -49,6 +50,7 @@ Future<void> showTvSourcesPanel(
   required ValueListenable<TvSourcesData> data,
   required ValueChanged<SourceItem> onPlay,
 }) {
+  var handled = false;
   return showTvSidePanel<void>(
     context,
     // Room for every quality in one line.
@@ -56,7 +58,9 @@ Future<void> showTvSourcesPanel(
     builder: (panelContext) => _TvSourcesPanel(
       data: data,
       onPlay: (s) {
-        Navigator.of(panelContext).pop();
+        if (handled) return;
+        handled = true;
+        closeOwnRoute(panelContext);
         onPlay(s);
       },
     ),

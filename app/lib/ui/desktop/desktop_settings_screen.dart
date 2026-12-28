@@ -99,6 +99,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   final _cacheDirCtrl = TextEditingController();
   bool _cacheDirSynced = false;
   bool _clearing = false;
+  bool _confirming = false;
   String? _clearNotice;
   bool _clearNoticeIsError = false;
   String? _cacheDirNotice;
@@ -125,9 +126,11 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   /// Shows section [i] (desktop two-pane layout), asking before discarding an
   /// unsaved Recommendations draft and blocking switches during Apply.
   Future<void> _select(int i) async {
-    if (i == _activeSection || _recApplying) return;
+    if (i == _activeSection || _recApplying || _confirming) return;
     if (_recDraftDirty) {
+      _confirming = true;
       final discard = await confirmDiscardRecommendationDraft(context);
+      _confirming = false;
       if (!discard || !mounted) return;
       ref.read(recommendationEditorProvider.notifier).discard();
     }
@@ -136,9 +139,11 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   }
 
   Future<void> _handleBack() async {
-    if (_recApplying) return;
+    if (_recApplying || _confirming) return;
     if (_recDraftDirty) {
+      _confirming = true;
       final discard = await confirmDiscardRecommendationDraft(context);
+      _confirming = false;
       if (!discard || !mounted) return;
       ref.read(recommendationEditorProvider.notifier).discard();
     }
@@ -194,12 +199,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => closeOwnRoute(ctx, false),
             style: phoenixTextButtonStyle(),
             child: Text(l.cancel),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: () => closeOwnRoute(ctx, true),
             style: phoenixAccentButtonStyle().copyWith(
               backgroundColor: const WidgetStatePropertyAll(PhoenixColors.badRed),
             ),
@@ -212,8 +217,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   }
 
   Future<void> _clearCache() async {
+    if (_clearing || _confirming) return;
     final l = context.l10n;
-    if (!await _confirmClearCache() || !mounted) return;
+    _confirming = true;
+    final confirmed = await _confirmClearCache();
+    _confirming = false;
+    if (!confirmed || !mounted) return;
     // Settings may be closed before it is done, `ref` fails then.
     final app = ProviderScope.containerOf(context, listen: false);
     setState(() {

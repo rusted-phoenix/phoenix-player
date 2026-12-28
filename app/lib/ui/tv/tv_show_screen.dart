@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../features/diagnostics/presentation/phoenix_error_text.dart';
@@ -54,6 +55,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
   int? _season;
   int? _episodeNum;
   _Pending _pending = _Pending.none;
+  int _selectionGen = 0;
   late final _sources = ValueNotifier<TvSourcesData>(
     TvSourcesData(
       title: widget.show.title,
@@ -82,6 +84,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
   }
 
   void _select({required int season, int? episode, _Pending then = _Pending.none}) => setState(() {
+    _selectionGen++;
     _season = season;
     _episodeNum = episode;
     _pending = then;
@@ -196,7 +199,7 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
     }
 
     void play(SourceItem s, {bool resume = true}) =>
-        unawaited(context.push('/player', extra: request(s, resume: resume)));
+        openPlayer(GoRouter.of(context), request(s, resume: resume));
 
     void openSources() => showTvSourcesPanel(
       context,
@@ -211,9 +214,11 @@ class _TvShowScreenState extends ConsumerState<TvShowScreen> {
     if (!TickerMode.valuesOf(context).enabled || !(ModalRoute.isCurrentOf(context) ?? true)) _pending = _Pending.none;
     if (_pending != _Pending.none && activeEp != null && !extraAsync.isLoading) {
       final pending = _pending;
+      final gen = _selectionGen;
       _pending = _Pending.none;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || gen != _selectionGen) return;
+        if (!TickerMode.valuesOf(context).enabled || !(ModalRoute.isCurrentOf(context) ?? true)) return;
         if (pending == _Pending.play && selected != null) play(selected);
         if (pending == _Pending.sources) openSources();
       });

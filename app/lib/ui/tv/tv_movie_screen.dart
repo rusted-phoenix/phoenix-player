@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
@@ -63,9 +64,7 @@ class _TvMovieScreenState extends ConsumerState<TvMovieScreen> {
     super.dispose();
   }
 
-  void _play(PlayRequest request) {
-    unawaited(context.push('/player', extra: request));
-  }
+  void _play(PlayRequest request) => openPlayer(GoRouter.of(context), request);
 
   @override
   Widget build(BuildContext context) {

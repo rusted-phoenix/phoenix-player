@@ -16,6 +16,7 @@ import '../../../app/close_own_route.dart';
 import '../../../app/perf_probe.dart';
 import '../../../app/shortcut_keys.dart';
 import '../../../app/smooth_wheel.dart';
+import '../../../app/stray_clicks.dart';
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/catalog.dart' as catalog;
@@ -325,6 +326,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _controlsVisible = true;
   /// Where the last double tap landed (touch: left / right third seeks).
   double _doubleTapX = 0;
+  final _canvasClicks = DoubleClicks();
   bool _isFullScreen = false;
   final _mini = MiniPlayerWindow();
   bool _enteredFullScreenHere = false;
@@ -2456,26 +2458,33 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _handleCanvasTap() {
     if (_drawerOpen) {
+      _singleTapTimer?.cancel();
+      _singleTapTimer = null;
       setState(() => _drawerOpen = false);
       _scheduleHideControls();
       _focusNode.requestFocus();
       return;
     }
+    final isDouble = _canvasClicks.isSecondOn('player-canvas');
     if (_singleTapTimer != null) {
-      // Second tap within 240ms -> double-click fullscreen without pausing!
       _singleTapTimer!.cancel();
       _singleTapTimer = null;
-      _toggleFullScreen();
-      _focusNode.requestFocus();
-      return;
+      if (isDouble) {
+        // Second consecutive, nearby click within 240 ms -> fullscreen without pausing!
+        _toggleFullScreen();
+        _focusNode.requestFocus();
+        return;
+      }
     }
+    final tapPress = StrayClicks.instance.press;
     _singleTapTimer = Timer(const Duration(milliseconds: 240), () {
       _singleTapTimer = null;
-      if (!_disposed && !_closing) {
-        unawaited(_player.playOrPause());
-        _showControls();
-        _focusNode.requestFocus();
-      }
+      if (!mounted || _disposed || _closing || _drawerOpen) return;
+      if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
+      if (tapPress != null && !identical(StrayClicks.instance.press, tapPress)) return;
+      unawaited(_player.playOrPause());
+      _showControls();
+      _focusNode.requestFocus();
     });
   }
 
