@@ -726,8 +726,11 @@ class DetailsSectionHeader extends StatelessWidget {
             children: [
               Text(eyebrow, style: detailsEyebrowStyle),
               const SizedBox(height: 3),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              // What has no room beside the title goes below it.
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: titleAction != null ? 14 : 12,
+                runSpacing: 6,
                 children: [
                   Text(
                     title,
@@ -738,23 +741,25 @@ class DetailsSectionHeader extends StatelessWidget {
                       letterSpacing: -0.3,
                     ),
                   ),
-                  if (titleAction != null) ...[
-                    const SizedBox(width: 14),
-                    titleAction!,
-                  ],
-                  if (loadingText != null) ...[
-                    const SizedBox(width: 12),
-                    const SizedBox(
-                      width: 13,
-                      height: 13,
-                      child: CircularProgressIndicator(strokeWidth: 1.8, color: PhoenixColors.accent),
+                  ?titleAction,
+                  if (loadingText != null)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(strokeWidth: 1.8, color: PhoenixColors.accent),
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            loadingText!,
+                            style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 7),
-                    Text(
-                      loadingText!,
-                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                    ),
-                  ],
                 ],
               ),
             ],

@@ -193,14 +193,18 @@ class _PhoenixTextButtonState extends State<PhoenixTextButton> {
                 Icon(widget.icon, size: 18, color: ink),
                 const SizedBox(width: 7),
               ],
-              Text(
-                widget.label,
-                style: TextStyle(
-                  color: ink,
-                  fontSize: PhoenixType.body,
-                  fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
-                  letterSpacing: -0.1,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              // The largest text of the system is a little higher than the button.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  widget.label,
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: PhoenixType.body,
+                    fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
+                    letterSpacing: -0.1,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ],

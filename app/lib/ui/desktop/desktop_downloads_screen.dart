@@ -14,6 +14,7 @@ import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/app.dart' as rust_app;
 import '../../src/rust/api/stream.dart' as stream;
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
@@ -287,6 +288,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   /// Width from which the page splits into two columns.
   static const _wideAt = 1180.0;
 
+  /// The least width of the magnet field beside its buttons; with less room they go below it.
+  static const _fieldRoom = 160.0;
+
   /// The magnet / .torrent input and its buttons; [stacked] for the narrow
   /// left column of the wide layout.
   Widget _streamCard({required bool stacked}) {
@@ -344,16 +348,17 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
               onPressed: () => _playCustom(_inputCtrl.text),
             ),
           ] else ...[
-            Row(
-              children: [
-                Expanded(child: field),
-                const SizedBox(width: 10),
-                browse,
-                const SizedBox(width: 8),
-                inspect,
-                const SizedBox(width: 8),
-                stream,
-              ],
+            PhoenixBesideOrBelow(
+              name: field,
+              nameWidth: _fieldRoom,
+              gap: 10,
+              gapBelow: 10,
+              actions: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [browse, inspect, stream],
+              ),
             ),
             const SizedBox(height: 10),
             Row(
@@ -382,8 +387,8 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   /// Wide layout: a roomy target for dropping a .torrent file on the window.
   Widget _dropZone() {
     return Container(
-      height: 168,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      constraints: const BoxConstraints(minHeight: 168),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
       decoration: phoenixInsetDecoration(radius: PhoenixRadius.xl),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -453,43 +458,50 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                       size: 17,
                       color: isVid ? PhoenixColors.accent : PhoenixColors.textDim,
                     ),
-                    title: Text(
-                      f.path,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isVid ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
-                        fontSize: PhoenixType.small,
+                    title: PhoenixBesideOrBelow(
+                      name: Text(
+                        f.path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isVid ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
+                          fontSize: PhoenixType.small,
+                        ),
                       ),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          formatBytes(f.size.toDouble()),
-                          style: const TextStyle(
-                            color: PhoenixColors.textDim,
-                            fontSize: PhoenixType.caption,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                      nameWidth: 160,
+                      gap: 16,
+                      belowAtEnd: true,
+                      actions: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Text(
+                              formatBytes(f.size.toDouble()),
+                              style: const TextStyle(
+                                color: PhoenixColors.textDim,
+                                fontSize: PhoenixType.caption,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton(
-                          style: phoenixTextButtonStyle(height: 30),
-                          onPressed: () =>
-                              unawaited(_downloadCustomFile(_listedInput ?? _inputCtrl.text, fileIndex: f.index)),
-                          child: Text(context.l10n.download),
-                        ),
-                        TextButton(
-                          style: phoenixTextButtonStyle(height: 30, foregroundColor: PhoenixColors.accent),
-                          onPressed: () => _playCustom(
-                            _listedInput ?? _inputCtrl.text,
-                            title: f.path.split('/').last,
-                            fileIndex: f.index,
+                          TextButton(
+                            style: phoenixTextButtonStyle(height: 30),
+                            onPressed: () =>
+                                unawaited(_downloadCustomFile(_listedInput ?? _inputCtrl.text, fileIndex: f.index)),
+                            child: Text(context.l10n.download),
                           ),
-                          child: Text(context.l10n.play, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        ),
-                      ],
+                          TextButton(
+                            style: phoenixTextButtonStyle(height: 30, foregroundColor: PhoenixColors.accent),
+                            onPressed: () => _playCustom(
+                              _listedInput ?? _inputCtrl.text,
+                              title: f.path.split('/').last,
+                              fileIndex: f.index,
+                            ),
+                            child: Text(context.l10n.play, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -504,24 +516,21 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   Widget _downloadsHeader() {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 2),
-            child: PhoenixEyebrow(context.l10n.activeDownloads(_torrents.length)),
+      child: PhoenixBesideOrBelow(
+        name: Padding(
+          padding: const EdgeInsets.only(left: 2),
+          child: PhoenixEyebrow(context.l10n.activeDownloads(_torrents.length)),
+        ),
+        actions: OutlinedButton.icon(
+          onPressed: _openCacheFolder,
+          icon: const Icon(Icons.folder_open_rounded, size: 14),
+          label: Text(context.l10n.openCacheFolder),
+          style: phoenixOutlinedButtonStyle(
+            height: 30,
+            foregroundColor: PhoenixColors.textSecondary,
+            padding: const EdgeInsets.symmetric(horizontal: 11),
           ),
-          const Spacer(),
-          OutlinedButton.icon(
-            onPressed: _openCacheFolder,
-            icon: const Icon(Icons.folder_open_rounded, size: 14),
-            label: Text(context.l10n.openCacheFolder),
-            style: phoenixOutlinedButtonStyle(
-              height: 30,
-              foregroundColor: PhoenixColors.textSecondary,
-              padding: const EdgeInsets.symmetric(horizontal: 11),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

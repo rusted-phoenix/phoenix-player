@@ -69,7 +69,7 @@ also its release notes on GitHub.
 - Windows: starting Phoenix while it's already open brings its window to the front, and a `.torrent` file you double-click opens there. A second copy used to open and could undo what the first one saved, such as favorites or your place in a film. If the open one doesn't answer, Phoenix says so instead of opening another.
 - Windows: when the graphics driver hangs, Phoenix now always offers to restart. When it happened right after a click on a quiet page, the window just stayed frozen.
 - Windows: closing Phoenix with the **✕** in its window no longer ends in a crash that Windows records. Closing it with Alt+F4 or from the taskbar was fine.
-- Windows and macOS with large text: the buttons of a movie or series no longer cover what is below them, and menus and buttons stay in the window.
+- Windows and macOS with large text: the buttons of a movie or series no longer cover what is below them, and menus and buttons stay in the window. So does everything on the Downloads page.
 - Legacy mode: the year menu of Movies and Series is back once your network is. When Phoenix had started without one, it stayed away until a restart.
 - A title whose sources couldn't be looked up, for example without a network, looks for them again when you open it again. It used to say for three minutes that there were none.
 - Movies and Series no longer end early, or say that nothing was found, when TMDB doesn't answer for a moment. Scrolling on loads the rest.

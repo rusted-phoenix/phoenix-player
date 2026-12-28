@@ -325,6 +325,7 @@ class DesktopDetailTopBar extends StatelessWidget {
     super.key,
     required this.onBack,
     this.title,
+    this.wholeTitle = false,
     this.backLabel,
     this.backTooltip,
     this.trailing = const [],
@@ -333,6 +334,10 @@ class DesktopDetailTopBar extends StatelessWidget {
 
   final VoidCallback onBack;
   final String? title;
+
+  /// Without enough room the [title] gets smaller (the name of a page of the app) instead of ending
+  /// in dots (the title of a film, of any length).
+  final bool wholeTitle;
 
   /// Back control label (defaults to the translated "Back").
   final String? backLabel;
@@ -345,6 +350,9 @@ class DesktopDetailTopBar extends StatelessWidget {
 
   /// Off where the window buttons would be in the way (fullscreen player).
   final bool showWindowButtons;
+
+  Widget _wholeOrDots(Text title) =>
+      wholeTitle ? FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: title) : title;
 
   @override
   Widget build(BuildContext context) {
@@ -405,17 +413,19 @@ class DesktopDetailTopBar extends StatelessWidget {
                           child: OverflowBox(
                             maxHeight: double.infinity,
                             alignment: Alignment.centerLeft,
-                            child: Text(
-                              title!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: PhoenixColors.textPrimary,
-                                fontSize: PhoenixType.title,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.3,
-                                // Readable over artwork and video too.
-                                shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                            child: _wholeOrDots(
+                              Text(
+                                title!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: PhoenixColors.textPrimary,
+                                  fontSize: PhoenixType.title,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.3,
+                                  // Readable over artwork and video too.
+                                  shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                                ),
                               ),
                             ),
                           ),
@@ -459,7 +469,7 @@ class DesktopSubpage extends StatelessWidget {
     if (isDesktopHost) {
       page = Column(
         children: [
-          DesktopDetailTopBar(title: title, onBack: onBack),
+          DesktopDetailTopBar(title: title, wholeTitle: true, onBack: onBack),
           Expanded(child: child),
         ],
       );

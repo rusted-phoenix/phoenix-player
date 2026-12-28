@@ -1,6 +1,7 @@
 // The app with a few titles that lead to each other through More Like This, a
 // collection or both, for tests of going from title to title and back.
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -80,7 +81,7 @@ Future<GoRouter> pumpTitleApp(
   List<MovieItem> rows = const [],
   ContinueWatchingNotifier Function() watching = _NoProgress.new,
   List<NewEpisodeItem> newEpisodes = const [],
-  SourceResultsItem sources = emptySourceResults,
+  FutureOr<SourceResultsItem> sources = emptySourceResults,
   List<EpisodeItem> episodes = const [EpisodeItem(season: 1, episode: 1, title: 'Pilot', overview: '', sources: [])],
   List<String> showGenres = const ['Drama'],
   Object? Function()? detailError,
