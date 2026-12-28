@@ -290,26 +290,50 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                   icon: Icons.search_off_rounded,
                   title: l.nothingFound,
                   message: l.nothingFoundHint,
+                  actionLabel: p.pausedAfterFiltered && p.hasMore ? l.browseLoadMore : null,
+                  onAction: p.pausedAfterFiltered && p.hasMore
+                      ? () => ref.read(browseProvider(query).notifier).loadMoreManually()
+                      : null,
                 ),
               )
             : BrowseEndListener(
                 ahead: (_) => 700,
                 onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
-                child: GridView.builder(
-                  padding: EdgeInsets.fromLTRB(
-                    kMobilePagePadding,
-                    headerHeight,
-                    kMobilePagePadding,
-                    mobileDockClearance(context),
-                  ),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    childAspectRatio: 0.58,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 14,
-                  ),
-                  itemCount: p.items.length,
-                  itemBuilder: (context, i) => buildMobilePosterTile(context, p.items[i]),
+                child: CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        kMobilePagePadding,
+                        headerHeight,
+                        kMobilePagePadding,
+                        p.pausedAfterFiltered && p.hasMore ? 16 : mobileDockClearance(context),
+                      ),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          childAspectRatio: 0.58,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 14,
+                        ),
+                        itemCount: p.items.length,
+                        itemBuilder: (context, i) => buildMobilePosterTile(context, p.items[i]),
+                      ),
+                    ),
+                    if (p.pausedAfterFiltered && p.hasMore)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: mobileDockClearance(context)),
+                          child: Center(
+                            child: MobilePillButton(
+                              icon: Icons.expand_more_rounded,
+                              iconColor: PhoenixColors.accent,
+                              label: l.browseLoadMore,
+                              onTap: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
       ),

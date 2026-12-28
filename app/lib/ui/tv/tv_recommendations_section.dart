@@ -144,6 +144,14 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
           ),
           const SizedBox(height: 10),
         ],
+        TvToggleRow(
+          key: const ValueKey('tv-rec-hide-anime-toggle'),
+          title: l.recHideAnime,
+          subtitle: l.recHideAnimeDesc,
+          value: draft.hideAnime,
+          onChanged: enabled ? editor.setHideAnime : (_) {},
+        ),
+        const SizedBox(height: 10),
         TvChoiceRow<RecScope>(
           title: l.recScopeShared,
           subtitle: s.scope == RecScope.shared

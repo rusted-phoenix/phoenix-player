@@ -124,6 +124,19 @@ pub struct ShowSummary {
     pub synopsis: Option<String>,
     /// Artwork.
     pub images: Images,
+    /// Whether the active metadata source marks this series as likely anime.
+    /// Used only by discovery/recommendation filtering; never hides direct access.
+    #[serde(default)]
+    pub likely_anime: bool,
+}
+
+impl ShowSummary {
+    /// Whether discovery and recommendation lists may show this series when
+    /// `hide_anime` is enabled.
+    #[must_use]
+    pub fn eligible_for_discovery(&self, hide_anime: bool) -> bool {
+        !(hide_anime && self.likely_anime)
+    }
 }
 
 /// A show with its episodes.
@@ -268,6 +281,7 @@ mod tests {
                 rating: None,
                 synopsis: None,
                 images: Images::default(),
+                likely_anime: false,
             },
             synopsis: String::new(),
             genres: Vec::new(),
@@ -365,5 +379,29 @@ mod tests {
     #[test]
     fn empty_is_none() {
         assert!(best_source(&[], 1080).is_none());
+    }
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn old_serialized_show_summary_defaults_likely_anime_false() {
+        let json = r#"{
+            "imdb_id": "tt0000001",
+            "title": "Legacy Show",
+            "year": 2020,
+            "num_seasons": 1,
+            "rating": 8.0,
+            "images": { "poster": null, "fanart": null }
+        }"#;
+        let summary: ShowSummary = serde_json::from_str(json).unwrap();
+        assert!(!summary.likely_anime);
+        assert!(summary.eligible_for_discovery(true));
+        assert!(summary.eligible_for_discovery(false));
+
+        let anime = ShowSummary {
+            likely_anime: true,
+            ..summary
+        };
+        assert!(!anime.eligible_for_discovery(true));
+        assert!(anime.eligible_for_discovery(false));
     }
 }

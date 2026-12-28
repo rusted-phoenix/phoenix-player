@@ -26,6 +26,19 @@ final recommendationPreferencesRevisionProvider = NotifierProvider<Recommendatio
   RecommendationPreferencesRevision.new,
 );
 
+/// Bumped after an Apply that changes series discovery filtering (`hideAnime`),
+/// so open Series browse grids and Home Trending Series reload.
+class SeriesFilterRevision extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state = state + 1;
+}
+
+final seriesFilterRevisionProvider = NotifierProvider<SeriesFilterRevision, int>(
+  SeriesFilterRevision.new,
+);
+
 /// Tracks whether an open Recommendations editor currently has unsaved draft
 /// edits, so Settings navigation can confirm before discarding without
 /// instantiating [recommendationEditorProvider] prematurely.
@@ -107,6 +120,7 @@ RecPreferences _withPrefs(
   int? intoShows,
   List<String>? pinned,
   List<String>? ignored,
+  bool? hideAnime,
 }) => RecPreferences(
   revision: revision ?? p.revision,
   shared: shared ?? p.shared,
@@ -116,6 +130,7 @@ RecPreferences _withPrefs(
   intoShows: intoShows ?? p.intoShows,
   pinned: pinned ?? p.pinned,
   ignored: ignored ?? p.ignored,
+  hideAnime: hideAnime ?? p.hideAnime,
 );
 
 /// Counts of what Restore defaults would clear when staged from [draft].
@@ -128,6 +143,7 @@ RestoreDefaultsSummary restoreDefaultsSummary(RecPreferences draft, RecPreferenc
   if (draft.shows != null) weightOverrides++;
   if (draft.intoMovies != defaults.intoMovies) weightOverrides++;
   if (draft.intoShows != defaults.intoShows) weightOverrides++;
+  if (draft.hideAnime != defaults.hideAnime) weightOverrides++;
   return (weightOverrides: weightOverrides, pins: draft.pinned.length, ignores: draft.ignored.length);
 }
 
@@ -141,6 +157,7 @@ bool samePreferences(RecPreferences a, RecPreferences b) =>
     a.shows == b.shows &&
     a.intoMovies == b.intoMovies &&
     a.intoShows == b.intoShows &&
+    a.hideAnime == b.hideAnime &&
     listEquals(a.pinned, b.pinned) &&
     listEquals(a.ignored, b.ignored);
 
@@ -374,6 +391,12 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     final d = state.draft;
     if (d == null || state.applying) return;
     _setDraft(_withPrefs(d, intoShows: level));
+  }
+
+  void setHideAnime(bool value) {
+    final d = state.draft;
+    if (d == null || state.applying || d.hideAnime == value) return;
+    _setDraft(_withPrefs(d, hideAnime: value));
   }
 
   /// Sets one title's history choice in the unsaved draft (`normal`, `pin`, or `ignore`).
@@ -647,9 +670,13 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       final info = _withInfo(i, out.current);
       switch (out.status) {
         case 'saved':
+          final seriesFilterChanged = i.saved.hideAnime != out.current.hideAnime;
           state = state.copyWith(info: info, draft: out.current, applying: false, notice: () => 'saved');
           _syncLifecycleFlags(dirty: false, applying: false);
           ref.read(recommendationPreferencesRevisionProvider.notifier).bump();
+          if (seriesFilterChanged) {
+            ref.read(seriesFilterRevisionProvider.notifier).bump();
+          }
           unawaited(_loadHistorySummary(out.current));
           // Re-open strictly from local cache so the saved settings become the
           // new baseline without firing extra network requests.

@@ -71,6 +71,10 @@ const HYDRATE_CONCURRENCY: usize = 6;
 /// titles it finds.
 const LOCAL_ANCHORS: usize = 20;
 const LOCAL_TITLES: usize = 40;
+/// Maximum consecutive raw catalog pages scanned in one browse request when
+/// series filtering empties pages (caps upstream cost per user action).
+pub(crate) const MAX_BROWSE_SCAN_PAGES: u32 = 3;
+
 /// How long a TMDB show page waits for the Stremio catalog's episode list
 /// before it uses TMDB's own: a catalog that hangs instead of answering would
 /// otherwise hold every show page for the full request timeout.
@@ -287,6 +291,10 @@ pub struct Page<T> {
     pub items: Vec<T>,
     /// [`ListQuery::page`] for the next page; `None` at the end of the list.
     pub next_page: Option<u32>,
+    /// Number of titles skipped by discovery filtering while building this page.
+    pub filtered_out: u32,
+    /// Number of raw upstream pages scanned to assemble this page.
+    pub scanned_pages: u32,
 }
 
 /// Parameters for list/search calls.
@@ -317,6 +325,9 @@ pub struct ListQuery {
     pub content_locale: String,
     /// Include titles that have no torrents in `content_locale`.
     pub show_all_languages: bool,
+    /// Hide likely anime series in series discovery lists (ignored for movies
+    /// and explicit keyword searches).
+    pub hide_anime: bool,
 }
 
 impl Default for ListQuery {
@@ -334,6 +345,7 @@ impl Default for ListQuery {
             locale: "en".into(),
             content_locale: "en".into(),
             show_all_languages: false,
+            hide_anime: false,
         }
     }
 }
@@ -376,6 +388,8 @@ fn only_page<T>(items: Vec<T>) -> Page<T> {
     Page {
         items,
         next_page: None,
+        filtered_out: 0,
+        scanned_pages: 1,
     }
 }
 
@@ -919,7 +933,7 @@ impl CatalogClient {
                     .find(kind, text, listed, page_size(query))
                     .await
                     .map(only_page),
-                None => t.list::<ShowSummary>(kind, query).await,
+                None => t.list_shows(query).await,
             };
             if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
@@ -1029,6 +1043,7 @@ impl CatalogClient {
             exclude,
             limit,
             Some(preferences),
+            false,
             cinemeta::meta_to_movie,
         )
         .await
@@ -1060,6 +1075,7 @@ impl CatalogClient {
             exclude,
             limit,
             Some(preferences),
+            preferences.hide_anime,
             cinemeta::meta_to_show_summary,
         )
         .await
@@ -1080,6 +1096,7 @@ impl CatalogClient {
             exclude,
             limit,
             None,
+            false,
             cinemeta::meta_to_movie,
         )
         .await
@@ -1093,24 +1110,40 @@ impl CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
     ) -> Result<Vec<ShowSummary>, CatalogError> {
+        self.similar_shows_from_history_for(imdb_id, exclude, limit, false)
+            .await
+    }
+
+    /// [`Self::similar_shows_from_history`] honoring `hide_anime` before final
+    /// truncation while keeping history privacy (`local_only: true`).
+    pub async fn similar_shows_from_history_for(
+        &self,
+        imdb_id: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+        hide_anime: bool,
+    ) -> Result<Vec<ShowSummary>, CatalogError> {
         self.similar(
             imdb_id,
             "series",
             exclude,
             limit,
             None,
+            hide_anime,
             cinemeta::meta_to_show_summary,
         )
         .await
     }
 
-    async fn similar<T: Clone + Send + Sync + 'static>(
+    #[allow(clippy::too_many_arguments)]
+    async fn similar<T: cinemeta::DiscoveryEligible + Clone + Send + Sync + 'static>(
         &self,
         imdb_id: &str,
         kind: &'static str,
         exclude: &HashSet<String>,
         limit: usize,
         preferences: Option<&SimilarPreferences>,
+        hide_anime: bool,
         convert: fn(cinemeta::CinemetaMeta) -> Option<T>,
     ) -> Result<Vec<T>, CatalogError>
     where
@@ -1133,6 +1166,7 @@ impl CatalogClient {
                 exclude,
                 limit,
                 preferences,
+                hide_anime,
             )
             .await;
             if let Some(r) = self.tmdb_answer(&t, r) {
@@ -1148,6 +1182,7 @@ impl CatalogClient {
             pools: self.pools(),
             local_only: preferences.is_none(),
             preferences,
+            hide_anime,
             today: self.clock.today(),
             releases: &self.releases,
         };
@@ -1692,6 +1727,7 @@ trait PoolsFor<T> {
     fn pools(&self) -> &cinemeta::PoolCache<T>;
 
     /// "More Like This" of this result type on TMDB.
+    #[allow(clippy::too_many_arguments)]
     async fn tmdb_similar(
         t: &Arc<tmdb::TmdbProvider>,
         kind: ContentKind,
@@ -1699,6 +1735,7 @@ trait PoolsFor<T> {
         exclude: &HashSet<String>,
         limit: usize,
         preferences: Option<&SimilarPreferences>,
+        hide_anime: bool,
     ) -> Result<Vec<T>, CatalogError>;
 }
 
@@ -1714,9 +1751,18 @@ impl PoolsFor<Movie> for CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
         preferences: Option<&SimilarPreferences>,
+        _hide_anime: bool,
     ) -> Result<Vec<Movie>, CatalogError> {
-        t.similar(kind, imdb_id, exclude, limit, preferences, &t.movie_pools)
-            .await
+        t.similar_with_hide(
+            kind,
+            imdb_id,
+            exclude,
+            limit,
+            preferences,
+            false,
+            &t.movie_pools,
+        )
+        .await
     }
 }
 
@@ -1732,9 +1778,18 @@ impl PoolsFor<ShowSummary> for CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
         preferences: Option<&SimilarPreferences>,
+        hide_anime: bool,
     ) -> Result<Vec<ShowSummary>, CatalogError> {
-        t.similar(kind, imdb_id, exclude, limit, preferences, &t.show_pools)
-            .await
+        t.similar_with_hide(
+            kind,
+            imdb_id,
+            exclude,
+            limit,
+            preferences,
+            hide_anime,
+            &t.show_pools,
+        )
+        .await
     }
 }
 

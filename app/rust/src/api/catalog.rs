@@ -246,13 +246,19 @@ pub async fn list_shows(
     studio: Option<String>,
     theme: Option<String>,
 ) -> Result<ShowPage> {
-    let catalog = state()?.catalog.clone();
-    let q = query(page, sort, keywords, genre, year, studio, theme);
+    let st = state()?;
+    let catalog = st.catalog.clone();
+    let hide_anime = st.store.recommendation_preferences().hide_anime;
+    let is_search = keywords.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let mut q = query(page, sort, keywords, genre, year, studio, theme);
+    q.hide_anime = hide_anime && !is_search;
     run(async move {
         let shows = catalog.shows(&q).await?;
         Ok(ShowPage {
             items: shows.items.into_iter().map(ShowItem::from).collect(),
             next_page: shows.next_page,
+            filtered_out: shows.filtered_out,
+            scanned_pages: shows.scanned_pages,
         })
     })
     .await

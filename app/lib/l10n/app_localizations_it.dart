@@ -4293,4 +4293,14 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get removeTheme => 'Rimuovi tema';
+
+  @override
+  String get recHideAnime => 'Nascondi anime';
+
+  @override
+  String get recHideAnimeDesc =>
+      'Nasconde le probabili serie anime durante la navigazione e nei consigli. Puoi comunque trovarle nella ricerca e nella tua libreria.';
+
+  @override
+  String get browseLoadMore => 'Carica altri';
 }

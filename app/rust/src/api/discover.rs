@@ -533,9 +533,10 @@ pub async fn because_you_watched() -> Result<Option<BecauseYouWatchedRail>> {
     let st = state()?;
     let (catalog, rec) = (st.catalog.clone(), st.recommender.clone());
     let history = history()?;
+    let hide_anime = st.store.recommendation_preferences().hide_anime;
     run(async move {
         let Some(rail) = rec
-            .because_you_watched(&history, now_unix(), RAIL_LIMIT)
+            .because_you_watched_with_settings(&history, now_unix(), RAIL_LIMIT, hide_anime)
             .await
         else {
             return Ok(None);
@@ -1030,6 +1031,7 @@ mod tests {
                 poster: Some("https://img.example.test/sintel.jpg".into()),
                 fanart: None,
             },
+            likely_anime: false,
         }
     }
 

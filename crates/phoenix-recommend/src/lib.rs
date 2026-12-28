@@ -288,6 +288,8 @@ pub struct RecommendSettings {
     pub pinned: HashSet<String>,
     /// Titles left out of taste entirely (still never recommended back when seen).
     pub ignored: HashSet<String>,
+    /// Hide likely anime series from series recommendations and previews.
+    pub hide_anime: bool,
 }
 
 impl Default for RecommendSettings {
@@ -297,6 +299,7 @@ impl Default for RecommendSettings {
             cross_kind: 1.0,
             pinned: HashSet::new(),
             ignored: HashSet::new(),
+            hide_anime: true,
         }
     }
 }
@@ -518,7 +521,10 @@ impl PreviewSnapshot {
         let candidates: Vec<(&TitleProfile, &Title)> = self
             .candidates
             .iter()
-            .filter(|(_, t)| !self.releases.is_upcoming(t, today))
+            .filter(|(_, t)| {
+                t.eligible_for_discovery(settings.hide_anime)
+                    && !self.releases.is_upcoming(t, today)
+            })
             .map(|(p, t)| (p, t))
             .collect();
         let candidates_n = candidates.len();
@@ -864,6 +870,7 @@ impl Recommender {
         sources: Vec<DiscoverSource>,
         seen: &HashSet<String>,
         limit: usize,
+        hide_anime: bool,
     ) -> Vec<Arc<Vec<ProfiledTitle>>> {
         let generation = self.sync_generation();
         let mut unique: Vec<DiscoverSource> = Vec::with_capacity(sources.len());
@@ -909,6 +916,7 @@ impl Recommender {
                             .flat_map(|page| page.iter())
                             .filter(|p| {
                                 p.is_rich()
+                                    && p.title.eligible_for_discovery(hide_anime)
                                     && !releases.is_upcoming(&p.title, today)
                                     && !seen.contains(&p.profile.imdb_id)
                                     && p.profile.rating.is_none_or(|r| r >= 5.0)
@@ -1006,6 +1014,7 @@ impl Recommender {
             maker_weight: w.makers,
             cast_weight: w.cast,
             familiarity_shift: w.familiarity,
+            hide_anime: settings.hide_anime,
         }
     }
 
@@ -1440,7 +1449,7 @@ impl Recommender {
             rating: settings.weights.rating > 0.0,
         };
         let (pages, subject_hits, local_hits) = tokio::join!(
-            self.listings(kind, sources, &taste.seen, limit),
+            self.listings(kind, sources, &taste.seen, limit, settings.hide_anime),
             self.catalog
                 .taste_titles(kind, &favourites, &subjects, &taste.seen, signals),
             async {
@@ -1505,7 +1514,7 @@ impl Recommender {
             .collect();
         let enough = unique
             .iter()
-            .filter(|p| !upcoming(&p.title))
+            .filter(|p| p.title.eligible_for_discovery(settings.hide_anime) && !upcoming(&p.title))
             .filter(|p| p.profile.rating.is_none_or(|r| r >= 5.0))
             .take(limit.saturating_mul(2))
             .count()
@@ -1557,7 +1566,14 @@ impl Recommender {
             "for_you: ranking"
         );
         let picks = self
-            .pick_released(kind, &taste, &candidates, &mut dated, limit)
+            .pick_released(
+                kind,
+                &taste,
+                &candidates,
+                &mut dated,
+                limit,
+                settings.hide_anime,
+            )
             .await;
         let title_of = |p: &TitleProfile, t: &Title| dated.get(&p.imdb_id).unwrap_or(t).clone();
         // A movie that isn't out stays: it joins in on its release day.
@@ -1614,6 +1630,7 @@ impl Recommender {
         candidates: &[(&TitleProfile, &Title)],
         dated: &mut HashMap<String, Title>,
         limit: usize,
+        hide_anime: bool,
     ) -> Vec<Recommendation> {
         let today = self.catalog.clock().today();
         let releases = self.catalog.releases();
@@ -1623,7 +1640,9 @@ impl Recommender {
             let out: Vec<(&TitleProfile, &Title)> = candidates
                 .iter()
                 .map(|(p, title)| (*p, dated.get(&p.imdb_id).unwrap_or(*title)))
-                .filter(|(_, title)| !releases.is_upcoming(title, today))
+                .filter(|(_, title)| {
+                    title.eligible_for_discovery(hide_anime) && !releases.is_upcoming(title, today)
+                })
                 .collect();
             let ranked = rank::rank_borrowed(taste, out, limit);
             let open: Vec<String> = ranked
@@ -1793,6 +1812,20 @@ impl Recommender {
         now_unix: i64,
         limit: usize,
     ) -> Option<BecauseYouWatched> {
+        self.because_you_watched_with_settings(history, now_unix, limit, false)
+            .await
+    }
+
+    /// [`Self::because_you_watched`] honoring `hide_anime` for series anchors
+    /// before truncation while keeping movie anchors untouched and preserving
+    /// cache separation across toggles.
+    pub async fn because_you_watched_with_settings(
+        &self,
+        history: &[HistoryEntry],
+        now_unix: i64,
+        limit: usize,
+        hide_anime: bool,
+    ) -> Option<BecauseYouWatched> {
         let anchor = history
             .iter()
             .filter(|e| e.signals.is_watched_signal() && !e.title.trim().is_empty())
@@ -1806,7 +1839,11 @@ impl Recommender {
             .map(|e| e.imdb_id.as_str())
             .collect();
         let generation = self.sync_generation();
-        let key = format!("{generation}:{:?}:{}", anchor.kind, anchor.imdb_id);
+        let hide_shows = anchor.kind == ContentKind::Show && hide_anime;
+        let key = format!(
+            "{generation}:{:?}:{}:{hide_shows}",
+            anchor.kind, anchor.imdb_id
+        );
         // It came without the movies that weren't out by what was known then.
         let today = self.catalog.clock().today();
         let releases = self.catalog.releases();
@@ -1826,7 +1863,12 @@ impl Recommender {
                         .collect(),
                     ContentKind::Show => self
                         .catalog
-                        .similar_shows_from_history(&anchor.imdb_id, &HashSet::new(), limit + 12)
+                        .similar_shows_from_history_for(
+                            &anchor.imdb_id,
+                            &HashSet::new(),
+                            limit + 12,
+                            hide_shows,
+                        )
                         .await
                         .ok()?
                         .into_iter()
@@ -1849,7 +1891,11 @@ impl Recommender {
         let titles: Vec<Title> = row
             .titles
             .iter()
-            .filter(|t| !seen.contains(t.imdb_id()) && !releases.is_upcoming(t, today))
+            .filter(|t| {
+                !seen.contains(t.imdb_id())
+                    && t.eligible_for_discovery(hide_shows)
+                    && !releases.is_upcoming(t, today)
+            })
             .take(limit)
             .cloned()
             .collect();
@@ -2090,7 +2136,13 @@ mod tests {
         let src_task = src.clone();
         let slow = tokio::spawn(async move {
             rec_task
-                .listings(ContentKind::Movie, vec![src_task], &HashSet::new(), 10)
+                .listings(
+                    ContentKind::Movie,
+                    vec![src_task],
+                    &HashSet::new(),
+                    10,
+                    true,
+                )
                 .await
         });
         let (mut socket, _) = timeout(Duration::from_secs(3), server.accept())
@@ -2937,5 +2989,215 @@ mod tests {
             bf.reason.is_none(),
             "unmatched backfill gem must stay neutral without invented reason"
         );
+    }
+
+    #[tokio::test]
+    async fn hide_anime_filters_series_picks_preview_and_because_you_watched_before_limit_and_reuses_warm_cache()
+     {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let hits_bg = Arc::clone(&hits);
+
+        let show_meta = |id: &str, name: &str, genres: &str, country: &str, rating: &str| {
+            format!(
+                r#"{{"id":"{id}","imdb_id":"{id}","type":"series","name":"{name}","releaseInfo":"2023","imdbRating":"{rating}","genres":[{genres}],"country":"{country}","description":"Heroic adventure with friends in a distant realm."}}"#
+            )
+        };
+        let seed_meta = show_meta(
+            "tt8000001",
+            "Seed Anime",
+            r#""Animation","Action""#,
+            "Japan",
+            "8.8",
+        );
+        let a1 = show_meta(
+            "tt8000002",
+            "Crimson Blade",
+            r#""Animation","Action""#,
+            "Japan",
+            "9.5",
+        );
+        let a2 = show_meta(
+            "tt8000003",
+            "Starlight Oath",
+            r#""Animation","Action""#,
+            "Japan, United States",
+            "9.2",
+        );
+        let v1 = show_meta(
+            "tt8000004",
+            "Western Cartoon",
+            r#""Animation","Action""#,
+            "United States, Japan",
+            "8.0",
+        );
+        let v2 = show_meta(
+            "tt8000005",
+            "Japanese Live Action",
+            r#""Action","Drama""#,
+            "Japan",
+            "7.8",
+        );
+        let list_body = format!(r#"{{"metas":[{a1},{a2},{v1},{v2}]}}"#);
+        let seed_body = format!(r#"{{"meta":{seed_meta}}}"#);
+        let meta_map: HashMap<&'static str, String> = HashMap::from([
+            ("tt8000001", seed_body),
+            ("tt8000002", format!(r#"{{"meta":{a1}}}"#)),
+            ("tt8000003", format!(r#"{{"meta":{a2}}}"#)),
+            ("tt8000004", format!(r#"{{"meta":{v1}}}"#)),
+            ("tt8000005", format!(r#"{{"meta":{v2}}}"#)),
+        ]);
+
+        let bg = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = server.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("");
+                hits_bg.fetch_add(1, Ordering::Relaxed);
+                let body = if path.starts_with("/meta/series/") {
+                    let id = path
+                        .trim_start_matches("/meta/series/")
+                        .trim_end_matches(".json");
+                    meta_map
+                        .get(id)
+                        .cloned()
+                        .unwrap_or_else(|| r#"{"meta":{}}"#.to_owned())
+                } else if path.starts_with("/catalog/series/") {
+                    list_body.clone()
+                } else {
+                    r#"{"metas":[]}"#.to_owned()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let client = Arc::new(CatalogClient::new().unwrap());
+        client.configure(Some(&format!("http://{addr}"))).unwrap();
+        let rec = Recommender::new(Arc::clone(&client));
+        let now = 1_800_000_000i64;
+        let history = vec![HistoryEntry {
+            imdb_id: "tt8000001".into(),
+            kind: ContentKind::Show,
+            title: "Seed Anime".into(),
+            signals: Signals {
+                watched: true,
+                favorite: true,
+                watched_at: Some(now - 3600),
+                favorite_at: Some(now - 3600),
+                last_activity: now - 3600,
+                ..Default::default()
+            },
+        }];
+
+        let on = RecommendSettings {
+            hide_anime: true,
+            ..RecommendSettings::default()
+        };
+        let off = RecommendSettings {
+            hide_anime: false,
+            ..RecommendSettings::default()
+        };
+
+        // 1. Personal series picks + PreviewSnapshot with limit 2 (2 anime ahead of 2 eligible).
+        let (picks_on, snapshot) = rec
+            .preview_snapshot(ContentKind::Show, &history, now, 2, Vec::new(), &on)
+            .await;
+        let ids_on: Vec<&str> = picks_on.iter().map(|r| r.title.imdb_id()).collect();
+        assert_eq!(ids_on, ["tt8000004", "tt8000005"]);
+
+        // Re-ranking the frozen snapshot ON -> OFF -> ON does zero network requests.
+        let before_preview_toggle = hits.load(Ordering::Relaxed);
+        let preview_off = snapshot.rank(&off, 2);
+        let preview_off_ids: Vec<&str> = preview_off
+            .picks
+            .iter()
+            .map(|r| r.title.imdb_id())
+            .collect();
+        assert_eq!(preview_off_ids, ["tt8000002", "tt8000003"]);
+        let preview_on = snapshot.rank(&on, 2);
+        let preview_on_ids: Vec<&str> =
+            preview_on.picks.iter().map(|r| r.title.imdb_id()).collect();
+        assert_eq!(preview_on_ids, ["tt8000004", "tt8000005"]);
+        assert_eq!(hits.load(Ordering::Relaxed), before_preview_toggle);
+
+        // Live for_you_with_settings ON -> OFF -> ON reuses warm listings cache too.
+        let picks_off = rec
+            .for_you_with_settings(ContentKind::Show, &history, now, 2, Vec::new(), &off)
+            .await;
+        assert_eq!(
+            picks_off
+                .iter()
+                .map(|r| r.title.imdb_id())
+                .collect::<Vec<_>>(),
+            ["tt8000002", "tt8000003"]
+        );
+        let picks_on_again = rec
+            .for_you_with_settings(ContentKind::Show, &history, now, 2, Vec::new(), &on)
+            .await;
+        assert_eq!(
+            picks_on_again
+                .iter()
+                .map(|r| r.title.imdb_id())
+                .collect::<Vec<_>>(),
+            ["tt8000004", "tt8000005"]
+        );
+        assert_eq!(
+            hits.load(Ordering::Relaxed),
+            before_preview_toggle,
+            "warm recommender caches must survive hide_anime toggle without refetching"
+        );
+
+        // 2. because_you_watched preserves the anime anchor while filtering anime candidates,
+        //    and cache keys separate ON vs OFF so toggling restores the original top 2.
+        let byw_on = rec
+            .because_you_watched_with_settings(&history, now, 2, true)
+            .await
+            .unwrap();
+        assert_eq!(byw_on.anchor_imdb_id, "tt8000001");
+        assert_eq!(
+            byw_on.titles.iter().map(Title::imdb_id).collect::<Vec<_>>(),
+            ["tt8000004", "tt8000005"]
+        );
+        let byw_off = rec
+            .because_you_watched_with_settings(&history, now, 2, false)
+            .await
+            .unwrap();
+        assert_eq!(byw_off.anchor_imdb_id, "tt8000001");
+        assert_eq!(
+            byw_off
+                .titles
+                .iter()
+                .map(Title::imdb_id)
+                .collect::<Vec<_>>(),
+            ["tt8000002", "tt8000003"]
+        );
+
+        // 3. When all candidates are anime and hide_anime is on, snapshot.rank returns empty.
+        let mut anime_only = snapshot.clone();
+        anime_only
+            .candidates
+            .retain(|(_, t)| !t.eligible_for_discovery(true));
+        assert!(!anime_only.candidates.is_empty());
+        assert!(anime_only.rank(&on, 2).picks.is_empty());
+        assert_eq!(anime_only.rank(&on, 2).candidates, 0);
+        assert_eq!(anime_only.rank(&off, 2).picks.len(), 2);
+
+        bg.abort();
     }
 }

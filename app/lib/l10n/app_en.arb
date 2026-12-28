@@ -3032,5 +3032,17 @@
   "removeTheme": "Remove theme",
   "@removeTheme": {
     "description": "Removes the theme that filters the Movies or Series page."
+  },
+  "recHideAnime": "Hide anime",
+  "@recHideAnime": {
+    "description": "Settings -> Recommendations switch label to hide likely anime series from discovery."
+  },
+  "recHideAnimeDesc": "Hides likely anime series from browsing and recommendations. You can still find them in search and your library.",
+  "@recHideAnimeDesc": {
+    "description": "Settings -> Recommendations switch description explaining what Hide anime affects."
+  },
+  "browseLoadMore": "Load more",
+  "@browseLoadMore": {
+    "description": "Button to load the next catalog pages when several pages in a row were filtered out."
   }
 }

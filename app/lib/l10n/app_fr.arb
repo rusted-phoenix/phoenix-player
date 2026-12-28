@@ -1202,5 +1202,8 @@
   "searchMoviesOrSeries": "Films ou séries ?",
   "searchSomeMissing": "La recherche n'a pas tout renvoyé : il manque peut-être des titres.",
   "searchTooltip": "Recherche ({shortcut})",
-  "removeTheme": "Retirer le thème"
+  "removeTheme": "Retirer le thème",
+  "recHideAnime": "Masquer les animés",
+  "recHideAnimeDesc": "Masque les séries d’animation japonaise probables dans le catalogue et les recommandations. Vous pouvez toujours les trouver dans la recherche et votre bibliothèque.",
+  "browseLoadMore": "Charger plus"
 }

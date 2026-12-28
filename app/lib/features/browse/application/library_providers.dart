@@ -22,7 +22,8 @@ import 'metadata_source.dart';
 import 'release.dart';
 import 'title_details.dart';
 import '../../../l10n/l10n.dart';
-import '../../recommendations/application/recommendation_editor.dart' show recommendationPreferencesRevisionProvider;
+import '../../recommendations/application/recommendation_editor.dart'
+    show recommendationPreferencesRevisionProvider, seriesFilterRevisionProvider;
 
 /// Platform UI mode: widescreen desktop UX (also on Android TV) vs Liquid Glass mobile UX.
 enum UiMode {
@@ -186,6 +187,7 @@ class HomeFeed {
 Duration? homeFeedRetry(int retryCount, Object error) => retryCount < 1 ? const Duration(seconds: 1) : null;
 
 final homeFeedProvider = FutureProvider<HomeFeed>(retry: homeFeedRetry, (ref) {
+  final policyRev = ref.watch(seriesFilterRevisionProvider);
   // On a new day the lists load beside the ones on screen, which stay for good if nobody
   // answers: a PC that slept has no network yet. The reload then finds them cached.
   Timer? again;
@@ -193,10 +195,14 @@ final homeFeedProvider = FutureProvider<HomeFeed>(retry: homeFeedRetry, (ref) {
   Future<void> renew(int tries) async {
     try {
       await _loadHomeFeed();
-      if (ref.mounted) ref.invalidateSelf();
+      if (ref.mounted && ref.read(seriesFilterRevisionProvider) == policyRev) {
+        ref.invalidateSelf();
+      }
     } catch (e) {
       final wait = homeRowRetry(tries, e);
-      if (ref.mounted && wait != null) again = Timer(wait, () => unawaited(renew(tries + 1)));
+      if (ref.mounted && wait != null && ref.read(seriesFilterRevisionProvider) == policyRev) {
+        again = Timer(wait, () => unawaited(renew(tries + 1)));
+      }
     }
   }
 

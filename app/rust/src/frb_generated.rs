@@ -6500,6 +6500,7 @@ impl SseDecode for crate::api::recommendations::RecPreferences {
         let mut var_intoShows = <u8>::sse_decode(deserializer);
         let mut var_pinned = <Vec<String>>::sse_decode(deserializer);
         let mut var_ignored = <Vec<String>>::sse_decode(deserializer);
+        let mut var_hideAnime = <bool>::sse_decode(deserializer);
         return crate::api::recommendations::RecPreferences {
             revision: var_revision,
             shared: var_shared,
@@ -6509,6 +6510,7 @@ impl SseDecode for crate::api::recommendations::RecPreferences {
             into_shows: var_intoShows,
             pinned: var_pinned,
             ignored: var_ignored,
+            hide_anime: var_hideAnime,
         };
     }
 }
@@ -6830,9 +6832,13 @@ impl SseDecode for crate::api::types::ShowPage {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_items = <Vec<crate::api::types::ShowItem>>::sse_decode(deserializer);
         let mut var_nextPage = <Option<u32>>::sse_decode(deserializer);
+        let mut var_filteredOut = <u32>::sse_decode(deserializer);
+        let mut var_scannedPages = <u32>::sse_decode(deserializer);
         return crate::api::types::ShowPage {
             items: var_items,
             next_page: var_nextPage,
+            filtered_out: var_filteredOut,
+            scanned_pages: var_scannedPages,
         };
     }
 }
@@ -8580,6 +8586,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::recommendations::RecPreferenc
             self.into_shows.into_into_dart().into_dart(),
             self.pinned.into_into_dart().into_dart(),
             self.ignored.into_into_dart().into_dart(),
+            self.hide_anime.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -8983,6 +8990,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::ShowPage {
         [
             self.items.into_into_dart().into_dart(),
             self.next_page.into_into_dart().into_dart(),
+            self.filtered_out.into_into_dart().into_dart(),
+            self.scanned_pages.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -10704,6 +10713,7 @@ impl SseEncode for crate::api::recommendations::RecPreferences {
         <u8>::sse_encode(self.into_shows, serializer);
         <Vec<String>>::sse_encode(self.pinned, serializer);
         <Vec<String>>::sse_encode(self.ignored, serializer);
+        <bool>::sse_encode(self.hide_anime, serializer);
     }
 }
 
@@ -10913,6 +10923,8 @@ impl SseEncode for crate::api::types::ShowPage {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<crate::api::types::ShowItem>>::sse_encode(self.items, serializer);
         <Option<u32>>::sse_encode(self.next_page, serializer);
+        <u32>::sse_encode(self.filtered_out, serializer);
+        <u32>::sse_encode(self.scanned_pages, serializer);
     }
 }
 

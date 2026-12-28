@@ -488,6 +488,8 @@ pub struct SimilarPreferences {
     pub cast_weight: f32,
     /// Familiarity shift in `-1.0..=1.0` (lesser-known ↔ popular).
     pub familiarity_shift: f32,
+    /// Hide likely anime series from show similarity results.
+    pub hide_anime: bool,
 }
 
 impl Default for SimilarPreferences {
@@ -502,6 +504,7 @@ impl Default for SimilarPreferences {
             maker_weight: 1.0,
             cast_weight: 1.0,
             familiarity_shift: 0.0,
+            hide_anime: false,
         }
     }
 }

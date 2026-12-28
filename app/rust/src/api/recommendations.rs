@@ -48,6 +48,8 @@ pub struct RecPreferences {
     pub pinned: Vec<String>,
     /// Ignored IMDb ids, sorted.
     pub ignored: Vec<String>,
+    /// Hide likely anime series from series browsing and recommendations.
+    pub hide_anime: bool,
 }
 
 /// What Settings needs to draw the editor.
@@ -119,6 +121,7 @@ pub(crate) fn prefs_out(p: &RecommendationPreferences) -> RecPreferences {
         into_shows: p.cross_kind.into_shows.step(),
         pinned: ids(HistoryAction::Pin),
         ignored: ids(HistoryAction::Ignore),
+        hide_anime: p.hide_anime,
     }
 }
 
@@ -148,6 +151,7 @@ fn prefs_in(d: &RecPreferences) -> Option<RecommendationPreferences> {
             into_shows: Level::new(d.into_shows)?,
         },
         actions,
+        hide_anime: d.hide_anime,
     })
 }
 
@@ -189,6 +193,7 @@ pub(crate) fn engine_settings(
             .filter(|(_, a)| **a == HistoryAction::Ignore)
             .map(|(id, _)| id.clone())
             .collect(),
+        hide_anime: prefs.hide_anime,
     }
 }
 
@@ -908,6 +913,18 @@ mod tests {
         let r = apply_blocking(&store, 1, &off).unwrap();
         assert_eq!(r.code.as_deref(), Some("no_content_signal_movies"));
         assert_eq!(store.recommendation_preferences().revision, 1);
+
+        // Explicit hide_anime = false round-trips through apply_blocking and engine_settings.
+        let mut toggle = saved.current;
+        assert!(toggle.hide_anime);
+        toggle.hide_anime = false;
+        let saved_off = apply_blocking(&store, 1, &toggle).unwrap();
+        assert_eq!(saved_off.status, "saved");
+        assert!(!saved_off.current.hide_anime);
+        assert!(
+            !engine_settings(&store.recommendation_preferences(), ContentKind::Show).hide_anime
+        );
+
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1130,6 +1147,140 @@ mod tests {
         assert!(page.items.len() <= 25);
         // Sanity check that cached summary is O(pins) and search is fast.
         let _ = (sum_us, page_ms);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn same_anime_id_is_hidden_in_discovery_yet_visible_in_search_details_favorites_and_new_episodes(
+    ) {
+        use phoenix_catalog::new_episodes::{new_episode, ShowProgress};
+        use phoenix_catalog::{CatalogClient, ListQuery};
+        use phoenix_store::{JsonFileStore, MediaKind, StoredMedia};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let dir =
+            std::env::temp_dir().join(format!("phoenix-hide-anime-e2e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = JsonFileStore::open(&dir).unwrap();
+        // Default on a fresh library is ON.
+        assert!(store.recommendation_preferences().hide_anime);
+
+        let anime_id = "tt9910001";
+        let now = 1_800_000_000i64;
+        let released_recently = "2026-12-20T00:00:00.000Z";
+        let anime_meta = format!(
+            r#"{{"id":"{anime_id}","imdb_id":"{anime_id}","type":"series","name":"Moonblade","releaseInfo":"2026","imdbRating":"8.9","genres":["Animation","Action"],"country":"Japan","videos":[{{"season":1,"episode":1,"title":"Pilot","released":"2026-12-10T00:00:00.000Z"}},{{"season":1,"episode":2,"title":"Second","released":"{released_recently}"}}]}}"#
+        );
+        let live_meta = r#"{"id":"tt9910002","imdb_id":"tt9910002","type":"series","name":"Harbor Watch","releaseInfo":"2026","imdbRating":"8.1","genres":["Drama"],"country":"Japan"}"#;
+        let list_body = format!(r#"{{"metas":[{anime_meta},{live_meta}]}}"#);
+        let detail_body = format!(r#"{{"meta":{anime_meta}}}"#);
+
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = server.local_addr().unwrap();
+        let bg = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = server.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|l| l.split_whitespace().nth(1))
+                    .unwrap_or("");
+                let body = if path.starts_with("/meta/series/") {
+                    detail_body.clone()
+                } else {
+                    list_body.clone()
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+
+        let client = CatalogClient::new().unwrap();
+        client.configure(Some(&format!("http://{addr}"))).unwrap();
+
+        // 1. Discovery hides the anime ID while keeping the Japanese live-action show.
+        let hide_on = store.recommendation_preferences().hide_anime;
+        let browse_on = client
+            .shows(&ListQuery {
+                hide_anime: hide_on,
+                ..ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert!(!browse_on.items.iter().any(|s| s.imdb_id == anime_id));
+        assert!(browse_on.items.iter().any(|s| s.imdb_id == "tt9910002"));
+
+        // 2. Direct search & online search fallback keep the exact same anime ID.
+        let searched = client
+            .shows(&ListQuery {
+                keywords: Some("Moonblade".into()),
+                hide_anime: hide_on,
+                ..ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert!(searched.items.iter().any(|s| s.imdb_id == anime_id));
+        let online = client.find_shows("Moonblade", 4).await.unwrap();
+        assert!(online.iter().any(|s| s.imdb_id == anime_id));
+
+        // 3. Direct details page keeps the exact same anime ID.
+        let detail = client.show(anime_id).await.unwrap();
+        assert_eq!(detail.summary.imdb_id, anime_id);
+        assert!(detail.summary.likely_anime);
+
+        // 4. Favorites and followed New episodes keep the exact same anime ID.
+        store
+            .toggle_favorite(StoredMedia {
+                imdb_id: anime_id.into(),
+                kind: MediaKind::Show,
+                title: "Moonblade".into(),
+                year: Some(2026),
+                poster: None,
+                fanart: None,
+                rating: Some(8.9),
+                num_seasons: 1,
+                added_at: now - 86_400,
+                release: phoenix_core::Release::default(),
+                release_from: phoenix_core::ReleaseSource::default(),
+            })
+            .unwrap();
+        assert!(store.list_favorites().iter().any(|m| m.imdb_id == anime_id));
+        let ep_now = detail.episodes[1].first_aired.unwrap() + 2 * 86_400;
+        let progress = ShowProgress {
+            watched: std::collections::HashSet::from([(1, 1)]),
+            in_progress: std::collections::HashSet::new(),
+        };
+        let next_ep = new_episode(&detail.episodes, &progress, ep_now).unwrap();
+        assert_eq!(next_ep.season, 1);
+        assert_eq!(next_ep.episode, 2);
+
+        // 5. Turning Hide anime OFF persists across store reopen and restores the anime ID in discovery.
+        let mut prefs = store.recommendation_preferences();
+        prefs.hide_anime = false;
+        let saved = store.apply_recommendation_preferences(0, prefs).unwrap();
+        assert!(!saved.hide_anime);
+        drop(store);
+        let reopened = JsonFileStore::open(&dir).unwrap();
+        assert!(!reopened.recommendation_preferences().hide_anime);
+
+        let browse_off = client
+            .shows(&ListQuery {
+                hide_anime: reopened.recommendation_preferences().hide_anime,
+                ..ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert!(browse_off.items.iter().any(|s| s.imdb_id == anime_id));
+
+        bg.abort();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

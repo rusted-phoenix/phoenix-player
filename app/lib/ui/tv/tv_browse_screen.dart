@@ -27,11 +27,13 @@ class TvBrowseScreen extends ConsumerStatefulWidget {
 class _TvBrowseScreenState extends ConsumerState<TvBrowseScreen> {
   final _filtersNode = FocusNode(debugLabel: 'tv-filters');
   final _retryNode = FocusNode(debugLabel: 'tv-retry');
+  final _loadMoreNode = FocusNode(debugLabel: 'tv-load-more');
 
   @override
   void dispose() {
     _filtersNode.dispose();
     _retryNode.dispose();
+    _loadMoreNode.dispose();
     super.dispose();
   }
 
@@ -45,10 +47,23 @@ class _TvBrowseScreenState extends ConsumerState<TvBrowseScreen> {
     final page = ref.watch(browseProvider(query));
     final years = ref.watch(yearsProvider(kind)).value ?? const <String>[];
     final studios = tmdb ? ref.watch(studiosProvider(kind)).value ?? const <StudioItem>[] : const <StudioItem>[];
+    final items = page.value?.items ?? const <Object>[];
+    final pausedMore = page.value != null && page.value!.pausedAfterFiltered && page.value!.hasMore;
 
     return TvTitlePage(
       list: query,
-      sections: [TvTitleSection(items: page.value?.items ?? const [])],
+      sections: [
+        TvTitleSection(
+          items: items,
+          tile: items.isNotEmpty && pausedMore
+              ? TvTitleTile(
+                  icon: Icons.expand_more_rounded,
+                  label: l.browseLoadMore,
+                  onPressed: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
+                )
+              : null,
+        ),
+      ],
       headerNode: _filtersNode,
       header: TvListHeader(
         title: kind == BrowseKind.movies ? l.navMovies : l.navSeries,
@@ -78,12 +93,26 @@ class _TvBrowseScreenState extends ConsumerState<TvBrowseScreen> {
             onPressed: () => ref.invalidate(browseProvider(query)),
           ),
         ),
-        data: (_) => TvListMessage.text(icon: Icons.search_off_rounded, title: l.nothingFound, hint: l.nothingFoundHint),
+        data: (p) => TvListMessage.text(
+          icon: Icons.search_off_rounded,
+          title: l.nothingFound,
+          hint: l.nothingFoundHint,
+          button: p.pausedAfterFiltered && p.hasMore
+              ? TvButton(
+                  focusNode: _loadMoreNode,
+                  icon: Icons.expand_more_rounded,
+                  label: l.browseLoadMore,
+                  onPressed: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
+                )
+              : null,
+        ),
       ),
       emptyFocus: page.isLoading
           ? null
           : page.hasError
           ? _retryNode
+          : pausedMore
+          ? _loadMoreNode
           : _filtersNode,
       onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
       onOpen: (item) => context.push(item is MovieItem ? '/movie' : '/show', extra: item),

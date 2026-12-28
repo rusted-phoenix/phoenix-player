@@ -131,6 +131,39 @@ fn regular_seasons(d: &TvDetails) -> u32 {
         .unwrap_or(0)
 }
 
+/// TMDB's Animation genre id.
+pub(crate) const ANIMATION_GENRE_ID: u64 = 16;
+
+/// Whether a TMDB TV list row has both Animation (16) and original language `ja`.
+pub(crate) fn list_item_is_likely_anime(row: &ListItem) -> bool {
+    row.genre_ids.contains(&(ANIMATION_GENRE_ID as u32))
+        && row
+            .original_language
+            .as_deref()
+            .is_some_and(|l| l.trim().eq_ignore_ascii_case("ja"))
+}
+
+/// Whether TMDB TV details have both Animation (16) and original language `ja`.
+pub(crate) fn tv_details_is_likely_anime(d: &TvDetails) -> bool {
+    d.genres.iter().any(|g| g.id == ANIMATION_GENRE_ID)
+        && d.original_language
+            .as_deref()
+            .is_some_and(|l| l.trim().eq_ignore_ascii_case("ja"))
+}
+
+/// When hydrated details omit genres or original language, keep a positive
+/// anime classification already present on the list row.
+pub(crate) fn preserve_list_anime(d: &TvDetails, list_anime: bool, summary: &mut ShowSummary) {
+    if list_anime
+        && (d.genres.is_empty()
+            || d.original_language
+                .as_deref()
+                .is_none_or(|l| l.trim().is_empty()))
+    {
+        summary.likely_anime = true;
+    }
+}
+
 /// A show as listed (no episodes).
 pub(crate) fn show_summary(d: &TvDetails) -> Option<ShowSummary> {
     Some(ShowSummary {
@@ -144,6 +177,7 @@ pub(crate) fn show_summary(d: &TvDetails) -> Option<ShowSummary> {
             poster: images::poster(d.poster_path.as_deref()),
             fanart: images::backdrop(d.backdrop_path.as_deref()),
         },
+        likely_anime: tv_details_is_likely_anime(d),
     })
 }
 
@@ -297,6 +331,13 @@ pub(crate) fn profiled(d: &Details) -> Option<ProfiledTitle> {
 pub(crate) trait FromDetails: Sized {
     /// `None` for the other kind or a title without an IMDb id.
     fn from_details(d: &Details) -> Option<Self>;
+
+    /// Like [`Self::from_details`], preserving list-row anime evidence when
+    /// hydrated TV details omit genres or original language.
+    fn from_details_with_row(d: &Details, row: &ListItem) -> Option<Self> {
+        let _ = row;
+        Self::from_details(d)
+    }
 }
 
 impl FromDetails for Movie {
@@ -312,6 +353,17 @@ impl FromDetails for ShowSummary {
     fn from_details(d: &Details) -> Option<Self> {
         match d {
             Details::Tv(t) => show_summary(t),
+            Details::Movie(_) => None,
+        }
+    }
+
+    fn from_details_with_row(d: &Details, row: &ListItem) -> Option<Self> {
+        match d {
+            Details::Tv(t) => {
+                let mut summary = show_summary(t)?;
+                preserve_list_anime(t, list_item_is_likely_anime(row), &mut summary);
+                Some(summary)
+            }
             Details::Movie(_) => None,
         }
     }
@@ -497,5 +549,90 @@ mod tests {
         assert_eq!(rating(Some(8.0), Some(0)), None);
         assert_eq!(rating(Some(0.0), Some(10)), None);
         assert_eq!(rating(Some(8.04), Some(10)), Some(8.0));
+    }
+
+    #[test]
+    fn tmdb_anime_classification_requires_animation_16_and_ja() {
+        let tv = |json: &str| -> ShowSummary {
+            let d: TvDetails = serde_json::from_str(json).unwrap();
+            show_summary(&d).unwrap()
+        };
+        assert!(
+            tv(
+                r#"{"id":1,"name":"Anime","original_language":"ja","genres":[{"id":16,"name":"Animation"},{"id":18,"name":"Drama"}],"external_ids":{"imdb_id":"tt9100001"}}"#
+            )
+            .likely_anime
+        );
+        // Mixed case and surrounding whitespace on original_language.
+        assert!(
+            tv(
+                r#"{"id":2,"name":"Anime WS","original_language":" JA ","genres":[{"id":16,"name":"Animation"}],"external_ids":{"imdb_id":"tt9100002"}}"#
+            )
+            .likely_anime
+        );
+        // Japanese live-action stays visible.
+        assert!(
+            !tv(
+                r#"{"id":3,"name":"J-Drama","original_language":"ja","genres":[{"id":18,"name":"Drama"}],"external_ids":{"imdb_id":"tt9100003"}}"#
+            )
+            .likely_anime
+        );
+        // Western animation stays visible.
+        assert!(
+            !tv(
+                r#"{"id":4,"name":"Cartoon","original_language":"en","genres":[{"id":16,"name":"Animation"}],"external_ids":{"imdb_id":"tt9100004"}}"#
+            )
+            .likely_anime
+        );
+        // Missing language or missing genres stays visible.
+        assert!(
+            !tv(
+                r#"{"id":5,"name":"No Lang","genres":[{"id":16,"name":"Animation"}],"external_ids":{"imdb_id":"tt9100005"}}"#
+            )
+            .likely_anime
+        );
+        assert!(
+            !tv(
+                r#"{"id":6,"name":"No Genres","original_language":"ja","external_ids":{"imdb_id":"tt9100006"}}"#
+            )
+            .likely_anime
+        );
+        // ListItem conversion matches the same rule.
+        let anime_row = ListItem {
+            id: 10,
+            genre_ids: vec![16, 10759],
+            original_language: Some(" ja ".into()),
+            ..ListItem::default()
+        };
+        assert!(list_item_is_likely_anime(&anime_row));
+        assert!(!list_item_is_likely_anime(&ListItem {
+            original_language: Some("en".into()),
+            ..anime_row.clone()
+        }));
+        assert!(!list_item_is_likely_anime(&ListItem {
+            genre_ids: vec![18],
+            ..anime_row.clone()
+        }));
+        assert!(!list_item_is_likely_anime(&ListItem {
+            original_language: None,
+            ..anime_row
+        }));
+        // Partial TvDetails inherits positive list-row fact when details omit language/genres.
+        let partial: TvDetails = serde_json::from_str(
+            r#"{"id":7,"name":"Partial","external_ids":{"imdb_id":"tt9100007"}}"#,
+        )
+        .unwrap();
+        let mut s = show_summary(&partial).unwrap();
+        assert!(!s.likely_anime);
+        preserve_list_anime(&partial, true, &mut s);
+        assert!(s.likely_anime);
+        // Complete non-anime TvDetails is not overridden.
+        let complete_en: TvDetails = serde_json::from_str(
+            r#"{"id":8,"name":"English","original_language":"en","genres":[{"id":16,"name":"Animation"}],"external_ids":{"imdb_id":"tt9100008"}}"#,
+        )
+        .unwrap();
+        let mut s_en = show_summary(&complete_en).unwrap();
+        preserve_list_anime(&complete_en, true, &mut s_en);
+        assert!(!s_en.likely_anime);
     }
 }

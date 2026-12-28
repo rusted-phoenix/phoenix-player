@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/app.dart' show phoenixTheme;
 import 'package:phoenix/app/double_click.dart' show debugDoubleClickTime;
 import 'package:phoenix/features/browse/application/library_providers.dart'
-    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider, recommendedMoviesProvider, recommendedShowsProvider;
+    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider, recommendedMoviesProvider, recommendedShowsProvider, hasTasteHistoryProvider;
 import 'package:phoenix/features/browse/application/pick_activity.dart';
 import 'package:phoenix/features/browse/application/release.dart';
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
@@ -37,15 +37,17 @@ import 'support/title_app.dart' show loadRealFont;
 
 const _std = RecWeights(themes: 2, genres: 2, makers: 2, cast: 2, era: 2, rating: 2, familiarity: 0, recency: 0);
 
-RecPreferences _prefs({int revision = 0, RecWeights shared = _std, RecWeights? movies}) => RecPreferences(
-  revision: revision,
-  shared: shared,
-  movies: movies,
-  intoMovies: 2,
-  intoShows: 2,
-  pinned: const [],
-  ignored: const [],
-);
+RecPreferences _prefs({int revision = 0, RecWeights shared = _std, RecWeights? movies, bool hideAnime = true}) =>
+    RecPreferences(
+      revision: revision,
+      shared: shared,
+      movies: movies,
+      intoMovies: 2,
+      intoShows: 2,
+      pinned: const [],
+      ignored: const [],
+      hideAnime: hideAnime,
+    );
 
 /// Records calls; preview answers can be held back to test ordering.
 class _Learned extends LibraryLearnedNotifier {
@@ -144,6 +146,8 @@ class _FakeApi implements RecommendationApi {
     candidates: cold || nothingWatched ? 0 : 10,
   );
 
+  bool writable = true;
+
   @override
   RecSettingsInfo settings() => RecSettingsInfo(
     schema: 1,
@@ -152,7 +156,7 @@ class _FakeApi implements RecommendationApi {
     maxLevel: 4,
     maxShift: 2,
     maxPinsPerKind: 8,
-    writable: true,
+    writable: writable,
   );
 
   @override
@@ -174,6 +178,7 @@ class _FakeApi implements RecommendationApi {
       intoShows: draft.intoShows,
       pinned: draft.pinned,
       ignored: draft.ignored,
+      hideAnime: draft.hideAnime,
     );
     return RecApplyOutcome(status: 'saved', current: saved);
   }
@@ -1448,6 +1453,177 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(tester.getRect(inSheet(find.byType(ListView))).bottom, lessThanOrEqualTo(932 - 336));
       expect(find.text('Title 1').hitTestable(), findsOneWidget);
+    });
+  });
+
+  group('Hide anime switch', () {
+    testWidgets('desktop and phone Settings show default-on switch without history and follow draft/Apply/Cancel/Restore/read-only', (tester) async {
+      final api = _FakeApi();
+      final container = ProviderContainer(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          settingsProvider.overrideWith(_MemorySettings.new),
+          hasTasteHistoryProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Start on narrow phone width (320 px) with large text scale (1.6x).
+      tester.view.physicalSize = const Size(320, 840);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.platformDispatcher.clearAllTestValues();
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final l = AppLocalizationsEn();
+      expect(find.text(l.recHideAnime), findsOneWidget);
+      expect(find.text(l.recHideAnimeDesc), findsOneWidget);
+      final swFinder = find.byKey(const ValueKey('rec-hide-anime-switch'));
+      expect(tester.widget<Switch>(swFinder).value, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
+
+      // Toggling stages a draft without changing saved state or seriesFilterRevisionProvider.
+      final revBefore = container.read(seriesFilterRevisionProvider);
+      await tester.tap(swFinder);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(swFinder).value, isFalse);
+      expect(container.read(recommendationEditorProvider).dirty, isTrue);
+      expect(container.read(seriesFilterRevisionProvider), revBefore);
+
+      // Cancel drops the draft and flips the switch back ON.
+      await tester.ensureVisible(find.text(l.cancel));
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(swFinder).value, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
+
+      // Toggle OFF -> Apply saves and bumps seriesFilterRevisionProvider.
+      await tester.ensureVisible(swFinder);
+      await tester.tap(swFinder);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(l.recApply));
+      await tester.tap(find.text(l.recApply));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).info!.saved.hideAnime, isFalse);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
+      expect(container.read(seriesFilterRevisionProvider), revBefore + 1);
+
+      // Applying an unrelated weight change must NOT bump seriesFilterRevisionProvider.
+      final revAfterHide = container.read(seriesFilterRevisionProvider);
+      container.read(recommendationEditorProvider.notifier).setLevel(RecSignal.genres, 3);
+      await container.read(recommendationEditorProvider.notifier).apply();
+      await tester.pumpAndSettle();
+      expect(container.read(seriesFilterRevisionProvider), revAfterHide);
+
+      // Restore defaults stages hideAnime = true without saving until Apply.
+      container.read(recommendationEditorProvider.notifier).restoreDefaults();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(swFinder).value, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isTrue);
+    });
+
+    testWidgets('read-only recommendations disable the Hide anime switch on desktop and TV', (tester) async {
+      final api = _FakeApi()..writable = false;
+      final container = ProviderContainer(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          settingsProvider.overrideWith(_MemorySettings.new),
+          hasTasteHistoryProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final sw = tester.widget<Switch>(find.byKey(const ValueKey('rec-hide-anime-switch')));
+      expect(sw.onChanged, isNull);
+
+      // TV read-only row ignores activation without crashing or marking dirty.
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: TvRecommendationsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tv-rec-hide-anime-toggle')));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).draft!.hideAnime, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
+    });
+
+    testWidgets('TV Settings shows Hide anime toggle without history and supports draft/Apply', (tester) async {
+      final api = _FakeApi();
+      final container = ProviderContainer(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          settingsProvider.overrideWith(_MemorySettings.new),
+          hasTasteHistoryProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: TvRecommendationsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l = AppLocalizationsEn();
+      final toggle = find.byKey(const ValueKey('tv-rec-hide-anime-toggle'));
+      expect(toggle, findsOneWidget);
+      expect(find.text(l.recHideAnime), findsOneWidget);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).draft!.hideAnime, isFalse);
+      expect(find.text(l.recApply), findsOneWidget);
+
+      await tester.tap(find.text(l.recApply));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).info!.saved.hideAnime, isFalse);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
     });
   });
 }

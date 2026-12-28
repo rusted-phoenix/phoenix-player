@@ -513,6 +513,8 @@ impl TmdbProvider {
             return Ok(Page {
                 items: self.find(kind, text, Vec::new(), limit).await?,
                 next_page: None,
+                filtered_out: 0,
+                scanned_pages: 1,
             });
         }
         let (rows, next_page) = {
@@ -530,6 +532,8 @@ impl TmdbProvider {
                         return Ok(Page {
                             items: Vec::new(),
                             next_page: None,
+                            filtered_out: 0,
+                            scanned_pages: 1,
                         });
                     }
                 },
@@ -555,6 +559,128 @@ impl TmdbProvider {
         Ok(Page {
             items: answered(&hydrated, limit)?,
             next_page,
+            filtered_out: 0,
+            scanned_pages: 1,
+        })
+    }
+
+    /// One series browse page, applying `q.hide_anime` before truncation and
+    /// scanning at most [`crate::MAX_BROWSE_SCAN_PAGES`] raw pages when
+    /// filtering empties a page. Explicit text search never filters.
+    pub(crate) async fn list_shows(
+        self: &Arc<Self>,
+        q: &ListQuery,
+    ) -> Result<Page<phoenix_core::ShowSummary>, CatalogError> {
+        let keywords = q
+            .keywords
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        if keywords.is_some() || !q.hide_anime {
+            return self.list::<phoenix_core::ShowSummary>(Kind::Tv, q).await;
+        }
+        let limit = usize::try_from(q.limit).unwrap_or(usize::MAX).max(1);
+        let studio = q
+            .studio
+            .as_deref()
+            .and_then(|k| studios::studio_ids(Kind::Tv, k));
+        let theme = match q.theme.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(key) => match theme_ids(Kind::Tv, key) {
+                Some(ids) => Some(ids),
+                None => {
+                    return Ok(Page {
+                        items: Vec::new(),
+                        next_page: None,
+                        filtered_out: 0,
+                        scanned_pages: 1,
+                    });
+                }
+            },
+        };
+        let filters = Filters {
+            genre: query_genre(q),
+            year: query_year(q),
+            studio: studio.as_ref(),
+            theme,
+        };
+        let now = now_unix();
+        let mut cur_page = q.page.clamp(1, MAX_PAGES);
+        let mut scanned = 0u32;
+        let mut filtered_out = 0u32;
+        let mut seen_raw = std::collections::HashSet::<u64>::new();
+        let mut next_page = None;
+        while scanned < crate::MAX_BROWSE_SCAN_PAGES {
+            let url = list_url(Kind::Tv, q.sort, &filters, cur_page, now);
+            let p = self.page(Kind::Tv, &url).await?;
+            scanned += 1;
+            let mut raw_next = (cur_page < p.total_pages.min(MAX_PAGES) && !p.results.is_empty())
+                .then_some(cur_page + 1);
+            if raw_next.is_some_and(|n| n <= cur_page) {
+                raw_next = None;
+            }
+            if !p.results.is_empty() {
+                let mut any_new_raw = false;
+                for row in &p.results {
+                    any_new_raw |= seen_raw.insert(row.id);
+                }
+                if !any_new_raw {
+                    next_page = None;
+                    break;
+                }
+            }
+            next_page = raw_next;
+
+            let mut kept_rows = Vec::with_capacity(p.results.len());
+            let mut page_filtered = 0u32;
+            for row in p.results {
+                if row.kind_or(Kind::Tv) == Some(Kind::Tv) && map::list_item_is_likely_anime(&row) {
+                    page_filtered = page_filtered.saturating_add(1);
+                } else {
+                    kept_rows.push(row);
+                }
+            }
+            let ids = map::row_ids(&kept_rows, Kind::Tv);
+            let mut eligible = Vec::new();
+            if !ids.is_empty() {
+                let (details, complete) = self.hydrate(&ids, None).await;
+                let hydrated: Vec<phoenix_core::ShowSummary> = details
+                    .iter()
+                    .filter_map(phoenix_core::ShowSummary::from_details)
+                    .collect();
+                if hydrated.is_empty() && !complete {
+                    return Err(CatalogError::Upstream("no details of the titles".into()));
+                }
+                for show in hydrated {
+                    if show.eligible_for_discovery(true) {
+                        eligible.push(show);
+                    } else {
+                        page_filtered = page_filtered.saturating_add(1);
+                    }
+                }
+                eligible.truncate(limit);
+            }
+            filtered_out = filtered_out.saturating_add(page_filtered);
+            if !eligible.is_empty() {
+                return Ok(Page {
+                    items: eligible,
+                    next_page,
+                    filtered_out,
+                    scanned_pages: scanned,
+                });
+            }
+            match next_page {
+                Some(next) if page_filtered > 0 && scanned < crate::MAX_BROWSE_SCAN_PAGES => {
+                    cur_page = next;
+                }
+                _ => break,
+            }
+        }
+        Ok(Page {
+            items: Vec::new(),
+            next_page,
+            filtered_out,
+            scanned_pages: scanned,
         })
     }
 
@@ -600,8 +726,22 @@ impl TmdbProvider {
             }),
         };
         let Ok(rows) = rows else { return Vec::new() };
+        let list_anime: std::collections::HashSet<u64> = rows
+            .iter()
+            .filter(|r| r.kind_or(k) == Some(Kind::Tv) && map::list_item_is_likely_anime(r))
+            .map(|r| r.id)
+            .collect();
         let (details, _) = self.hydrate(&map::row_ids(&rows, k), None).await;
-        details.iter().filter_map(map::profiled).collect()
+        details
+            .iter()
+            .filter_map(|d| {
+                let mut p = map::profiled(d)?;
+                if let (Details::Tv(tv), Title::Show(s)) = (d, &mut p.title) {
+                    map::preserve_list_anime(tv, list_anime.contains(&tv.id), s);
+                }
+                Some(p)
+            })
+            .collect()
     }
 
     /// Rows of several list pages, hydrated and profiled.
@@ -619,8 +759,22 @@ impl TmdbProvider {
         }
         pages.sort_unstable_by_key(|(i, _)| *i);
         let rows: Vec<ListItem> = pages.into_iter().flat_map(|(_, r)| r).collect();
+        let list_anime: std::collections::HashSet<u64> = rows
+            .iter()
+            .filter(|r| r.kind_or(kind) == Some(Kind::Tv) && map::list_item_is_likely_anime(r))
+            .map(|r| r.id)
+            .collect();
         let (details, _) = self.hydrate(&map::row_ids(&rows, kind), None).await;
-        details.iter().filter_map(map::profiled).collect()
+        details
+            .iter()
+            .filter_map(|d| {
+                let mut p = map::profiled(d)?;
+                if let (Details::Tv(tv), Title::Show(s)) = (d, &mut p.title) {
+                    map::preserve_list_anime(tv, list_anime.contains(&tv.id), s);
+                }
+                Some(p)
+            })
+            .collect()
     }
 
     /// Home "New Releases": released in the last ~5 months, freshest hits first.

@@ -1202,5 +1202,8 @@
   "searchMoviesOrSeries": "Filme oder Serien?",
   "searchSomeMissing": "Die Suche hat nicht vollständig geantwortet. Vielleicht fehlen Titel.",
   "searchTooltip": "Suche ({shortcut})",
-  "removeTheme": "Thema entfernen"
+  "removeTheme": "Thema entfernen",
+  "recHideAnime": "Anime ausblenden",
+  "recHideAnimeDesc": "Blendet wahrscheinliche Anime-Serien beim Stöbern und in Empfehlungen aus. In der Suche und deiner Bibliothek findest du sie weiterhin.",
+  "browseLoadMore": "Mehr laden"
 }

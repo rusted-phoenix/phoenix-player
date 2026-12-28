@@ -191,11 +191,23 @@ class DesktopBrowseScreen extends ConsumerWidget {
                   l.nothingFoundHint,
                   style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
                 ),
+                if (p.pausedAfterFiltered && p.hasMore) ...[
+                  const SizedBox(height: 16),
+                  PhoenixGoldButton(
+                    label: l.browseLoadMore,
+                    icon: Icons.expand_more_rounded,
+                    onPressed: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
+                  ),
+                ],
               ],
             )
           : null,
     );
     final items = page.value?.items ?? const <Object>[];
+    final showLoadMoreFooter = page.value != null &&
+        items.isNotEmpty &&
+        page.value!.pausedAfterFiltered &&
+        page.value!.hasMore;
 
     final scroll = CustomScrollView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
@@ -301,9 +313,14 @@ class DesktopBrowseScreen extends ConsumerWidget {
               child: Center(child: state),
             ),
           )
-        else
+        else ...[
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, 2, PhoenixMetrics.pageGutter, 48),
+            padding: EdgeInsets.fromLTRB(
+              PhoenixMetrics.pageGutter,
+              2,
+              PhoenixMetrics.pageGutter,
+              showLoadMoreFooter ? 24 : 48,
+            ),
             sliver: SliverGrid.builder(
               gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                 maxCrossAxisExtent: 192,
@@ -315,6 +332,20 @@ class DesktopBrowseScreen extends ConsumerWidget {
               itemBuilder: (context, i) => buildBrowseCard(context, items[i]),
             ),
           ),
+          if (showLoadMoreFooter)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 48),
+                child: Center(
+                  child: PhoenixGoldButton(
+                    label: l.browseLoadMore,
+                    icon: Icons.expand_more_rounded,
+                    onPressed: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ],
     );
     if (state != null) return scroll;

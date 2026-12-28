@@ -4308,4 +4308,14 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get removeTheme => 'Retirer le thème';
+
+  @override
+  String get recHideAnime => 'Masquer les animés';
+
+  @override
+  String get recHideAnimeDesc =>
+      'Masque les séries d’animation japonaise probables dans le catalogue et les recommandations. Vous pouvez toujours les trouver dans la recherche et votre bibliothèque.';
+
+  @override
+  String get browseLoadMore => 'Charger plus';
 }

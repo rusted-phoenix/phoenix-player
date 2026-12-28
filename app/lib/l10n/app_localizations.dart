@@ -7326,6 +7326,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove theme'**
   String get removeTheme;
+
+  /// Settings -> Recommendations switch label to hide likely anime series from discovery.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide anime'**
+  String get recHideAnime;
+
+  /// Settings -> Recommendations switch description explaining what Hide anime affects.
+  ///
+  /// In en, this message translates to:
+  /// **'Hides likely anime series from browsing and recommendations. You can still find them in search and your library.'**
+  String get recHideAnimeDesc;
+
+  /// Button to load the next catalog pages when several pages in a row were filtered out.
+  ///
+  /// In en, this message translates to:
+  /// **'Load more'**
+  String get browseLoadMore;
 }
 
 class _AppLocalizationsDelegate

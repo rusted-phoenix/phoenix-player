@@ -9,7 +9,8 @@ use super::related_genres;
 use super::{Details, LIST_TTL, TmdbProvider, failed, kind_of};
 use crate::bundle::Alike;
 use crate::cinemeta::{
-    PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_entries, wait_for,
+    DiscoveryEligible, PARTIAL_TTL, POOL_TTL, PoolCache, PoolEntry, SimilarPool, rank_entries,
+    wait_for,
 };
 use crate::plot::{Plot, PlotIndex};
 use crate::releases::MovieId;
@@ -586,6 +587,12 @@ impl TmdbProvider {
             .take(wanted + TASTE_EXTRA)
             .map(|id| (k, id))
             .collect();
+        let list_anime: HashSet<u64> = lists
+            .values()
+            .flat_map(|p| &p.results)
+            .filter(|r| k == Kind::Tv && map::list_item_is_likely_anime(r))
+            .map(|r| r.id)
+            .collect();
         let mut next = next.as_slice();
         // A seen title whose TMDB id wasn't known yet shows only now. The next
         // ones take its place, and its id is known from here on.
@@ -594,7 +601,13 @@ impl TmdbProvider {
             let (ids, rest) = next.split_at(next.len().min(wanted - titles.len()));
             next = rest;
             let (details, _) = self.hydrate(ids, Some(deadline)).await;
-            let found = details.iter().filter_map(map::profiled);
+            let found = details.iter().filter_map(|d| {
+                let mut p = map::profiled(d)?;
+                if let (Details::Tv(tv), Title::Show(s)) = (d, &mut p.title) {
+                    map::preserve_list_anime(tv, list_anime.contains(&tv.id), s);
+                }
+                Some(p)
+            });
             titles.extend(
                 found.filter(|p| !seen.contains(&p.profile.imdb_id) && !p.title.is_upcoming(today)),
             );
@@ -664,13 +677,36 @@ impl TmdbProvider {
 
     /// "More Like This" for `imdb` from a cached or freshly built pool.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn similar<T: FromDetails + Clone + Send + Sync + 'static>(
+    #[cfg(test)]
+    pub(crate) async fn similar<
+        T: FromDetails + DiscoveryEligible + Clone + Send + Sync + 'static,
+    >(
         self: &Arc<Self>,
         kind: ContentKind,
         imdb: &str,
         exclude: &HashSet<String>,
         limit: usize,
         preferences: Option<&SimilarPreferences>,
+        pools: &PoolCache<T>,
+    ) -> Result<Vec<T>, CatalogError> {
+        let hide_anime = preferences.is_some_and(|p| p.hide_anime);
+        self.similar_with_hide(kind, imdb, exclude, limit, preferences, hide_anime, pools)
+            .await
+    }
+
+    /// "More Like This" for `imdb`, keeping the cached pool raw and applying
+    /// `hide_anime` at rank time before truncation.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn similar_with_hide<
+        T: FromDetails + DiscoveryEligible + Clone + Send + Sync + 'static,
+    >(
+        self: &Arc<Self>,
+        kind: ContentKind,
+        imdb: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+        preferences: Option<&SimilarPreferences>,
+        hide_anime: bool,
         pools: &PoolCache<T>,
     ) -> Result<Vec<T>, CatalogError> {
         let local_only = preferences.is_none();
@@ -708,7 +744,15 @@ impl TmdbProvider {
             }
         };
         // What was learned since the pool was built counts too.
-        let picks = rank_entries(&pool, exclude, limit, preferences, &self.releases, today);
+        let picks = rank_entries(
+            &pool,
+            exclude,
+            limit,
+            preferences,
+            hide_anime,
+            &self.releases,
+            today,
+        );
         Ok(picks.into_iter().map(|e| e.item.clone()).collect())
     }
 
@@ -983,7 +1027,7 @@ impl TmdbProvider {
                         Title::Show(_) => None,
                     },
                     undated: false,
-                    item: T::from_details(d)?,
+                    item: T::from_details_with_row(d, &f.row)?,
                     profile: profiled.profile,
                 })
             })

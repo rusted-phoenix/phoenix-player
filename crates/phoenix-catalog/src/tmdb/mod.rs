@@ -2139,4 +2139,462 @@ mod tests {
             "TMDB /recommendations candidate must survive the 72-title cutoff: {ids:?}"
         );
     }
+
+    fn tv_detail(id: u64, title: &str, lang: Option<&str>, genres: &[(u32, &str)]) -> String {
+        let genres: Vec<String> = genres
+            .iter()
+            .map(|(gid, name)| format!(r#"{{"id":{gid},"name":"{name}"}}"#))
+            .collect();
+        let lang_field = lang
+            .map(|l| format!(r#","original_language":"{l}""#))
+            .unwrap_or_default();
+        format!(
+            r#"{{"id":{id},"name":"{title}"{lang_field},"first_air_date":"2023-01-10",
+            "genres":[{}],"vote_average":8.1,"vote_count":500,"popularity":40.0,
+            "external_ids":{{"imdb_id":"tt{id:07}"}},"keywords":{{"results":[]}},
+            "credits":{{"cast":[],"crew":[]}},"created_by":[]}}"#,
+            genres.join(",")
+        )
+    }
+
+    #[tokio::test]
+    async fn tmdb_list_shows_filters_anime_before_limit_and_skips_list_row_hydration() {
+        let page1 = r#"{"page":1,"total_pages":1,"results":[
+            {"id":10,"name":"Anime One","genre_ids":[16,10759],"original_language":"ja","vote_count":500},
+            {"id":11,"name":"Anime Two","genre_ids":[16],"original_language":"ja","vote_count":450},
+            {"id":12,"name":"Western Toon","genre_ids":[16,35],"original_language":"en","vote_count":400},
+            {"id":13,"name":"J-Drama","genre_ids":[18],"original_language":"ja","vote_count":350},
+            {"id":14,"name":"Missing Lang Anime","genre_ids":[16],"vote_count":300}
+        ]}"#;
+        let d10 = tv_detail(10, "Anime One", Some("ja"), &[(16, "Animation")]);
+        let d11 = tv_detail(11, "Anime Two", Some("ja"), &[(16, "Animation")]);
+        let d12 = tv_detail(
+            12,
+            "Western Toon",
+            Some("en"),
+            &[(16, "Animation"), (35, "Comedy")],
+        );
+        let d13 = tv_detail(13, "J-Drama", Some("ja"), &[(18, "Drama")]);
+        let d14 = tv_detail(14, "Missing Lang Anime", Some("ja"), &[(16, "Animation")]);
+        let (p, canned) = provider(vec![
+            ("/3/trending/tv/week", 200, page1),
+            ("/3/search/tv", 200, page1),
+            (
+                "/3/search/person",
+                200,
+                r#"{"page":1,"total_pages":1,"results":[]}"#,
+            ),
+            ("/3/tv/10?", 200, &d10),
+            ("/3/tv/11?", 200, &d11),
+            ("/3/tv/12?", 200, &d12),
+            ("/3/tv/13?", 200, &d13),
+            ("/3/tv/14?", 200, &d14),
+        ])
+        .await;
+
+        let on = p
+            .list_shows(&crate::ListQuery {
+                limit: 2,
+                hide_anime: true,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        let on_ids: Vec<&str> = on.items.iter().map(|s| s.imdb_id.as_str()).collect();
+        assert_eq!(on_ids, ["tt0000012", "tt0000013"]);
+        assert_eq!(
+            on.filtered_out, 3,
+            "two list-row anime + one detail-only anime"
+        );
+        assert_eq!(on.scanned_pages, 1);
+        let asked = asked_since(&canned);
+        assert!(
+            !asked
+                .iter()
+                .any(|u| u.starts_with("/3/tv/10?") || u.starts_with("/3/tv/11?")),
+            "list-row anime must not be hydrated when hide_anime is on: {asked:?}"
+        );
+
+        // Switching off restores the original top 2 anime.
+        let off = p
+            .list_shows(&crate::ListQuery {
+                limit: 2,
+                hide_anime: false,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        let off_ids: Vec<&str> = off.items.iter().map(|s| s.imdb_id.as_str()).collect();
+        assert_eq!(off_ids, ["tt0000010", "tt0000011"]);
+
+        // Direct text search keeps the exact same anime ID even when hide_anime is on.
+        let searched = p
+            .list_shows(&crate::ListQuery {
+                keywords: Some("Anime One".into()),
+                limit: 5,
+                hide_anime: true,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert!(
+            searched.items.iter().any(|s| s.imdb_id == "tt0000010"),
+            "search must preserve anime IDs: {:?}",
+            searched
+                .items
+                .iter()
+                .map(|s| &s.imdb_id)
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[tokio::test]
+    async fn tmdb_list_shows_bridges_hidden_pages_with_bounded_scan_and_theme_filtering() {
+        let anime_page = |page: u32, total: u32, id: u64| {
+            format!(
+                r#"{{"page":{page},"total_pages":{total},"results":[{{"id":{id},"name":"Anime {id}","genre_ids":[16],"original_language":"ja","vote_count":400}}]}}"#
+            )
+        };
+        let visible_page = |page: u32, total: u32, id: u64| {
+            format!(
+                r#"{{"page":{page},"total_pages":{total},"results":[{{"id":{id},"name":"Show {id}","genre_ids":[18],"original_language":"en","vote_count":400}}]}}"#
+            )
+        };
+        let p1 = visible_page(1, 3, 21);
+        let p2 = anime_page(2, 3, 22);
+        let p3 = visible_page(3, 3, 23);
+        let d21 = tv_detail(21, "Show 21", Some("en"), &[(18, "Drama")]);
+        let d23 = tv_detail(23, "Show 23", Some("en"), &[(18, "Drama")]);
+        let (p, canned) = provider(vec![
+            ("~/3/trending/tv/week page=1", 200, &p1),
+            ("~/3/trending/tv/week page=2", 200, &p2),
+            ("~/3/trending/tv/week page=3", 200, &p3),
+            ("/3/tv/21?", 200, &d21),
+            ("/3/tv/23?", 200, &d23),
+        ])
+        .await;
+        // Hidden-only middle page 2 between visible page 1 and page 3.
+        let first = p
+            .list_shows(&crate::ListQuery {
+                page: 1,
+                hide_anime: true,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(first.items[0].imdb_id, "tt0000021");
+        assert_eq!(first.next_page, Some(2));
+        let bridged = p
+            .list_shows(&crate::ListQuery {
+                page: 2,
+                hide_anime: true,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(bridged.items.len(), 1);
+        assert_eq!(bridged.items[0].imdb_id, "tt0000023");
+        assert_eq!(bridged.scanned_pages, 2);
+        assert_eq!(bridged.filtered_out, 1);
+        assert_eq!(bridged.next_page, None);
+        let asked = asked_since(&canned);
+        assert!(
+            !asked.iter().any(|u| u.starts_with("/3/tv/22?")),
+            "{asked:?}"
+        );
+
+        // Four consecutive hidden-only pages stop at the 3-page scan cap with continuation cursor 4.
+        let cap1 = anime_page(1, 5, 31);
+        let cap2 = anime_page(2, 5, 32);
+        let cap3 = anime_page(3, 5, 33);
+        let cap4 = visible_page(4, 5, 34);
+        let d34 = tv_detail(34, "Show 34", Some("en"), &[(18, "Drama")]);
+        let (cap_p, cap_canned) = provider(vec![
+            ("~/3/trending/tv/week page=1", 200, &cap1),
+            ("~/3/trending/tv/week page=2", 200, &cap2),
+            ("~/3/trending/tv/week page=3", 200, &cap3),
+            ("~/3/trending/tv/week page=4", 200, &cap4),
+            ("/3/tv/34?", 200, &d34),
+        ])
+        .await;
+        let capped = cap_p
+            .list_shows(&crate::ListQuery {
+                page: 1,
+                hide_anime: true,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert!(capped.items.is_empty());
+        assert_eq!(capped.scanned_pages, crate::MAX_BROWSE_SCAN_PAGES);
+        assert_eq!(capped.filtered_out, 3);
+        assert_eq!(capped.next_page, Some(4));
+        let cap_asked = asked_since(&cap_canned);
+        assert_eq!(
+            cap_asked.len(),
+            3,
+            "must scan at most 3 raw pages and 0 details: {cap_asked:?}"
+        );
+        let manual = cap_p
+            .list_shows(&crate::ListQuery {
+                page: 4,
+                hide_anime: true,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(manual.items[0].imdb_id, "tt0000034");
+        assert_eq!(manual.next_page, Some(5));
+
+        // Repeated raw anime page stops instead of looping, and page-2 failure surfaces an error.
+        let rep = anime_page(1, 5, 41);
+        let (rep_p, _) = provider(vec![("/3/trending/tv/week", 200, &rep)]).await;
+        let stopped = rep_p
+            .list_shows(&crate::ListQuery {
+                page: 1,
+                hide_anime: true,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert!(stopped.items.is_empty());
+        assert_eq!(stopped.next_page, None);
+
+        let err_p1 = anime_page(1, 3, 51);
+        let (err_p, _) = provider(vec![
+            ("~/3/trending/tv/week page=1", 200, &err_p1),
+            (
+                "~/3/trending/tv/week page=2",
+                500,
+                r#"{"status_message":"boom"}"#,
+            ),
+        ])
+        .await;
+        assert!(
+            err_p
+                .list_shows(&crate::ListQuery {
+                    page: 1,
+                    hide_anime: true,
+                    ..crate::ListQuery::default()
+                })
+                .await
+                .is_err()
+        );
+
+        // Spotlight theme browse filters anime when hide_anime is on and restores when off.
+        let theme_rows = r#"{"page":1,"total_pages":1,"results":[
+            {"id":61,"name":"Heist Anime","genre_ids":[16,80],"original_language":"ja","vote_count":400},
+            {"id":62,"name":"Heist Live","genre_ids":[80,18],"original_language":"en","vote_count":400}
+        ]}"#;
+        let d61 = tv_detail(
+            61,
+            "Heist Anime",
+            Some("ja"),
+            &[(16, "Animation"), (80, "Crime")],
+        );
+        let d62 = tv_detail(
+            62,
+            "Heist Live",
+            Some("en"),
+            &[(80, "Crime"), (18, "Drama")],
+        );
+        let (theme_p, _) = provider(vec![
+            ("/3/discover/tv", 200, theme_rows),
+            ("/3/tv/61?", 200, &d61),
+            ("/3/tv/62?", 200, &d62),
+        ])
+        .await;
+        let theme_on = theme_p
+            .list_shows(&crate::ListQuery {
+                theme: Some("heist".into()),
+                hide_anime: true,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            theme_on
+                .items
+                .iter()
+                .map(|s| s.imdb_id.as_str())
+                .collect::<Vec<_>>(),
+            ["tt0000062"]
+        );
+        let theme_off = theme_p
+            .list_shows(&crate::ListQuery {
+                theme: Some("heist".into()),
+                hide_anime: false,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            theme_off
+                .items
+                .iter()
+                .map(|s| s.imdb_id.as_str())
+                .collect::<Vec<_>>(),
+            ["tt0000061", "tt0000062"]
+        );
+
+        // Movies are never filtered even if Animation (16) + original_language == ja.
+        let movie_rows = r#"{"page":1,"total_pages":1,"results":[
+            {"id":71,"title":"Anime Film","genre_ids":[16],"original_language":"ja","vote_count":900}
+        ]}"#;
+        let m71 = r#"{"id":71,"imdb_id":"tt0000071","title":"Anime Film","original_language":"ja",
+            "release_date":"2015-01-01","genres":[{"id":16,"name":"Animation"}],
+            "vote_average":8.5,"vote_count":900,"popularity":30.0,
+            "keywords":{"keywords":[]},"credits":{"cast":[],"crew":[]}}"#;
+        let (movie_p, _) = provider(vec![
+            ("/3/trending/movie/week", 200, movie_rows),
+            ("/3/movie/71?", 200, m71),
+        ])
+        .await;
+        let movies = movie_p
+            .list::<Movie>(
+                Kind::Movie,
+                &crate::ListQuery {
+                    hide_anime: true,
+                    ..crate::ListQuery::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            movies
+                .items
+                .iter()
+                .map(|m| m.imdb_id.as_str())
+                .collect::<Vec<_>>(),
+            ["tt0000071"]
+        );
+    }
+
+    #[tokio::test]
+    async fn tmdb_similar_shows_filters_anime_before_limit_and_reuses_warm_pool_on_toggle() {
+        // Seed is itself anime (preserved as seed), top 2 matches by rating/votes are anime,
+        // next 2 are non-anime animated/live-action shows.
+        let seed = tv_detail(
+            80,
+            "Anime Seed",
+            Some("ja"),
+            &[(16, "Animation"), (10759, "Action & Adventure")],
+        );
+        let a1 = tv_detail(
+            81,
+            "Anime Match 1",
+            Some("ja"),
+            &[(16, "Animation"), (10759, "Action & Adventure")],
+        )
+        .replace("8.1", "9.5");
+        let a2 = tv_detail(
+            82,
+            "Anime Match 2",
+            Some("ja"),
+            &[(16, "Animation"), (10759, "Action & Adventure")],
+        )
+        .replace("8.1", "9.2");
+        let v1 = tv_detail(
+            83,
+            "Western Toon",
+            Some("en"),
+            &[(16, "Animation"), (10759, "Action & Adventure")],
+        )
+        .replace("8.1", "7.8");
+        let v2 = tv_detail(
+            84,
+            "Action Live",
+            Some("ja"),
+            &[(10759, "Action & Adventure")],
+        )
+        .replace("8.1", "7.5");
+        let rows = r#"{"page":1,"total_pages":1,"results":[
+            {"id":81,"name":"Anime Match 1","genre_ids":[16,10759],"original_language":"ja","vote_count":5000},
+            {"id":82,"name":"Anime Match 2","genre_ids":[16,10759],"original_language":"ja","vote_count":4000},
+            {"id":83,"name":"Western Toon","genre_ids":[16,10759],"original_language":"en","vote_count":1000},
+            {"id":84,"name":"Action Live","genre_ids":[10759],"original_language":"ja","vote_count":900}
+        ]}"#;
+        let (p, canned) = provider(vec![
+            (
+                "/3/find/tt0000080",
+                200,
+                r#"{"movie_results":[],"tv_results":[{"id":80}]}"#,
+            ),
+            ("/3/tv/80?", 200, &seed),
+            ("/3/tv/81?", 200, &a1),
+            ("/3/tv/82?", 200, &a2),
+            ("/3/tv/83?", 200, &v1),
+            ("/3/tv/84?", 200, &v2),
+            ("/3/discover/tv", 200, rows),
+            (
+                "/3/search/",
+                200,
+                r#"{"page":1,"total_pages":0,"results":[]}"#,
+            ),
+        ])
+        .await;
+
+        let hide_on = crate::SimilarPreferences {
+            hide_anime: true,
+            ..crate::SimilarPreferences::default()
+        };
+        let hide_off = crate::SimilarPreferences {
+            hide_anime: false,
+            ..crate::SimilarPreferences::default()
+        };
+        let on: Vec<phoenix_core::ShowSummary> = p
+            .similar(
+                ContentKind::Show,
+                "tt0000080",
+                &HashSet::new(),
+                2,
+                Some(&hide_on),
+                &p.show_pools,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            on.iter().map(|s| s.imdb_id.as_str()).collect::<Vec<_>>(),
+            ["tt0000083", "tt0000084"]
+        );
+        // Pool is warm: toggling OFF then ON again must do ZERO network requests.
+        asked_since(&canned);
+        let off: Vec<phoenix_core::ShowSummary> = p
+            .similar(
+                ContentKind::Show,
+                "tt0000080",
+                &HashSet::new(),
+                2,
+                Some(&hide_off),
+                &p.show_pools,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            off.iter().map(|s| s.imdb_id.as_str()).collect::<Vec<_>>(),
+            ["tt0000081", "tt0000082"]
+        );
+        let on_again: Vec<phoenix_core::ShowSummary> = p
+            .similar(
+                ContentKind::Show,
+                "tt0000080",
+                &HashSet::new(),
+                2,
+                Some(&hide_on),
+                &p.show_pools,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            on_again
+                .iter()
+                .map(|s| s.imdb_id.as_str())
+                .collect::<Vec<_>>(),
+            ["tt0000083", "tt0000084"]
+        );
+        assert!(
+            asked_since(&canned).is_empty(),
+            "toggle must reuse warm similar pool"
+        );
+    }
 }

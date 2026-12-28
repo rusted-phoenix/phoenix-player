@@ -5832,8 +5832,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RecPreferences dco_decode_rec_preferences(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return RecPreferences(
       revision: dco_decode_i_64(arr[0]),
       shared: dco_decode_rec_weights(arr[1]),
@@ -5843,6 +5843,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       intoShows: dco_decode_u_8(arr[5]),
       pinned: dco_decode_list_String(arr[6]),
       ignored: dco_decode_list_String(arr[7]),
+      hideAnime: dco_decode_bool(arr[8]),
     );
   }
 
@@ -6103,11 +6104,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ShowPage dco_decode_show_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return ShowPage(
       items: dco_decode_list_show_item(arr[0]),
       nextPage: dco_decode_opt_box_autoadd_u_32(arr[1]),
+      filteredOut: dco_decode_u_32(arr[2]),
+      scannedPages: dco_decode_u_32(arr[3]),
     );
   }
 
@@ -8089,6 +8092,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_intoShows = sse_decode_u_8(deserializer);
     var var_pinned = sse_decode_list_String(deserializer);
     var var_ignored = sse_decode_list_String(deserializer);
+    var var_hideAnime = sse_decode_bool(deserializer);
     return RecPreferences(
       revision: var_revision,
       shared: var_shared,
@@ -8098,6 +8102,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       intoShows: var_intoShows,
       pinned: var_pinned,
       ignored: var_ignored,
+      hideAnime: var_hideAnime,
     );
   }
 
@@ -8390,7 +8395,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_items = sse_decode_list_show_item(deserializer);
     var var_nextPage = sse_decode_opt_box_autoadd_u_32(deserializer);
-    return ShowPage(items: var_items, nextPage: var_nextPage);
+    var var_filteredOut = sse_decode_u_32(deserializer);
+    var var_scannedPages = sse_decode_u_32(deserializer);
+    return ShowPage(
+      items: var_items,
+      nextPage: var_nextPage,
+      filteredOut: var_filteredOut,
+      scannedPages: var_scannedPages,
+    );
   }
 
   @protected
@@ -10287,6 +10299,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_8(self.intoShows, serializer);
     sse_encode_list_String(self.pinned, serializer);
     sse_encode_list_String(self.ignored, serializer);
+    sse_encode_bool(self.hideAnime, serializer);
   }
 
   @protected
@@ -10497,6 +10510,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_show_item(self.items, serializer);
     sse_encode_opt_box_autoadd_u_32(self.nextPage, serializer);
+    sse_encode_u_32(self.filteredOut, serializer);
+    sse_encode_u_32(self.scannedPages, serializer);
   }
 
   @protected

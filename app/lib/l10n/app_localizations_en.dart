@@ -4258,4 +4258,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get removeTheme => 'Remove theme';
+
+  @override
+  String get recHideAnime => 'Hide anime';
+
+  @override
+  String get recHideAnimeDesc =>
+      'Hides likely anime series from browsing and recommendations. You can still find them in search and your library.';
+
+  @override
+  String get browseLoadMore => 'Load more';
 }

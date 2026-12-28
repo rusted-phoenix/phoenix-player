@@ -2702,6 +2702,47 @@ mod tests {
     }
 
     #[test]
+    fn hide_anime_upgrades_to_true_and_persists_false_across_restart()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_path("rec-hide-anime");
+        let file = dir.join("state.json");
+        // Upgraded library: existing state file with v1 recommendations block lacking hide_anime.
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(
+            &file,
+            r#"{"recommendations":{"schema":1,"revision":2,"shared":{"themes":3,"genres":2,"makers":2,"cast":2,"era":2,"rating":2,"familiarity":0,"recency":0}}}"#,
+        )?;
+        let store = JsonFileStore::open(&file)?;
+        let loaded = store.recommendation_preferences();
+        assert!(
+            loaded.hide_anime,
+            "upgraded library must default hide_anime on"
+        );
+        assert_eq!(loaded.revision, 2);
+
+        // Save explicit false and verify it survives restart.
+        let mut off = loaded;
+        off.hide_anime = false;
+        let saved = store.apply_recommendation_preferences(2, off)?;
+        assert!(!saved.hide_anime);
+        assert_eq!(saved.revision, 3);
+
+        let reopened = JsonFileStore::open(&file)?;
+        assert!(!reopened.recommendation_preferences().hide_anime);
+        assert_eq!(reopened.recommendation_preferences().revision, 3);
+
+        // Restore default true and verify restart again.
+        let restored =
+            reopened.apply_recommendation_preferences(3, RecommendationPreferences::default())?;
+        assert!(restored.hide_anime);
+        assert_eq!(restored.revision, 4);
+        let reopened2 = JsonFileStore::open(&file)?;
+        assert!(reopened2.recommendation_preferences().hide_anime);
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
     fn invalid_preferences_write_nothing() -> Result<(), Box<dyn std::error::Error>> {
         let dir = temp_path("rec-invalid");
         let file = dir.join("state.json");

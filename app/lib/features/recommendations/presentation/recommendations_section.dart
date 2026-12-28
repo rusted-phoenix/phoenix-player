@@ -236,6 +236,43 @@ class RecommendationsSettingsSection extends ConsumerWidget {
       children: [
         Container(
           decoration: phoenixPanelDecoration(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: PhoenixBesideOrBelow(
+              lines: null,
+              gap: 12,
+              belowAtEnd: true,
+              name: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l.recHideAnime,
+                    style: const TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.body,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(l.recHideAnimeDesc, style: _mutedStyle),
+                ],
+              ),
+              actions: Semantics(
+                label: l.recHideAnime,
+                toggled: draft.hideAnime,
+                child: Switch(
+                  key: const ValueKey('rec-hide-anime-switch'),
+                  value: draft.hideAnime,
+                  onChanged: enabled ? editor.setHideAnime : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          decoration: phoenixPanelDecoration(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
