@@ -12,6 +12,7 @@ import 'package:phoenix/features/browse/application/metadata_source.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/src/rust/frb_generated.dart';
+import 'package:phoenix/ui/desktop/window_chrome.dart';
 
 import 'support/text_check.dart';
 import 'support/title_app.dart';
@@ -89,6 +90,17 @@ void main() {
 
       Future<void> check(String page) async {
         for (final window in _windows) {
+          for (final scale in _scales) {
+            tester.view.physicalSize = window;
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            await settleTitles(tester);
+            final bar = find.byWidgetPredicate((w) => w is DesktopDetailTopBar && w.title != null);
+            if (bar.evaluate().isEmpty) continue;
+            final name = find.descendant(of: bar, matching: find.text(tester.widget<DesktopDetailTopBar>(bar).title!));
+            final buttons = find.descendant(of: bar, matching: find.byType(DesktopWindowIsland));
+            final gap = tester.getRect(buttons).left - tester.getRect(name).right;
+            if (gap < 12) problems.add('$page at $window, text x$scale: ${gap.round()} px from its name to the X');
+          }
           problems.addAll(
             await textProblemsOnPhones(
               tester,

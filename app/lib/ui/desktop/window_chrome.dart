@@ -431,6 +431,7 @@ class DesktopDetailTopBar extends StatelessWidget {
                           ),
                         ),
                 ),
+                if (title != null) const SizedBox(width: 16),
                 for (final t in trailing) ...[t, const SizedBox(width: 10)],
                 if (showWindowButtons) const DesktopWindowIsland(),
               ],
