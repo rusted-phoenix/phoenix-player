@@ -156,12 +156,44 @@ final yearsProvider = FutureProvider.family<List<String>, BrowseKind>(
   (ref, kind) => catalog.listYears(movies: kind == BrowseKind.movies),
 );
 
+/// Active filter and metadata-source configuration for a [BrowseQuery].
+/// Distinguishes current browse results from Riverpod-retained previous data
+/// produced under an earlier filter or metadata-provider configuration.
+typedef BrowseConfigKey = ({
+  int? seriesFilterRevision,
+  bool tmdb,
+  BigInt? sourceGeneration,
+});
+
+/// Watches the active filter and metadata-source configuration for [query].
+BrowseConfigKey watchBrowseConfig(WidgetRef ref, BrowseQuery query) {
+  final usesSeriesFilter = query.kind == BrowseKind.shows && query.keywords.trim().isEmpty;
+  return (
+    seriesFilterRevision: usesSeriesFilter ? ref.watch(seriesFilterRevisionProvider) : null,
+    tmdb: ref.watch(usesTmdbProvider),
+    sourceGeneration: ref.watch(metadataSourceProvider.select((m) => m?.generation)),
+  );
+}
+
+/// Drops Riverpod-retained previous data when it belongs to an obsolete filter
+/// or metadata-provider configuration, while keeping same-configuration refresh
+/// behavior intact.
+AsyncValue<BrowsePage> resolveBrowsePage(AsyncValue<BrowsePage> page, BrowseConfigKey config) {
+  final value = page.value;
+  if (value != null && !value.matchesConfig(config)) {
+    return page.unwrapPrevious();
+  }
+  return page;
+}
+
 /// Paged list state: items so far, and the catalog page to load next.
 class BrowsePage {
   const BrowsePage({
     required this.items,
     required this.nextPage,
     this.pausedAfterFiltered = false,
+    this.loadMoreFailed = false,
+    this.configKey,
   });
 
   /// `MovieItem` or `ShowItem` entries.
@@ -174,7 +206,22 @@ class BrowsePage {
   /// stops and the UI offers an explicit "Load more" button instead.
   final bool pausedAfterFiltered;
 
+  /// True when the last pagination request failed, so automatic scrolling stops
+  /// (preventing retry storms) and the UI offers an explicit Retry action.
+  final bool loadMoreFailed;
+
+  /// Filter/provider configuration this page was produced under, or `null` for
+  /// synthetic pages created outside [BrowseNotifier].
+  final BrowseConfigKey? configKey;
+
   bool get hasMore => nextPage != null;
+
+  /// True when more pages exist and continuation waits on an explicit user
+  /// action (either after hitting the filtered scan cap or a pagination error).
+  bool get needsManualLoadMore => hasMore && (pausedAfterFiltered || loadMoreFailed);
+
+  /// True when this page belongs to [current], or carries no [configKey].
+  bool matchesConfig(BrowseConfigKey current) => configKey == null || configKey == current;
 
   /// Catalog addons sometimes overlap pages or ignore the requested offset.
   /// When [filteredGap] is true (a page lost items to Hide anime), an advancing
@@ -198,6 +245,7 @@ class BrowsePage {
       items: fresh.isEmpty ? items : [...items, ...fresh],
       nextPage: canContinue ? next : null,
       pausedAfterFiltered: canContinue && pausedAfterFiltered,
+      configKey: configKey,
     );
   }
 }
@@ -236,6 +284,18 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
   final Set<String> _seenFallbackMixed = <String>{};
 
   bool get _usesSeriesFilter => query.kind == BrowseKind.shows && query.keywords.trim().isEmpty;
+
+  BrowseConfigKey _watchConfig() => (
+    seriesFilterRevision: _usesSeriesFilter ? ref.watch(seriesFilterRevisionProvider) : null,
+    tmdb: ref.watch(usesTmdbProvider),
+    sourceGeneration: ref.watch(metadataSourceProvider.select((m) => m?.generation)),
+  );
+
+  BrowseConfigKey _readConfig() => (
+    seriesFilterRevision: _usesSeriesFilter ? ref.read(seriesFilterRevisionProvider) : null,
+    tmdb: ref.read(usesTmdbProvider),
+    sourceGeneration: ref.read(metadataSourceProvider)?.generation,
+  );
 
   static String _itemId(Object item) => switch (item) {
     MovieItem m => m.imdbId,
@@ -293,9 +353,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
     _activeLoadToken = null;
     _seenRawIds.clear();
     _seenFallbackMixed.clear();
-    if (_usesSeriesFilter) ref.watch(seriesFilterRevisionProvider);
-    ref.watch(usesTmdbProvider);
-    ref.watch(metadataSourceProvider.select((m) => m?.generation));
+    final config = _watchConfig();
     ref.cacheFor(query.keywords.trim().isEmpty
         ? perTitleCacheDuration
         : const Duration(seconds: 30));
@@ -315,7 +373,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
         first.filteredOut > 0 &&
         first.nextPage != null &&
         first.nextPage! > 1;
-    return const BrowsePage(items: [], nextPage: 1).append(
+    return BrowsePage(items: const [], nextPage: 1, configKey: config).append(
       1,
       first.items,
       first.nextPage,
@@ -325,11 +383,11 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
   }
 
   /// Appends the next page (no-op while loading, reloading, at the end, or
-  /// paused after a filtered-out scan cap).
+  /// paused after a filtered-out scan cap or pagination failure).
   Future<void> loadMore() => _loadMore(manual: false);
 
   /// User-triggered continuation after consecutive filtered-out pages paused
-  /// automatic scrolling at [kMaxBrowseScanPages].
+  /// automatic scrolling at [kMaxBrowseScanPages] or a pagination error.
   Future<void> loadMoreManually() => _loadMore(manual: true);
 
   Future<void> _loadMore({required bool manual}) async {
@@ -339,14 +397,12 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
     final current = state.value;
     final startPage = current?.nextPage;
     if (current == null || startPage == null || _activeLoadToken != null) return;
-    if (current.pausedAfterFiltered && !manual) return;
+    if ((current.pausedAfterFiltered || current.loadMoreFailed) && !manual) return;
 
     final epoch = _epoch;
     final token = ++_loadToken;
     _activeLoadToken = token;
-    final policyRev = _usesSeriesFilter ? ref.read(seriesFilterRevisionProvider) : null;
-    final sourceTmdb = ref.read(usesTmdbProvider);
-    final sourceGen = ref.read(metadataSourceProvider)?.generation;
+    final config = _readConfig();
 
     bool isStale() =>
         !ref.mounted ||
@@ -354,9 +410,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
         _activeLoadToken != token ||
         state.isLoading ||
         !identical(state.value, current) ||
-        (policyRev != null && ref.read(seriesFilterRevisionProvider) != policyRev) ||
-        ref.read(usesTmdbProvider) != sourceTmdb ||
-        ref.read(metadataSourceProvider)?.generation != sourceGen;
+        _readConfig() != config;
 
     try {
       var page = startPage;
@@ -386,7 +440,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
           break;
         }
         if (repeatedRaw) {
-          updated = BrowsePage(items: current.items, nextPage: null);
+          updated = BrowsePage(items: current.items, nextPage: null, configKey: current.configKey);
           break;
         }
         if (candidate.nextPage != null && candidate.nextPage! > page) {
@@ -395,6 +449,7 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
               items: current.items,
               nextPage: candidate.nextPage,
               pausedAfterFiltered: true,
+              configKey: current.configKey,
             );
             break;
           }
@@ -410,7 +465,20 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
         state = AsyncData(updated);
       }
     } catch (_) {
-      // Keep what we have (and leave seen-raw tracking untouched so retry works).
+      // Keep loaded items, cursor, and committed repeat-tracking state intact;
+      // mark pagination failed so short grids expose an accessible Retry action
+      // without triggering an automatic retry storm.
+      if (!isStale() && !current.loadMoreFailed) {
+        state = AsyncData(
+          BrowsePage(
+            items: current.items,
+            nextPage: current.nextPage,
+            pausedAfterFiltered: current.pausedAfterFiltered,
+            loadMoreFailed: true,
+            configKey: current.configKey,
+          ),
+        );
+      }
     } finally {
       if (_activeLoadToken == token) _activeLoadToken = null;
     }

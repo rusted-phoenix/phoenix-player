@@ -4,10 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
+import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/browse/application/metadata_source.dart';
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
+import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
-import 'package:phoenix/ui/desktop/desktop_browse_screen.dart' show BrowseEndListener;
+import 'package:phoenix/ui/desktop/desktop_browse_screen.dart' show BrowseEndListener, DesktopBrowseScreen;
+import 'package:phoenix/ui/mobile/mobile_browse_screen.dart' show MobileBrowseScreen;
+import 'package:phoenix/ui/theme/phoenix_theme.dart';
 
 MovieItem movie(String id) => MovieItem(
   imdbId: id,
@@ -427,20 +431,28 @@ void main() {
     budgetsSeen.clear();
 
     // First attempt hits transient error on page 3 after seeing overlap+new-hidden page 2:
-    // must keep nextPage=2 and must NOT poison seen raw IDs so retry still bridges page 2.
+    // must keep nextPage=2, mark loadMoreFailed, avoid auto retry storm, and NOT poison seen raw IDs.
     failPage3Once = true;
     await container.read(browseProvider(_showsBrowse).notifier).loadMore();
-    expect(container.read(browseProvider(_showsBrowse)).requireValue.nextPage, 2);
+    final afterPage3Fail = container.read(browseProvider(_showsBrowse)).requireValue;
+    expect(afterPage3Fail.nextPage, 2);
+    expect(afterPage3Fail.loadMoreFailed, isTrue);
 
-    // Retry succeeds within the strict 3-page budget: p2 (1) + p3 (1) + p4 (maxScanPages=1) = 3.
+    // Automatic loadMore must not retry-storm after a failure.
+    rawPagesFetched = 0;
+    await container.read(browseProvider(_showsBrowse).notifier).loadMore();
+    expect(rawPagesFetched, 0);
+
+    // Manual retry succeeds within the strict 3-page budget: p2 (1) + p3 (1) + p4 (maxScanPages=1) = 3.
     rawPagesFetched = 0;
     budgetsSeen.clear();
-    await container.read(browseProvider(_showsBrowse).notifier).loadMore();
+    await container.read(browseProvider(_showsBrowse).notifier).loadMoreManually();
     expect(rawPagesFetched, 3, reason: 'combined Rust + Dart raw pages must never exceed 3');
     expect(budgetsSeen, [3, 2, 1]);
     final paused = container.read(browseProvider(_showsBrowse)).requireValue;
     expect(paused.nextPage, 5);
     expect(paused.pausedAfterFiltered, isTrue);
+    expect(paused.loadMoreFailed, isFalse);
     expect(paused.hasMore, isTrue);
 
     // Manual continuation consumes pages 5, 6, 7 (3 raw pages) and surfaces tt2.
@@ -490,6 +502,305 @@ void main() {
     await tester.pump();
     expect(nearEndCalls, initialCalls + 1);
   });
+
+  test('pagination failure coalesces concurrent retry, drops stale retry on filter change, and prevents retry storm', () async {
+    var hide = false;
+    var failOldPage2 = true;
+    var oldPage2Calls = 0;
+    final oldRetryGate = Completer<BrowsePageChunk>();
+    final container = ProviderContainer(
+      overrides: [
+        usesTmdbProvider.overrideWithValue(true),
+        browseChunkFetchProvider.overrideWithValue((q, page, maxScanPages) async {
+          if (page == 1) {
+            return (
+              items: [showItem(hide ? 'tt_new_1' : 'tt_old_1')],
+              nextPage: 2,
+              filteredOut: hide ? 1 : 0,
+              scannedPages: 1,
+              rawIds: [hide ? 'tt_new_1' : 'tt_old_1'],
+            );
+          }
+          if (!hide) {
+            oldPage2Calls++;
+            if (failOldPage2) {
+              failOldPage2 = false;
+              throw StateError('transient');
+            }
+            return oldRetryGate.future;
+          }
+          return (
+            items: [showItem('tt_new_2')],
+            nextPage: null,
+            filteredOut: 0,
+            scannedPages: 1,
+            rawIds: const ['tt_new_2'],
+          );
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(browseProvider(_showsBrowse), (_, _) {});
+    addTearDown(sub.close);
+
+    await container.read(browseProvider(_showsBrowse).future);
+    // Page 2 fails once: keeps tt_old_1 and nextPage 2.
+    await container.read(browseProvider(_showsBrowse).notifier).loadMore();
+    expect(oldPage2Calls, 1);
+    expect(container.read(browseProvider(_showsBrowse)).requireValue.nextPage, 2);
+
+    // Automatic loadMore must NOT fire a retry storm after a pagination failure.
+    await container.read(browseProvider(_showsBrowse).notifier).loadMore();
+    expect(oldPage2Calls, 1, reason: 'automatic loadMore must not retry-storm after failure');
+
+    // Manual retry starts; a second concurrent manual retry while running is coalesced.
+    final pendingRetry = container.read(browseProvider(_showsBrowse).notifier).loadMoreManually();
+    await container.read(browseProvider(_showsBrowse).notifier).loadMoreManually();
+    expect(oldPage2Calls, 2, reason: 'concurrent retry while running must be coalesced');
+
+    // Filter changes while manual retry is pending, and the new filter loads page 1 + page 2.
+    hide = true;
+    container.read(seriesFilterRevisionProvider.notifier).bump();
+    await container.read(browseProvider(_showsBrowse).future);
+    await container.read(browseProvider(_showsBrowse).notifier).loadMore();
+    expect(
+      container.read(browseProvider(_showsBrowse)).requireValue.items.cast<ShowItem>().map((s) => s.imdbId),
+      ['tt_new_1', 'tt_new_2'],
+    );
+
+    // Stale manual retry completes AFTER the newer successful request: must be ignored.
+    oldRetryGate.complete((
+      items: [showItem('tt_stale_retry')],
+      nextPage: null,
+      filteredOut: 0,
+      scannedPages: 1,
+      rawIds: const ['tt_stale_retry'],
+    ));
+    await pendingRetry;
+    expect(
+      container.read(browseProvider(_showsBrowse)).requireValue.items.cast<ShowItem>().map((s) => s.imdbId),
+      ['tt_new_1', 'tt_new_2'],
+    );
+  });
+
+  testWidgets('DesktopBrowseScreen hides obsolete results on failed refresh and recovers from short-grid pagination failure', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 900);
+    addTearDown(tester.view.reset);
+
+    var hide = false;
+    var failPage1 = false;
+    Completer<BrowsePageChunk>? pendingPage1;
+    var page2Calls = 0;
+    var failPage2Once = true;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          usesTmdbProvider.overrideWithValue(true),
+          libraryProvider.overrideWith(_EmptyLibrary.new),
+          genresProvider.overrideWith((ref, kind) async => const []),
+          yearsProvider.overrideWith((ref, kind) async => const []),
+          studiosProvider.overrideWith((ref, kind) async => const []),
+          browseChunkFetchProvider.overrideWithValue((q, page, maxScanPages) async {
+            if (page == 1) {
+              if (pendingPage1 case final gate?) return gate.future;
+              if (failPage1) throw Exception('offline');
+              if (!hide) {
+                return (
+                  items: [showItem('tt_anime', 'OldAnime')],
+                  nextPage: null,
+                  filteredOut: 0,
+                  scannedPages: 1,
+                  rawIds: const ['tt_anime'],
+                );
+              }
+              return (
+                items: [showItem('tt_live_1', 'LiveShow 1')],
+                nextPage: 2,
+                filteredOut: 1,
+                scannedPages: 1,
+                rawIds: const ['tt_anime', 'tt_live_1'],
+              );
+            }
+            page2Calls++;
+            if (failPage2Once) {
+              failPage2Once = false;
+              throw StateError('transient');
+            }
+            return (
+              items: [showItem('tt_live_2', 'LiveShow 2')],
+              nextPage: null,
+              filteredOut: 0,
+              scannedPages: 1,
+              rawIds: const ['tt_live_2'],
+            );
+          }),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: phoenixTheme(),
+          home: const Scaffold(body: DesktopBrowseScreen(kind: BrowseKind.shows)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('OldAnime'), findsOneWidget);
+
+    // Enable Hide anime while offline: OldAnime must disappear and Retry must show.
+    final container = ProviderScope.containerOf(tester.element(find.byType(DesktopBrowseScreen)), listen: false);
+    hide = true;
+    failPage1 = true;
+    container.read(seriesFilterRevisionProvider.notifier).bump();
+    await tester.pumpAndSettle();
+    expect(find.text('OldAnime'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+
+    // Tap Retry while response is pending: must show loading and NEVER flash OldAnime back.
+    final retryGate = Completer<BrowsePageChunk>();
+    failPage1 = false;
+    pendingPage1 = retryGate;
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(find.text('OldAnime'), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    // Complete Retry: page 1 succeeds, auto page 2 fails once -> footer Retry appears.
+    pendingPage1 = null;
+    retryGate.complete((
+      items: [showItem('tt_live_1', 'LiveShow 1')],
+      nextPage: 2,
+      filteredOut: 1,
+      scannedPages: 1,
+      rawIds: const ['tt_anime', 'tt_live_1'],
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('LiveShow 1'), findsOneWidget);
+    expect(page2Calls, 1);
+    expect(find.text('Retry'), findsOneWidget, reason: 'short desktop grid must expose Retry after pagination failure');
+
+    // Tap pagination Retry: appends LiveShow 2 cleanly.
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(page2Calls, 2);
+    expect(find.text('LiveShow 2'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+
+    // Same-config refresh must keep showing current results without flickering to a spinner.
+    final sameConfigGate = Completer<BrowsePageChunk>();
+    pendingPage1 = sameConfigGate;
+    container.invalidate(browseProvider(_showsBrowse));
+    await tester.pump();
+    expect(find.text('LiveShow 1'), findsOneWidget);
+    expect(find.text('LiveShow 2'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    pendingPage1 = null;
+    sameConfigGate.complete((
+      items: [showItem('tt_live_1', 'LiveShow 1'), showItem('tt_live_2', 'LiveShow 2')],
+      nextPage: null,
+      filteredOut: 1,
+      scannedPages: 1,
+      rawIds: const ['tt_anime', 'tt_live_1', 'tt_live_2'],
+    ));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('MobileBrowseScreen hides obsolete results on failed refresh and recovers from short-grid pagination failure', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(393, 852);
+    addTearDown(tester.view.reset);
+
+    var hide = false;
+    var failPage1 = false;
+    var page2Calls = 0;
+    var failPage2Once = true;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          usesTmdbProvider.overrideWithValue(true),
+          libraryProvider.overrideWith(_EmptyLibrary.new),
+          genresProvider.overrideWith((ref, kind) async => const []),
+          yearsProvider.overrideWith((ref, kind) async => const []),
+          studiosProvider.overrideWith((ref, kind) async => const []),
+          browseChunkFetchProvider.overrideWithValue((q, page, maxScanPages) async {
+            if (page == 1) {
+              if (failPage1) throw Exception('offline');
+              if (!hide) {
+                return (
+                  items: [showItem('tt_anime', 'OldAnime')],
+                  nextPage: null,
+                  filteredOut: 0,
+                  scannedPages: 1,
+                  rawIds: const ['tt_anime'],
+                );
+              }
+              return (
+                items: [showItem('tt_live_1', 'LiveShow 1')],
+                nextPage: 2,
+                filteredOut: 1,
+                scannedPages: 1,
+                rawIds: const ['tt_anime', 'tt_live_1'],
+              );
+            }
+            page2Calls++;
+            if (failPage2Once) {
+              failPage2Once = false;
+              throw StateError('transient');
+            }
+            return (
+              items: [showItem('tt_live_2', 'LiveShow 2')],
+              nextPage: null,
+              filteredOut: 0,
+              scannedPages: 1,
+              rawIds: const ['tt_live_2'],
+            );
+          }),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: phoenixTheme(),
+          home: const Scaffold(body: MobileBrowseScreen(kind: BrowseKind.shows)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('OldAnime'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(MobileBrowseScreen)), listen: false);
+    hide = true;
+    failPage1 = true;
+    container.read(seriesFilterRevisionProvider.notifier).bump();
+    await tester.pumpAndSettle();
+    expect(find.text('OldAnime'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+
+    failPage1 = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.text('LiveShow 1'), findsOneWidget);
+    expect(page2Calls, 1);
+    expect(find.text('Retry'), findsOneWidget, reason: 'short mobile grid must expose Retry after pagination failure');
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(page2Calls, 2);
+    expect(find.text('LiveShow 2'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+  });
+}
+
+class _EmptyLibrary extends LibraryNotifier {
+  @override
+  LibraryState build() => const LibraryState();
 }
 
 class _MutableBool {

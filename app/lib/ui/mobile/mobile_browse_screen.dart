@@ -163,7 +163,9 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     final tmdb = ref.watch(usesTmdbProvider);
     final query = filter.toQuery(widget.kind, tmdb: tmdb);
     final sort = filter.sortFor(tmdb: tmdb);
-    final page = ref.watch(browseProvider(query));
+    final config = watchBrowseConfig(ref, query);
+    final page = resolveBrowsePage(ref.watch(browseProvider(query)), config);
+    final activePage = page.whenOrNull(data: (p) => p);
     final genres = ref.watch(genresProvider(widget.kind)).value ?? const <GenreItem>[];
     final years = ref.watch(yearsProvider(widget.kind)).value ?? const <String>[];
     // TMDB: null is All years. Legacy's Newest shows one year: the picked
@@ -173,7 +175,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     final studioName = studioNameOf(query.studio, studios);
     final l = context.l10n;
     final title = widget.kind == BrowseKind.movies ? l.navMovies : l.navSeries;
-    final first = page.value?.items.firstOrNull;
+    final first = activePage?.items.firstOrNull;
 
     // The grid scrolls under the header, which frosts over it.
     return MobileGlassHeaderPage(
@@ -290,8 +292,8 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                   icon: Icons.search_off_rounded,
                   title: l.nothingFound,
                   message: l.nothingFoundHint,
-                  actionLabel: p.pausedAfterFiltered && p.hasMore ? l.browseLoadMore : null,
-                  onAction: p.pausedAfterFiltered && p.hasMore
+                  actionLabel: p.needsManualLoadMore ? (p.loadMoreFailed ? l.retry : l.browseLoadMore) : null,
+                  onAction: p.needsManualLoadMore
                       ? () => ref.read(browseProvider(query).notifier).loadMoreManually()
                       : null,
                 ),
@@ -307,7 +309,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                         kMobilePagePadding,
                         headerHeight,
                         kMobilePagePadding,
-                        p.pausedAfterFiltered && p.hasMore ? 16 : mobileDockClearance(context),
+                        p.needsManualLoadMore ? 16 : mobileDockClearance(context),
                       ),
                       sliver: SliverGrid.builder(
                         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
@@ -320,15 +322,15 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                         itemBuilder: (context, i) => buildMobilePosterTile(context, p.items[i]),
                       ),
                     ),
-                    if (p.pausedAfterFiltered && p.hasMore)
+                    if (p.needsManualLoadMore)
                       SliverToBoxAdapter(
                         child: Padding(
                           padding: EdgeInsets.only(bottom: mobileDockClearance(context)),
                           child: Center(
                             child: MobilePillButton(
-                              icon: Icons.expand_more_rounded,
+                              icon: p.loadMoreFailed ? Icons.refresh_rounded : Icons.expand_more_rounded,
                               iconColor: PhoenixColors.accent,
-                              label: l.browseLoadMore,
+                              label: p.loadMoreFailed ? l.retry : l.browseLoadMore,
                               onTap: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
                             ),
                           ),

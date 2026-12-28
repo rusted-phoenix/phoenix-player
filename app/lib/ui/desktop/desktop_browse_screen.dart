@@ -133,7 +133,9 @@ class DesktopBrowseScreen extends ConsumerWidget {
     final filter = ref.watch(browseFilterProvider(kind));
     final tmdb = ref.watch(usesTmdbProvider);
     final query = filter.toQuery(kind, tmdb: tmdb);
-    final page = ref.watch(browseProvider(query));
+    final config = watchBrowseConfig(ref, query);
+    final page = resolveBrowsePage(ref.watch(browseProvider(query)), config);
+    final activePage = page.whenOrNull(data: (p) => p);
 
     final l = context.l10n;
     final kicker = kind == BrowseKind.movies ? l.navMovies : l.navSeries;
@@ -150,7 +152,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
     final heading = browseHeading(l, filter, tmdb: tmdb, year: year, studioName: studioName);
     final filterNotifier = ref.read(browseFilterProvider(kind).notifier);
     final tab = kind == BrowseKind.movies ? '/movies' : '/shows';
-    final first = page.value?.items.firstOrNull;
+    final first = activePage?.items.firstOrNull;
 
     // The heading, menus and genre chips stay whatever the list shows, so an
     // empty result (a studio with no film in a genre) or an error never leaves
@@ -191,11 +193,11 @@ class DesktopBrowseScreen extends ConsumerWidget {
                   l.nothingFoundHint,
                   style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.body),
                 ),
-                if (p.pausedAfterFiltered && p.hasMore) ...[
+                if (p.needsManualLoadMore) ...[
                   const SizedBox(height: 16),
                   PhoenixGoldButton(
-                    label: l.browseLoadMore,
-                    icon: Icons.expand_more_rounded,
+                    label: p.loadMoreFailed ? l.retry : l.browseLoadMore,
+                    icon: p.loadMoreFailed ? Icons.refresh_rounded : Icons.expand_more_rounded,
                     onPressed: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
                   ),
                 ],
@@ -203,11 +205,9 @@ class DesktopBrowseScreen extends ConsumerWidget {
             )
           : null,
     );
-    final items = page.value?.items ?? const <Object>[];
-    final showLoadMoreFooter = page.value != null &&
-        items.isNotEmpty &&
-        page.value!.pausedAfterFiltered &&
-        page.value!.hasMore;
+    final items = activePage?.items ?? const <Object>[];
+    final showLoadMoreFooter = activePage != null && items.isNotEmpty && activePage.needsManualLoadMore;
+    final loadMoreFailed = activePage?.loadMoreFailed ?? false;
 
     final scroll = CustomScrollView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
@@ -338,8 +338,8 @@ class DesktopBrowseScreen extends ConsumerWidget {
                 padding: const EdgeInsets.only(bottom: 48),
                 child: Center(
                   child: PhoenixGoldButton(
-                    label: l.browseLoadMore,
-                    icon: Icons.expand_more_rounded,
+                    label: loadMoreFailed ? l.retry : l.browseLoadMore,
+                    icon: loadMoreFailed ? Icons.refresh_rounded : Icons.expand_more_rounded,
                     onPressed: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
                   ),
                 ),

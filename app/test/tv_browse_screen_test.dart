@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/features/browse/application/metadata_source.dart';
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
@@ -494,4 +495,276 @@ void main() {
     await finishTv(tester);
     expect(focus, 'tv-title-1');
   });
+
+  testWidgets('failed first-page refresh after enabling Hide anime shows Retry instead of stale anime and recovers', (
+    tester,
+  ) async {
+    var hide = false;
+    var fail = false;
+    await pumpTvApp(
+      tester,
+      useRealBrowse: true,
+      path: '/shows',
+      extra: [
+        browseChunkFetchProvider.overrideWithValue((q, page, maxScanPages) async {
+          if (fail) throw Exception('offline');
+          if (!hide) {
+            return (
+              items: [const ShowItem(imdbId: 'tt_anime', title: 'OldAnime', synopsis: '', numSeasons: 1)],
+              nextPage: null,
+              filteredOut: 0,
+              scannedPages: 1,
+              rawIds: const ['tt_anime'],
+            );
+          }
+          if (page == 1) {
+            return (
+              items: [const ShowItem(imdbId: 'tt_live_1', title: 'LiveShow 1', synopsis: '', numSeasons: 1)],
+              nextPage: 2,
+              filteredOut: 1,
+              scannedPages: 1,
+              rawIds: const ['tt_anime', 'tt_live_1'],
+            );
+          }
+          return (
+            items: [const ShowItem(imdbId: 'tt_live_2', title: 'LiveShow 2', synopsis: '', numSeasons: 1)],
+            nextPage: null,
+            filteredOut: 0,
+            scannedPages: 1,
+            rawIds: const ['tt_live_2'],
+          );
+        }),
+      ],
+    );
+
+    expect(find.text('OldAnime'), findsWidgets);
+    expect(tvFocusLabel(), 'tv-title-0');
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(TvBrowseScreen)), listen: false);
+    hide = true;
+    fail = true;
+    container.read(seriesFilterRevisionProvider.notifier).bump();
+    await settleTv(tester);
+
+    expect(find.text('OldAnime'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(tvFocusLabel(), 'tv-retry');
+
+    // Remote focus moves cleanly between Retry and Filters.
+    await pressTv(tester, remoteUp);
+    expect(tvFocusLabel(), 'tv-filters');
+    await pressTv(tester, remoteDown);
+    expect(tvFocusLabel(), 'tv-retry');
+
+    // Network recovers: Retry loads the latest filtered results and resumes pagination.
+    fail = false;
+    await pressTv(tester, remoteOk);
+    await settleTv(tester);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('OldAnime'), findsNothing);
+    expect(find.text('LiveShow 1'), findsWidgets);
+    expect(tvFocusLabel(), 'tv-title-0');
+
+    await pressTv(tester, remoteRight);
+    expect(tvFocusLabel(), 'tv-title-1');
+    expect(find.text('LiveShow 2'), findsWidgets);
+    await finishTv(tester);
+  });
+
+  testWidgets('failed refresh after disabling Hide anime or switching provider shows Retry and recovers', (tester) async {
+    final tmdbBox = _TvMutableBool(true);
+    var hide = true;
+    var fail = false;
+    await pumpTvApp(
+      tester,
+      useRealBrowse: true,
+      path: '/shows',
+      tmdbOverride: usesTmdbProvider.overrideWith((ref) => ref.watch(_tvTmdbProvider(tmdbBox))),
+      extra: [
+        browseChunkFetchProvider.overrideWithValue((q, page, maxScanPages) async {
+          if (fail) throw Exception('offline');
+          final prefix = tmdbBox.value ? (hide ? 'TmdbFiltered' : 'TmdbAll') : 'LegacyAll';
+          return (
+            items: [ShowItem(imdbId: 'tt_$prefix', title: prefix, synopsis: '', numSeasons: 1)],
+            nextPage: null,
+            filteredOut: 0,
+            scannedPages: 1,
+            rawIds: ['tt_$prefix'],
+          );
+        }),
+      ],
+    );
+
+    expect(find.text('TmdbFiltered'), findsWidgets);
+    final container = ProviderScope.containerOf(tester.element(find.byType(TvBrowseScreen)), listen: false);
+
+    // Disable Hide anime while offline.
+    hide = false;
+    fail = true;
+    container.read(seriesFilterRevisionProvider.notifier).bump();
+    await settleTv(tester);
+    expect(find.text('TmdbFiltered'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(tvFocusLabel(), 'tv-retry');
+
+    fail = false;
+    await pressTv(tester, remoteOk);
+    await settleTv(tester);
+    expect(find.text('TmdbAll'), findsWidgets);
+    expect(tvFocusLabel(), 'tv-title-0');
+
+    // Switch metadata provider TMDB -> Legacy while offline.
+    fail = true;
+    tmdbBox.set(container, false);
+    await settleTv(tester);
+    expect(find.text('TmdbAll'), findsNothing);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(tvFocusLabel(), 'tv-retry');
+
+    fail = false;
+    await pressTv(tester, remoteOk);
+    await settleTv(tester);
+    expect(find.text('LegacyAll'), findsWidgets);
+    expect(tvFocusLabel(), 'tv-title-0');
+    await finishTv(tester);
+  });
+
+  testWidgets('short TV series grid recovers from transient and repeated pagination failures without retry storm', (
+    tester,
+  ) async {
+    var page2Attempts = 0;
+    var failPage2Count = 2;
+    await pumpTvApp(
+      tester,
+      useRealBrowse: true,
+      path: '/shows',
+      extra: [
+        browseChunkFetchProvider.overrideWithValue((q, page, maxScanPages) async {
+          if (page == 1) {
+            return (
+              items: [const ShowItem(imdbId: 'tt1', title: 'Show 1', synopsis: '', numSeasons: 1)],
+              nextPage: 2,
+              filteredOut: 1,
+              scannedPages: 1,
+              rawIds: const ['tt1', 'tt_anime'],
+            );
+          }
+          if (page == 2) {
+            page2Attempts++;
+            if (failPage2Count > 0) {
+              failPage2Count--;
+              throw StateError('transient');
+            }
+            return (
+              items: [const ShowItem(imdbId: 'tt2', title: 'Show 2', synopsis: '', numSeasons: 1)],
+              nextPage: 3,
+              filteredOut: 0,
+              scannedPages: 1,
+              rawIds: const ['tt2'],
+            );
+          }
+          return (
+            items: [const ShowItem(imdbId: 'tt3', title: 'Show 3', synopsis: '', numSeasons: 1)],
+            nextPage: null,
+            filteredOut: 0,
+            scannedPages: 1,
+            rawIds: const ['tt3'],
+          );
+        }),
+      ],
+    );
+
+    // Automatic page-2 failed once; no retry storm over simulated elapsed time.
+    await tester.pump(const Duration(seconds: 60));
+    await settleTv(tester);
+    expect(page2Attempts, 1);
+    expect(find.text('Show 1'), findsWidgets);
+    expect(find.text('Retry'), findsOneWidget);
+    expect(tvFocusLabel(), 'tv-title-0');
+
+    // Navigate to Retry tile and activate: second failure stays recoverable.
+    await pressTv(tester, remoteRight);
+    expect(tvFocusLabel(), 'tv-title-1');
+    await pressTv(tester, remoteOk);
+    await settleTv(tester);
+    expect(page2Attempts, 2);
+    expect(find.text('Retry'), findsWidgets);
+    expect(tvFocusLabel(), 'tv-title-1');
+
+    // Third attempt succeeds, appends Show 2 without duplicates, and auto-resumes page 3 (Show 3).
+    await pressTv(tester, remoteOk);
+    await settleTv(tester);
+    expect(page2Attempts, 3);
+    expect(find.text('Retry'), findsNothing);
+    expect(tvFocusLabel(), 'tv-title-1');
+    expect(find.text('Show 2'), findsWidgets);
+    await pressTv(tester, remoteRight);
+    expect(tvFocusLabel(), 'tv-title-2');
+    expect(find.text('Show 3'), findsWidgets);
+    await finishTv(tester);
+  });
+
+  testWidgets('scrollable TV series grid recovers from pagination failure when Hide anime is disabled', (tester) async {
+    var page2Attempts = 0;
+    var failPage2 = true;
+    await pumpTvApp(
+      tester,
+      useRealBrowse: true,
+      path: '/shows',
+      extra: [
+        browseChunkFetchProvider.overrideWithValue((q, page, maxScanPages) async {
+          if (page == 1) {
+            return (
+              items: [
+                for (var i = 0; i < 18; i++) ShowItem(imdbId: 'tt_p1_$i', title: 'Series $i', synopsis: '', numSeasons: 1),
+              ],
+              nextPage: 2,
+              filteredOut: 0,
+              scannedPages: 1,
+              rawIds: [for (var i = 0; i < 18; i++) 'tt_p1_$i'],
+            );
+          }
+          page2Attempts++;
+          if (failPage2) throw StateError('offline');
+          return (
+            items: [
+              for (var i = 18; i < 24; i++) ShowItem(imdbId: 'tt_p2_$i', title: 'Series $i', synopsis: '', numSeasons: 1),
+            ],
+            nextPage: null,
+            filteredOut: 0,
+            scannedPages: 1,
+            rawIds: [for (var i = 18; i < 24; i++) 'tt_p2_$i'],
+          );
+        }),
+      ],
+    );
+
+    // Move down to the last row (index 18 is the Retry tile after 18 items).
+    await pressTv(tester, remoteDown, 3);
+    await settleTv(tester);
+    expect(page2Attempts, 1);
+    expect(tvFocusLabel(), 'tv-title-18');
+    expect(find.text('Retry'), findsWidgets);
+
+    // Network recovers: activating Retry loads Series 18..23 without losing Series 0..17.
+    failPage2 = false;
+    await pressTv(tester, remoteOk);
+    await settleTv(tester);
+    expect(page2Attempts, 2);
+    expect(find.text('Retry'), findsNothing);
+    expect(tvFocusLabel(), 'tv-title-18');
+    expect(find.text('Series 18'), findsWidgets);
+    await finishTv(tester);
+  });
 }
+
+class _TvMutableBool {
+  _TvMutableBool(this.value);
+  bool value;
+  void set(ProviderContainer container, bool next) {
+    value = next;
+    container.invalidate(_tvTmdbProvider(this));
+  }
+}
+
+final _tvTmdbProvider = Provider.family<bool, _TvMutableBool>((ref, box) => box.value);

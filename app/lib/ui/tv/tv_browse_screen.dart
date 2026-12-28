@@ -44,22 +44,25 @@ class _TvBrowseScreenState extends ConsumerState<TvBrowseScreen> {
     final filter = ref.watch(browseFilterProvider(kind));
     final tmdb = ref.watch(usesTmdbProvider);
     final query = filter.toQuery(kind, tmdb: tmdb);
-    final page = ref.watch(browseProvider(query));
+    final config = watchBrowseConfig(ref, query);
+    final page = resolveBrowsePage(ref.watch(browseProvider(query)), config);
+    final activePage = page.whenOrNull(data: (p) => p);
     final years = ref.watch(yearsProvider(kind)).value ?? const <String>[];
     final studios = tmdb ? ref.watch(studiosProvider(kind)).value ?? const <StudioItem>[] : const <StudioItem>[];
-    final items = page.value?.items ?? const <Object>[];
-    final pausedMore = page.value != null && page.value!.pausedAfterFiltered && page.value!.hasMore;
+    final items = activePage?.items ?? const <Object>[];
+    final needsManualMore = activePage != null && activePage.needsManualLoadMore;
+    final loadMoreFailed = activePage?.loadMoreFailed ?? false;
 
     return TvTitlePage(
-      list: query,
+      list: (query, config),
       paginationKey: page,
       sections: [
         TvTitleSection(
           items: items,
-          tile: items.isNotEmpty && pausedMore
+          tile: items.isNotEmpty && needsManualMore
               ? TvTitleTile(
-                  icon: Icons.expand_more_rounded,
-                  label: l.browseLoadMore,
+                  icon: loadMoreFailed ? Icons.refresh_rounded : Icons.expand_more_rounded,
+                  label: loadMoreFailed ? l.retry : l.browseLoadMore,
                   onPressed: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
                 )
               : null,
@@ -91,30 +94,31 @@ class _TvBrowseScreenState extends ConsumerState<TvBrowseScreen> {
             focusNode: _retryNode,
             icon: Icons.refresh_rounded,
             label: l.retry,
-            onPressed: () => ref.invalidate(browseProvider(query)),
+            onPressed: () {
+              _retryNode.unfocus();
+              ref.invalidate(browseProvider(query));
+            },
           ),
         ),
         data: (p) => TvListMessage.text(
           icon: Icons.search_off_rounded,
           title: l.nothingFound,
           hint: l.nothingFoundHint,
-          button: p.pausedAfterFiltered && p.hasMore
+          button: p.needsManualLoadMore
               ? TvButton(
                   focusNode: _loadMoreNode,
-                  icon: Icons.expand_more_rounded,
-                  label: l.browseLoadMore,
+                  icon: p.loadMoreFailed ? Icons.refresh_rounded : Icons.expand_more_rounded,
+                  label: p.loadMoreFailed ? l.retry : l.browseLoadMore,
                   onPressed: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
                 )
               : null,
         ),
       ),
-      emptyFocus: page.isLoading
-          ? null
-          : page.hasError
-          ? _retryNode
-          : pausedMore
-          ? _loadMoreNode
-          : _filtersNode,
+      emptyFocus: page.when(
+        loading: () => null,
+        error: (_, _) => _retryNode,
+        data: (p) => p.needsManualLoadMore ? _loadMoreNode : _filtersNode,
+      ),
       onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
       onOpen: (item) => context.push(item is MovieItem ? '/movie' : '/show', extra: item),
       onActions: (item) => showTvTitleActions(

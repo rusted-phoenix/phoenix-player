@@ -79,6 +79,7 @@ Future<GoRouter> pumpTvApp(
   bool useRealBrowse = false,
   String path = '/movies',
   bool tmdb = true,
+  Override? tmdbOverride,
   Locale locale = const Locale('en'),
   LibraryState library = const LibraryState(),
   Future<Object> Function(TitleKey key)? details,
@@ -110,7 +111,7 @@ Future<GoRouter> pumpTvApp(
         movieSourcesProvider.overrideWith((ref, id) async => emptySourceResults),
         similarMoviesProvider.overrideWith((ref, id) async => const []),
         cachedTorrentHashesProvider.overrideWith((ref) async => const <String>{}),
-        usesTmdbProvider.overrideWithValue(tmdb),
+        tmdbOverride ?? usesTmdbProvider.overrideWithValue(tmdb),
         yearsProvider.overrideWith(
           (ref, kind) async => tmdb ? const ['2026', '2025', '1980s'] : const ['2026', '2025'],
         ),
