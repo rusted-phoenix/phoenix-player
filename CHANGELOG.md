@@ -46,6 +46,7 @@ also its release notes on GitHub.
 - Double-clicking a heart or eye button in Favorites, Watched or Rediscover no longer removes or marks a second title that shares the same name and missing or identical artwork.
 - Quickly switching between episodes or sources and returning to the first one no longer starts playback as if you had double-clicked it.
 - Double-clicking buttons that shrink or close a sheet, dialog or filter chip no longer presses the button that slides underneath, opens the player twice, closes the page behind it or stacks confirmation dialogs.
+- Removing or pausing a download now updates the Downloads list right away and ignores repeat clicks or older list refreshes until the updated list arrives.
 - Windows and macOS: a double-click on something that goes away no longer takes the next one with it. On the trash can of a download it deleted two downloads with their files. The heart in Favorites, the eye in Watched and Rediscover, the **✕** in Continue Watching and the one of an addon did the same.
 - Windows and macOS: Phoenix follows the double-click speed you set in the system, also for playing an episode or a source with a double-click.
 - An episode whose sources take a while no longer starts by itself over what you opened meanwhile, such as the search, or when you come back later. A movie from Favorites, Watched or Continue Watching no longer opens over what you did meanwhile, or twice.
