@@ -195,12 +195,19 @@ class MobilePillButton extends StatelessWidget {
               children: [
                 Icon(icon, size: 17, color: iconColor),
                 const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                    fontSize: PhoenixType.body,
+                Flexible(
+                  // Like the page's title beside it: smaller rather than cut.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: PhoenixType.body,
+                      ),
+                    ),
                   ),
                 ),
               ],

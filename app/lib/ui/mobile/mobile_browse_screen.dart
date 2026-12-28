@@ -12,6 +12,7 @@ import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart'
     show BrowseEndListener, browseFanartOf, browsePosterOf, openLibraryEntry;
 import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_text_measure.dart';
 import '../theme/phoenix_theme.dart';
@@ -35,6 +36,9 @@ class MobileBrowseScreen extends ConsumerStatefulWidget {
 class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
   /// What the check mark of the chosen row takes from its text.
   static const _checkRoom = 40.0;
+
+  /// The least width for the page's title beside the sort button, at the normal text size.
+  static const _titleRoom = 48.0;
 
   /// A choice as a bottom sheet (thumb-reachable, matches the other sheets).
   /// Answers null when dismissed.
@@ -182,19 +186,28 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
-            child: Row(
-              children: [
-                Expanded(child: MobilePageTitle(title)),
-                const SizedBox(width: 12),
-                MobilePillButton(
-                  icon: Icons.sort_rounded,
-                  iconColor: PhoenixColors.accent,
-                  label: sortLabel(l, sort, tmdb: tmdb),
-                  onTap: () => _pickSort(sort, tmdb: tmdb),
-                ),
-                const SizedBox(width: 8),
-                const MobileSettingsButton(),
-              ],
+            // With large text the buttons go below the title, which would be tiny beside them.
+            child: PhoenixBesideOrBelow(
+              name: MobilePageTitle(title),
+              nameWidth: MediaQuery.textScalerOf(context).scale(_titleRoom),
+              gap: 12,
+              gapBelow: 8,
+              belowAtEnd: true,
+              actions: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: MobilePillButton(
+                      icon: Icons.sort_rounded,
+                      iconColor: PhoenixColors.accent,
+                      label: sortLabel(l, sort, tmdb: tmdb),
+                      onTap: () => _pickSort(sort, tmdb: tmdb),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const MobileSettingsButton(),
+                ],
+              ),
             ),
           ),
           // Legacy's Newest takes a year instead of a genre (a year is required: no "All").
@@ -261,13 +274,13 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
           padding: EdgeInsets.only(top: headerHeight),
           child: const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
         ),
-        error: (e, _) => Padding(
-          padding: EdgeInsets.only(top: headerHeight),
+        error: (e, _) => MobilePageMessage(
+          headerHeight: headerHeight,
           child: MobileLoadError(error: e, onRetry: () => ref.invalidate(browseProvider(query))),
         ),
         data: (p) => p.items.isEmpty
-            ? Padding(
-                padding: EdgeInsets.only(top: headerHeight),
+            ? MobilePageMessage(
+                headerHeight: headerHeight,
                 child: MobileStateMessage(
                   icon: Icons.search_off_rounded,
                   title: l.nothingFound,
@@ -397,8 +410,8 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
         ],
       ),
       body: (context, headerHeight) => entries.isEmpty
-          ? Padding(
-              padding: EdgeInsets.only(top: headerHeight),
+          ? MobilePageMessage(
+              headerHeight: headerHeight,
               child: MobileStateMessage(
                 icon: _watched ? Icons.visibility_outlined : Icons.favorite_border_rounded,
                 title: _watched

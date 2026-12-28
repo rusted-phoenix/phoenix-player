@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/phoenix_frost_backdrop.dart';
 import '../theme/phoenix_glass.dart';
+import 'mobile_shell.dart' show kMobileDockHeight, mobileDockBottom;
 
 /// A phone tab page whose list scrolls under its header (title, search,
 /// filters) instead of being cut off at the header's bottom edge.
@@ -100,6 +103,63 @@ class _MobileGlassHeaderPageState extends State<MobileGlassHeaderPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// What a [MobileGlassHeaderPage] shows instead of a list (nothing here, can't load), in the middle
+/// below the header. With large text or on a short screen it moves up to stay clear of the dock,
+/// and scrolls when it is taller than the room there is.
+class MobilePageMessage extends StatelessWidget {
+  const MobilePageMessage({super.key, required this.headerHeight, required this.child});
+
+  final double headerHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        padding: EdgeInsets.only(top: headerHeight),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: math.max(0, box.maxHeight - headerHeight)),
+          child: _CenteredAbove(free: mobileDockBottom(context) + kMobileDockHeight, child: child),
+        ),
+      ),
+    );
+  }
+}
+
+/// Centers its child, but always leaves [free] below it.
+class _CenteredAbove extends SingleChildRenderObjectWidget {
+  const _CenteredAbove({required this.free, required super.child});
+
+  final double free;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderCenteredAbove(free);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderCenteredAbove renderObject) => renderObject.free = free;
+}
+
+class _RenderCenteredAbove extends RenderShiftedBox {
+  _RenderCenteredAbove(this._free) : super(null);
+
+  double _free;
+  set free(double value) {
+    if (value == _free) return;
+    _free = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child!..layout(constraints.loosen(), parentUsesSize: true);
+    size = constraints.constrain(Size(constraints.maxWidth, child.size.height + _free));
+    (child.parentData! as BoxParentData).offset = Offset(
+      (size.width - child.size.width) / 2,
+      math.min((size.height - child.size.height) / 2, size.height - _free - child.size.height),
     );
   }
 }

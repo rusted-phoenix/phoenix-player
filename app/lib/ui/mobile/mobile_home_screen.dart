@@ -56,8 +56,8 @@ class MobileHomeScreen extends ConsumerWidget {
           padding: EdgeInsets.only(top: headerHeight),
           child: const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
         ),
-        error: (e, _) => Padding(
-          padding: EdgeInsets.only(top: headerHeight),
+        error: (e, _) => MobilePageMessage(
+          headerHeight: headerHeight,
           child: MetadataSourceDownView(error: e),
         ),
         data: (data) {

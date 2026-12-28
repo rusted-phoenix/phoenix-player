@@ -61,6 +61,8 @@ also its release notes on GitHub.
 - iPhone and Android: the top of a page is clear again when its list gets short or empty, for example after switching from a long Favorites to an empty Watched. It used to stay frosted.
 - macOS: scrolling is less work for the Mac, for the same reason: each glass bar at the top used to blur the whole screen in every frame.
 - iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
+- iPhone and Android: when a page is empty or can't load, such as Home without a network, all of its text and buttons can be reached, also with large text or with the phone on its side. **Retry** could lie behind the bar at the bottom.
+- iPhone and Android with large text: the names **Movies** and **Series** no longer shrink to nothing beside the sort button.
 - iPhone and Android: themes, genres and studios in the search always show their whole name. On small phones and with larger text, long ones ended in "…" or broke in the middle of a word. Where there isn't enough room, **Movies** and **Series** now stand below the name.
 - All platforms: the card that appears when a stream is stuck fits its buttons in every language. In Spanish, French and Italian one of them stuck out of the card.
 - Every text of the app can now be read whole, in every language and also with large text: headings, the descriptions and buttons in Settings, the facts of a source, the episode list, the questions Phoenix asks and the controls while casting. Some were cut off or ended in "…", on small phones and in **Settings** on a TV even at normal size.
