@@ -33,6 +33,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   final _urlCtrl = TextEditingController();
   AddonKind _kind = AddonKind.stremio;
   bool _busy = false;
+  bool _importing = false;
   String? _notice;
   bool _noticeIsError = false;
 
@@ -51,6 +52,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   }
 
   Future<void> _addSource() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _notice = null;
@@ -79,10 +81,17 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   }
 
   Future<void> _openImportDialog() async {
-    final summary = await showDialog<String>(
-      context: context,
-      builder: (_) => const _ImportSourcesDialog(),
-    );
+    if (_importing || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    _importing = true;
+    final String? summary;
+    try {
+      summary = await showDialog<String>(
+        context: context,
+        builder: (_) => const _ImportSourcesDialog(),
+      );
+    } finally {
+      _importing = false;
+    }
     if (summary != null && mounted) _setNotice(summary);
   }
 

@@ -24,6 +24,7 @@ import 'package:phoenix/features/details/presentation/show_details_screen.dart'
 import 'package:phoenix/features/player/presentation/player_screen.dart' show PlayRequest;
 import 'package:phoenix/features/search/application/search_session.dart';
 import 'package:phoenix/features/search/application/search_topics.dart';
+import 'package:phoenix/features/sources/presentation/sources_section.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/search.dart' as search_api;
 import 'package:phoenix/src/rust/api/types.dart';
@@ -737,6 +738,36 @@ void main() {
 
     expect(app.read(browseFilterProvider(BrowseKind.movies)).theme, isNull);
     expect(find.text('A24'), findsNothing, reason: 'sliding Studio menu must not open on second click');
+  });
+
+  testWidgets('SourcesSettingsSection Import JSON does not stack duplicate dialogs', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1440, 1200)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: phoenixTheme(),
+          home: const Scaffold(body: SingleChildScrollView(child: SourcesSettingsSection())),
+        ),
+      ),
+    );
+    await tester.pump();
+    final l = tester.element(find.byType(SourcesSettingsSection)).l10n;
+    final importBtn = tester.widget<OutlinedButton>(
+      find.ancestor(of: find.text(l.importJsonUrl), matching: find.byType(OutlinedButton)),
+    );
+    importBtn.onPressed!();
+    importBtn.onPressed!();
+    await tester.pump();
+
+    expect(find.byType(PhoenixGlassAlert), findsOneWidget);
   });
 }
 

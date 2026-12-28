@@ -129,8 +129,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     if (i == _activeSection || _recApplying || _confirming) return;
     if (_recDraftDirty) {
       _confirming = true;
-      final discard = await confirmDiscardRecommendationDraft(context);
-      _confirming = false;
+      final bool discard;
+      try {
+        discard = await confirmDiscardRecommendationDraft(context);
+      } finally {
+        _confirming = false;
+      }
       if (!discard || !mounted) return;
       ref.read(recommendationEditorProvider.notifier).discard();
     }
@@ -142,8 +146,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     if (_recApplying || _confirming) return;
     if (_recDraftDirty) {
       _confirming = true;
-      final discard = await confirmDiscardRecommendationDraft(context);
-      _confirming = false;
+      final bool discard;
+      try {
+        discard = await confirmDiscardRecommendationDraft(context);
+      } finally {
+        _confirming = false;
+      }
       if (!discard || !mounted) return;
       ref.read(recommendationEditorProvider.notifier).discard();
     }
@@ -220,8 +228,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     if (_clearing || _confirming) return;
     final l = context.l10n;
     _confirming = true;
-    final confirmed = await _confirmClearCache();
-    _confirming = false;
+    final bool confirmed;
+    try {
+      confirmed = await _confirmClearCache();
+    } finally {
+      _confirming = false;
+    }
     if (!confirmed || !mounted) return;
     // Settings may be closed before it is done, `ref` fails then.
     final app = ProviderScope.containerOf(context, listen: false);

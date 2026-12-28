@@ -150,6 +150,7 @@ class RecommendationsSettingsSection extends ConsumerWidget {
       editor.restoreDefaults();
       return;
     }
+    if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => PhoenixGlassAlert(
@@ -183,6 +184,7 @@ class RecommendationsSettingsSection extends ConsumerWidget {
   }
 
   Future<void> _openHistoryEditor(BuildContext context, bool enabled) async {
+    if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
     final narrow = MediaQuery.sizeOf(context).width < 680;
     if (narrow) {
       await showModalBottomSheet<void>(
