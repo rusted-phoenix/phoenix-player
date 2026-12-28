@@ -18,6 +18,8 @@ also its release notes on GitHub.
 
 ### Changed
 
+- **Era** at More or Most gives more weight to release years like the ones you watch. Higher Rating settings and your choice of popular or lesser-known titles also have more influence on personal picks.
+- The recommendation preview follows your Movies or Series settings, shows release years, and counts new and reordered picks across the whole row.
 - What you type is now searched on your device. It goes to TMDB (or Cinemeta) only when you press Enter, or when nothing on your device matches. For this, Phoenix loads a list of well-known titles in the background, about 4 MB the first time.
 - **Show all movies** and **Show all series** now open the rest on the search page itself. Movies and Series no longer have a search of their own.
 

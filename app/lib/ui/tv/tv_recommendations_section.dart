@@ -274,6 +274,7 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
             style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
           )
         else ...[
+          RecPreviewChanges(state: s, picks: picks),
           if (focusedFullReason != null && focusedFullReason.isNotEmpty) ...[
             Text(
               focusedFullReason,
@@ -402,6 +403,7 @@ class _TvPreviewPosterState extends State<_TvPreviewPoster> {
                         ? const SizedBox.expand()
                         : PhoenixCachedPoster(imageUrl: poster),
                   ),
+                  RecPreviewYear(pick: widget.pick),
                   if (deltaLabel != null)
                     Positioned(
                       top: 4,

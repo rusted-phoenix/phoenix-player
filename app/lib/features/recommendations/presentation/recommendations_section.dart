@@ -615,6 +615,55 @@ class _ChoiceRow extends StatelessWidget {
 }
 
 /// Six picks re-ranked with the draft (Home's frozen candidates).
+/// Changes across the full Home row, even when the first six covers stay put.
+class RecPreviewChanges extends StatelessWidget {
+  const RecPreviewChanges({super.key, required this.state, required this.picks});
+
+  final RecEditorState state;
+  final List<RecPreviewPick> picks;
+
+  @override
+  Widget build(BuildContext context) {
+    final changes = state.previewChanges(picks);
+    if (changes == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        context.l10n.recPreviewChanges(picks.length, changes.added, changes.moved),
+        style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
+      ),
+    );
+  }
+}
+
+/// Release year on the poster, below the rank change and clear of long titles.
+class RecPreviewYear extends StatelessWidget {
+  const RecPreviewYear({super.key, required this.pick});
+
+  final RecPreviewPick pick;
+
+  @override
+  Widget build(BuildContext context) {
+    final year = pick.movie?.year ?? pick.show_?.year;
+    if (year == null || year <= 0) return const SizedBox.shrink();
+    return Positioned(
+      bottom: 4,
+      left: 4,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: PhoenixColors.bg.withValues(alpha: 0.85),
+          borderRadius: BorderRadius.circular(PhoenixRadius.xs),
+        ),
+        child: Text(
+          '$year',
+          style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.micro),
+        ),
+      ),
+    );
+  }
+}
+
 class _PreviewPanel extends ConsumerWidget {
   const _PreviewPanel({required this.state, this.compactColumns});
 
@@ -716,6 +765,7 @@ class _PreviewPanel extends ConsumerWidget {
             Text(coverageText, style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.caption)),
           ],
           const SizedBox(height: 12),
+          RecPreviewChanges(state: state, picks: picks),
           if (picks.isEmpty && !state.previewBusy)
             Wrap(
               spacing: 10,
@@ -834,6 +884,7 @@ class _PreviewTile extends StatelessWidget {
                             : PhoenixCachedPoster(imageUrl: poster),
                       ),
                     ),
+                    RecPreviewYear(pick: pick),
                     if (deltaLabel != null)
                       Positioned(
                         top: 6,

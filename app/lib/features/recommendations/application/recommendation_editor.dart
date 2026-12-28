@@ -243,12 +243,27 @@ class RecEditorState {
     return !samePreferences(d, i.saved);
   }
 
+  /// Compare all ranked picks, including the ones below the six visible posters.
+  ({int added, int moved})? previewChanges(List<RecPreviewPick> picks) {
+    if (!dirty || previewBusy || preview == null || preview!.request == 0 || picks.isEmpty) return null;
+    var added = 0, moved = 0;
+    for (var i = 0; i < picks.length; i++) {
+      final old = baselineIds.indexOf(previewPickId(picks[i]));
+      if (old < 0) {
+        added++;
+      } else if (old != i) {
+        moved++;
+      }
+    }
+    return (added: added, moved: moved);
+  }
+
   /// Delta of [imdbId] relative to [baselineIds] when dirty (`null` if unchanged
-  /// or clean; `0` means new in top 6; positive = moved up; negative = moved down).
+  /// or clean; `0` means new in the full list; positive = moved up; negative = moved down).
   int? rankDelta(String imdbId, int currentIndex) {
-    if (!dirty || baselineIds.isEmpty || imdbId.isEmpty) return null;
+    if (!dirty || imdbId.isEmpty) return null;
     final oldIdx = baselineIds.indexOf(imdbId);
-    if (oldIdx < 0 || oldIdx >= 6) return 0; // newly entered top 6
+    if (oldIdx < 0) return 0;
     final diff = oldIdx - currentIndex;
     return diff == 0 ? null : diff;
   }
@@ -363,7 +378,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       final info = _api.settings();
       Future.microtask(() {
         if (_disposed) return;
-        unawaited(_openPreview(false, allowNetwork: false));
+        if (_openEpoch == 0) unawaited(_openPreview(state.previewShows, allowNetwork: false));
         unawaited(_loadHistorySummary(info.saved));
       });
       return RecEditorState(info: info, draft: info.saved);
@@ -383,7 +398,12 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     if (d != null) unawaited(_loadHistorySummary(d));
   }
 
-  void setScope(RecScope scope) => state = state.copyWith(scope: scope);
+  void setScope(RecScope scope) {
+    state = state.copyWith(scope: scope);
+    if (scope != RecScope.shared && state.previewShows != (scope == RecScope.shows)) {
+      unawaited(setPreviewShows(scope == RecScope.shows));
+    }
+  }
 
   /// Sets [signal] to [level] in the current scope (a movies / series scope
   /// starts its own override from the shared values).

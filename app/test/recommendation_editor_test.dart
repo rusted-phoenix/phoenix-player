@@ -126,6 +126,7 @@ class _FakeApi implements RecommendationApi {
         movie: MovieItem(
           imdbId: 'tt9000001',
           title: 'Alpha $id',
+          year: 2018,
           poster: poster,
           synopsis: '',
           genres: const ['Sci-Fi'],
@@ -497,6 +498,56 @@ void main() {
     expect(c.read(recommendationEditorProvider).preview?.handle, 3);
   });
 
+  test('preview counts changes below the first six and distinguishes moves from new picks', () {
+    final api = _FakeApi();
+    final preview = api._preview(1, 1, 'draft');
+    final state = RecEditorState(
+      info: api.settings(),
+      draft: _prefs(shared: withSignal(_std, RecSignal.era, 4)),
+      preview: preview,
+      baselineIds: [for (var i = 1; i <= 9; i++) 'tt900000$i'],
+    );
+    final picks = [
+      for (final n in [1, 2, 3, 4, 5, 6, 9, 8, 0])
+        RecPreviewPick(
+          movie: MovieItem(
+            imdbId: 'tt900000$n',
+            title: 'Film $n',
+            synopsis: '',
+            genres: const [],
+            directors: const [],
+            cast: const [],
+            sources: const [],
+          ),
+          reasonKind: 'genres',
+          reasonValues: const [],
+        ),
+    ];
+    expect(state.previewChanges(picks), (added: 1, moved: 1));
+    expect(state.rankDelta('tt9000009', 0), 8);
+    expect(state.rankDelta('tt9000000', 0), 0);
+    expect(state.copyWith(previewBusy: true).previewChanges(picks), isNull);
+    expect(state.copyWith(draft: _prefs()).previewChanges(picks), isNull);
+  });
+
+  test('changing the edit scope previews the corresponding picks from cache', () async {
+    final (c, api) = _container();
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    editor.setScope(RecScope.shows);
+    editor.setLevel(RecSignal.era, 4);
+    await _settle();
+    expect(c.read(recommendationEditorProvider).previewShows, isTrue);
+    expect(api.previews.last.$2.shows?.era, 4);
+    editor.setScope(RecScope.shared);
+    expect(c.read(recommendationEditorProvider).previewShows, isTrue);
+    editor.setScope(RecScope.movies);
+    await _settle();
+    expect(c.read(recommendationEditorProvider).previewShows, isFalse);
+    expect(api.begins, [(false, false), (true, false), (false, false)]);
+  });
+
   test('a movies edit starts an override that can follow shared again', () async {
     final (c, _) = _container();
     addTearDown(c.dispose);
@@ -857,6 +908,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byType(PhoenixCachedPoster), findsOneWidget);
+      expect(find.text('2018'), findsOneWidget);
       expect(find.byType(PhoenixNetworkImage), findsNothing);
       expect(api.begins, [(false, false)]);
     });

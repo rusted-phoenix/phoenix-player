@@ -12,7 +12,7 @@
 //! | Favourite actors | 1.2 |
 //! | Favourite writers (non-makers) | 0.6 |
 //! | Release era fit (Gaussian around the user's mean year) | 0.8 |
-//! | IMDb rating vs the user's own quality bar (unrated −0.8; < 5 never recommended) | 1.0 |
+//! | Rating vs the user's own quality bar (unrated neutral; < 5 never recommended) | 1.0 |
 //! | Popularity (log-normalised within the pool) | 0.6 |
 //! | Country fit | 0.4 |
 //!
@@ -957,7 +957,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         .fold(0.0_f32, f32::max);
 
     let (interest, interest_fit) = best_interest(taste, &norm, w);
-    // Era, popularity and rating may break ties, never create a personal link.
+    // Era, popularity and rating may order matches, never create a personal link.
     if genre_fit <= 0.0
         && pair_fit <= 0.0
         && interest_fit <= 0.0
@@ -997,6 +997,23 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
     }
     if !score.is_finite() || score <= 1.0 {
         return None;
+    }
+
+    // Fixed points alone barely move strong matches, especially when genres
+    // and themes are both at Most. Scale qualified matches before exposure
+    // and variety penalties. Standard and lower levels keep the base score.
+    if w.era > 1.0 && taste.year_mean.is_some() && year.is_some() {
+        // At Most a close match gains up to 16%, a distant one loses up to
+        // 64%. Use the viewer's own spread in both directions.
+        // More applies a quarter of that adjustment.
+        score *= 1.0 + (w.era - 1.0).powi(2) * 0.8 * (era_fit - 0.8);
+    }
+    if w.rating > 1.0 {
+        score *= 1.0 + (w.rating - 1.0) * 0.25 * quality;
+    }
+    if w.familiarity != 0.0 && pop_fit > 0.0 {
+        // No popularity data is not evidence of a lesser-known title.
+        score *= 1.0 + w.familiarity * 0.8 * (pop_fit - 0.5);
     }
 
     score += taste
@@ -1131,7 +1148,9 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
                     .themes
                     .iter()
                     .any(|k| is_strong_subject(k) && !taste.themes.contains_key(k)))
-            || (w.era > 0.0 && year.is_some() && era_fit < 0.2));
+            // Don't promote a mismatch for novelty when the viewer explicitly
+            // asked for more picks from their usual era.
+            || (w.era > 0.0 && w.era <= 1.0 && year.is_some() && era_fit < 0.2));
     let mut special = None;
     let special_rating_ok = w.rating <= 0.0 || rating.is_some_and(|r| r >= 7.0);
     if !is_same_franchise && w.genres > 0.0 && factor >= 1.0 && special_rating_ok {
@@ -2175,6 +2194,74 @@ mod tests {
             .collect();
         let picks = rank(&t, pool, 30);
         assert!(picks.iter().take(12).all(|p| p.item < 40));
+    }
+
+    #[test]
+    fn era_most_can_outweigh_a_shared_director_in_either_direction() {
+        for (usual, distant) in [(2018, 1986), (1986, 2018)] {
+            let mut seed = prof("seed", &["Crime", "Drama"], 7.5);
+            seed.year = Some(usual);
+            seed.directors.push("Director".into());
+            seed.cast.push("Actor".into());
+            let mut taste =
+                TasteProfile::learn(&[(watched("seed", "Seed"), seed)], ContentKind::Movie, NOW);
+            taste.weights.genres = 2.0;
+            let mut close = prof("close", &["Crime", "Drama"], 7.5);
+            close.year = Some(usual);
+            let mut far = prof("far", &["Crime", "Drama"], 7.5);
+            far.year = Some(distant);
+            far.directors.push("Director".into());
+            far.cast.push("Actor".into());
+            let pool = vec![(close, ()), (far, ())];
+            assert_eq!(ids(&rank(&taste, pool.clone(), 2)), ["far", "close"]);
+            taste.weights.era = 2.0;
+            // A preference, so the other film remains available in a small pool.
+            assert_eq!(ids(&rank(&taste, pool, 2)), ["close", "far"]);
+        }
+    }
+
+    #[test]
+    fn more_era_does_not_reserve_a_discovery_slot_for_a_distant_year() {
+        let mut taste = sci_fi_fan();
+        taste.weights.genres = 2.0;
+        let pool: Vec<_> = (0..12)
+            .map(|i| {
+                let mut p = prof(&format!("film{i}"), &["Adventure", "Sci-Fi"], 8.0);
+                if i >= 10 {
+                    p.year = Some(1986);
+                }
+                (p, i)
+            })
+            .collect();
+        assert!(rank(&taste, pool.clone(), 10)[6].item >= 10);
+        taste.weights.era = 1.5;
+        assert!(rank(&taste, pool, 10).iter().all(|p| p.item < 10));
+    }
+
+    #[test]
+    fn stronger_ordering_preferences_change_the_leader_of_a_strong_pool() {
+        let mut taste = sci_fi_fan();
+        taste.weights.genres = 2.0;
+        let mut favorite = prof("familiar", &["Adventure", "Sci-Fi"], 7.0);
+        favorite.directors.push("Denis Villeneuve".into());
+        let mut alternative = prof("alternative", &["Adventure", "Sci-Fi"], 8.5);
+        let leader = |taste: &TasteProfile, a: &TitleProfile, b: &TitleProfile| {
+            rank(taste, vec![(a.clone(), true), (b.clone(), false)], 1)[0].item
+        };
+        assert!(leader(&taste, &favorite, &alternative));
+        taste.weights.rating = 2.0;
+        assert!(!leader(&taste, &favorite, &alternative));
+
+        taste.weights.rating = 1.0;
+        alternative.rating = favorite.rating;
+        for shift in [-1.0, 1.0] {
+            favorite.popularity = Some(if shift < 0.0 { 100_000.0 } else { 10.0 });
+            alternative.popularity = Some(if shift < 0.0 { 10.0 } else { 100_000.0 });
+            taste.weights.familiarity = 0.0;
+            assert!(leader(&taste, &favorite, &alternative));
+            taste.weights.familiarity = shift;
+            assert!(!leader(&taste, &favorite, &alternative));
+        }
     }
 
     #[test]

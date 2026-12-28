@@ -4212,6 +4212,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get recPreviewNew => 'Neu';
 
   @override
+  String recPreviewChanges(int total, int added, int moved) {
+    return 'Insgesamt $total · Neu $added · Verschoben $moved';
+  }
+
+  @override
   String recPreviewCoverage(int profiled, int eligible) {
     return 'Nutzt $profiled von $eligible Titeln deiner Bibliothek.';
   }

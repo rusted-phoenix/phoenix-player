@@ -7189,6 +7189,12 @@ abstract class AppLocalizations {
   /// **'New'**
   String get recPreviewNew;
 
+  /// Counts across the full preview compared with saved picks. New titles are not counted as moved.
+  ///
+  /// In en, this message translates to:
+  /// **'Total {total} · New {added} · Moved {moved}'**
+  String recPreviewChanges(int total, int added, int moved);
+
   /// No description provided for @recPreviewCoverage.
   ///
   /// In en, this message translates to:

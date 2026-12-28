@@ -1180,6 +1180,7 @@
   "recPreviewMovedUp": "Sube {places}",
   "recPreviewMovedDown": "Baja {places}",
   "recPreviewNew": "Nuevo",
+  "recPreviewChanges": "Total {total} · Novedades {added} · Cambios de posición {moved}",
   "recPreviewCoverage": "Usando {profiled} de {eligible} títulos de tu biblioteca.",
   "recPreviewCoveragePending": "Usando por ahora {profiled} de {eligible} títulos de tu biblioteca. Phoenix está buscando el resto.",
   "recNoticeTooManyPinsMovies": "Puedes fijar como máximo {maxPins} películas.",

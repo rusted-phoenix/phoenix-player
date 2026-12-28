@@ -2919,6 +2919,15 @@
     }
   },
   "recPreviewNew": "New",
+  "recPreviewChanges": "Total {total} · New {added} · Moved {moved}",
+  "@recPreviewChanges": {
+    "description": "Counts across the full preview compared with saved picks. New titles are not counted as moved.",
+    "placeholders": {
+      "total": {"type": "int"},
+      "added": {"type": "int"},
+      "moved": {"type": "int"}
+    }
+  },
   "recPreviewCoverage": "Using {profiled} of {eligible} library titles.",
   "@recPreviewCoverage": {
     "placeholders": {
