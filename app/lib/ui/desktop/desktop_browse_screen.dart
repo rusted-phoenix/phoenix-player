@@ -353,6 +353,7 @@ class DesktopBrowseScreen extends ConsumerWidget {
       // Fetch the next page ~1.5 screens ahead so fast wheel scrolling
       // on a tall window doesn't reach the end before it arrives.
       ahead: (m) => math.max(900.0, m.viewportDimension * 1.5),
+      recheckKey: page,
       onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
       child: scroll,
     );
@@ -682,12 +683,18 @@ class DesktopEmptyState extends StatelessWidget {
 
 /// Calls [onNearEnd] while the browse list's end is less than [ahead] away:
 /// when the user scrolls, and also after layout (first build, more titles, a
-/// window resize). So a list that doesn't fill the screen yet, like a sparse
-/// genre on a tall window, keeps loading until it does or the catalog ends;
-/// scroll events alone never come for a list that can't scroll.
-class BrowseEndListener extends StatelessWidget {
+/// window resize, or when [recheckKey] changes without altering scroll extent).
+/// So a list that doesn't fill the screen yet, like a sparse genre or a short
+/// reloaded grid, keeps loading until it does or the catalog ends.
+class BrowseEndListener extends StatefulWidget {
   /// Wraps [child], the browse scroll view.
-  const BrowseEndListener({super.key, required this.ahead, required this.onNearEnd, required this.child});
+  const BrowseEndListener({
+    super.key,
+    required this.ahead,
+    required this.onNearEnd,
+    this.recheckKey,
+    required this.child,
+  });
 
   /// How far before the end to ask for more, from the current metrics.
   final double Function(ScrollMetrics metrics) ahead;
@@ -695,12 +702,50 @@ class BrowseEndListener extends StatelessWidget {
   /// Loads the next page; must ignore calls while a load is running.
   final VoidCallback onNearEnd;
 
+  /// When this changes (for example, a new [AsyncValue<BrowsePage>] after
+  /// toggling Hide anime or appending items), re-checks the last known scroll
+  /// metrics after the frame so short grids with unchanged scroll extent still
+  /// resume pagination.
+  final Object? recheckKey;
+
   /// The scroll view.
   final Widget child;
 
+  @override
+  State<BrowseEndListener> createState() => _BrowseEndListenerState();
+}
+
+class _BrowseEndListenerState extends State<BrowseEndListener> {
+  ScrollMetrics? _lastMetrics;
+  bool _recheckScheduled = false;
+
   bool _check(ScrollMetrics m, int depth) {
-    if (depth == 0 && m.axis == Axis.vertical && m.extentAfter < ahead(m)) onNearEnd();
+    if (depth == 0 && m.axis == Axis.vertical) {
+      _lastMetrics = m;
+      if (m.extentAfter < widget.ahead(m)) widget.onNearEnd();
+    }
     return false;
+  }
+
+  void _scheduleRecheck() {
+    if (_recheckScheduled) return;
+    _recheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _recheckScheduled = false;
+      if (!mounted) return;
+      final m = _lastMetrics;
+      if (m != null && m.extentAfter < widget.ahead(m)) {
+        widget.onNearEnd();
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant BrowseEndListener oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.recheckKey != oldWidget.recheckKey) {
+      _scheduleRecheck();
+    }
   }
 
   @override
@@ -708,7 +753,7 @@ class BrowseEndListener extends StatelessWidget {
         onNotification: (n) => _check(n.metrics, n.depth),
         child: NotificationListener<ScrollNotification>(
           onNotification: (n) => _check(n.metrics, n.depth),
-          child: child,
+          child: widget.child,
         ),
       );
 }

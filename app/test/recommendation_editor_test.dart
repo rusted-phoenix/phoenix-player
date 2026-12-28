@@ -1625,6 +1625,93 @@ void main() {
       expect(container.read(recommendationEditorProvider).info!.saved.hideAnime, isFalse);
       expect(container.read(recommendationEditorProvider).dirty, isFalse);
     });
+
+    test('restoreDefaultsSummary does not count Hide anime as a weight override', () {
+      final defaults = _prefs();
+      final onlyHideAnime = _prefs(hideAnime: false);
+      final summary = restoreDefaultsSummary(onlyHideAnime, defaults);
+      expect(summary.weightOverrides, 0);
+      expect(summary.pins, 0);
+      expect(summary.ignores, 0);
+      expect(summary.hideAnimeChanged, isTrue);
+
+      final withWeight = _prefs(hideAnime: false, movies: _std);
+      final combined = restoreDefaultsSummary(withWeight, defaults);
+      expect(combined.weightOverrides, 1);
+      expect(combined.hideAnimeChanged, isTrue);
+
+      final unchanged = restoreDefaultsSummary(defaults, defaults);
+      expect(unchanged.weightOverrides, 0);
+      expect(unchanged.hideAnimeChanged, isFalse);
+    });
+
+    testWidgets('Restore defaults confirmation describes Hide anime accurately on desktop and TV', (tester) async {
+      final api = _FakeApi()..saved = _prefs(hideAnime: false);
+      final container = ProviderContainer(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          settingsProvider.overrideWith(_MemorySettings.new),
+          hasTasteHistoryProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final l = AppLocalizationsEn();
+      await tester.ensureVisible(find.text(l.recRestoreDefaults));
+      await tester.tap(find.text(l.recRestoreDefaults));
+      await tester.pumpAndSettle();
+      expect(find.text(l.recRestoreConfirmHideAnimeOnly), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, l.cancel));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).draft!.hideAnime, isFalse);
+
+      // Add a weight override too: dialog mentions both Hide anime and 1 weight override.
+      container.read(recommendationEditorProvider.notifier).setIntoMovies(3);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(l.recRestoreDefaults));
+      await tester.tap(find.text(l.recRestoreDefaults));
+      await tester.pumpAndSettle();
+      expect(find.text(l.recRestoreConfirmBodyWithHideAnime(1, 0, 0)), findsOneWidget);
+      // Confirm stages defaults without writing until Apply.
+      await tester.tap(find.widgetWithText(FilledButton, l.recRestoreDefaults));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).draft!.hideAnime, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isTrue);
+      expect(container.read(recommendationEditorProvider).info!.saved.hideAnime, isFalse);
+
+      // TV side panel also uses the Hide-anime-only message when only Hide anime differs.
+      container.read(recommendationEditorProvider.notifier).cancel();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: TvRecommendationsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(l.recRestoreDefaults));
+      await tester.tap(find.text(l.recRestoreDefaults));
+      await tester.pumpAndSettle();
+      expect(find.text(l.recRestoreConfirmHideAnimeOnly), findsOneWidget);
+    });
   });
 }
 

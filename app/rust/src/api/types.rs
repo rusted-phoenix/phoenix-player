@@ -95,6 +95,9 @@ pub struct ShowPage {
     /// Number of raw upstream pages scanned to assemble this page.
     #[frb(default = 1)]
     pub scanned_pages: u32,
+    /// Distinct raw upstream IDs (visible and hidden) observed across the
+    /// scanned pages when series discovery filtering is active.
+    pub raw_ids: Option<Vec<String>>,
 }
 
 /// One torrent for a movie/episode.

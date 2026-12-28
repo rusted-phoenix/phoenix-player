@@ -4318,4 +4318,17 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get browseLoadMore => 'Charger plus';
+
+  @override
+  String get recRestoreConfirmHideAnimeOnly =>
+      'Prépare les réglages par défaut et réactive Masquer les animés. Appliquez pour enregistrer.';
+
+  @override
+  String recRestoreConfirmBodyWithHideAnime(
+    int weightOverrides,
+    int pins,
+    int ignores,
+  ) {
+    return 'Prépare les valeurs par défaut, réactive Masquer les animés et efface $weightOverrides réglages modifiés, $pins titres épinglés et $ignores ignorés. Appliquez pour enregistrer.';
+  }
 }

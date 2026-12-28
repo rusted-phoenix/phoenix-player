@@ -6,11 +6,16 @@ import '../../../app/provider_cache.dart';
 import '../../../src/rust/api/catalog.dart' as catalog;
 import '../../../src/rust/api/types.dart';
 import '../../recommendations/application/recommendation_editor.dart' show seriesFilterRevisionProvider;
-import 'metadata_source.dart' show usesTmdbProvider;
+import 'metadata_source.dart' show metadataSourceProvider, usesTmdbProvider;
 
 /// Maximum consecutive raw pages scanned to bridge a filtered-out gap before
 /// pausing for an explicit user-triggered "Load more".
 const int kMaxBrowseScanPages = 3;
+
+/// Bounded per-epoch raw-ID tracking capacity to detect repeated catalog pages
+/// without unbounded memory growth during long sessions.
+const int _maxTrackedRawIds = 2048;
+const int _maxTrackedFallbackMixed = 256;
 
 /// One fetched catalog page with optional filtering metadata for series browse.
 typedef BrowseFetchResult = ({
@@ -23,7 +28,28 @@ typedef BrowseFetchResult = ({
 /// Injectable page loader (overridable in unit/widget tests).
 typedef BrowseFetch = Future<BrowseFetchResult> Function(BrowseQuery query, int page);
 
-Future<BrowseFetchResult> _defaultBrowseFetch(BrowseQuery query, int page) async {
+/// Budget-aware catalog chunk including raw upstream IDs for repeat detection.
+typedef BrowsePageChunk = ({
+  List<Object> items,
+  int? nextPage,
+  int filteredOut,
+  int scannedPages,
+  List<String>? rawIds,
+});
+
+/// Authoritative budget-aware page loader: [maxScanPages] bounds how many raw
+/// upstream pages one call may consume (always clamped to `1..=kMaxBrowseScanPages`).
+typedef BrowseChunkFetch = Future<BrowsePageChunk> Function(
+  BrowseQuery query,
+  int page,
+  int maxScanPages,
+);
+
+Future<BrowsePageChunk> _defaultBrowseChunkFetch(
+  BrowseQuery query,
+  int page,
+  int maxScanPages,
+) async {
   final keywords = query.keywords.trim().isEmpty ? null : query.keywords.trim();
   switch (query.kind) {
     case BrowseKind.movies:
@@ -37,7 +63,13 @@ Future<BrowseFetchResult> _defaultBrowseFetch(BrowseQuery query, int page) async
         theme: query.theme,
       );
       if (keywords == null) prefetchThemes(p.items.map((m) => m.imdbId), movies: true);
-      return (items: List<Object>.of(p.items), nextPage: p.nextPage, filteredOut: 0, scannedPages: 1);
+      return (
+        items: List<Object>.of(p.items),
+        nextPage: p.nextPage,
+        filteredOut: 0,
+        scannedPages: 1,
+        rawIds: null,
+      );
     case BrowseKind.shows:
       final p = await catalog.listShows(
         page: page,
@@ -47,6 +79,7 @@ Future<BrowseFetchResult> _defaultBrowseFetch(BrowseQuery query, int page) async
         year: query.year,
         studio: query.studio,
         theme: query.theme,
+        maxScanPages: maxScanPages,
       );
       if (keywords == null) prefetchThemes(p.items.map((s) => s.imdbId), movies: false);
       return (
@@ -54,11 +87,39 @@ Future<BrowseFetchResult> _defaultBrowseFetch(BrowseQuery query, int page) async
         nextPage: p.nextPage,
         filteredOut: p.filteredOut,
         scannedPages: p.scannedPages,
+        rawIds: p.rawIds,
       );
   }
 }
 
+Future<BrowseFetchResult> _defaultBrowseFetch(BrowseQuery query, int page) async {
+  final chunk = await _defaultBrowseChunkFetch(query, page, kMaxBrowseScanPages);
+  return (
+    items: chunk.items,
+    nextPage: chunk.nextPage,
+    filteredOut: chunk.filteredOut,
+    scannedPages: chunk.scannedPages,
+  );
+}
+
 final browseFetchProvider = Provider<BrowseFetch>((ref) => _defaultBrowseFetch);
+
+final browseChunkFetchProvider = Provider<BrowseChunkFetch>((ref) {
+  final legacy = ref.watch(browseFetchProvider);
+  if (!identical(legacy, _defaultBrowseFetch)) {
+    return (query, page, _) async {
+      final r = await legacy(query, page);
+      return (
+        items: r.items,
+        nextPage: r.nextPage,
+        filteredOut: r.filteredOut,
+        scannedPages: r.scannedPages,
+        rawIds: null,
+      );
+    };
+  }
+  return _defaultBrowseChunkFetch;
+});
 
 /// Which catalog section a browse screen shows.
 enum BrowseKind { movies, shows }
@@ -159,21 +220,94 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
   BrowseNotifier(this.query);
 
   final BrowseQuery query;
-  bool _loadingMore = false;
+
+  /// Incremented on every [build] so pagination requests from an earlier policy
+  /// or provider epoch can neither block nor clear a newer epoch's loads.
+  int _epoch = 0;
+  int _loadToken = 0;
+  int? _activeLoadToken;
+
+  /// Bounded per-epoch raw catalog IDs seen so far (for repeat detection across
+  /// pagination calls without unbounded memory growth).
+  final Set<String> _seenRawIds = <String>{};
+
+  /// Bounded fallback mixed-page signatures used only when a test override does
+  /// not provide raw upstream IDs.
+  final Set<String> _seenFallbackMixed = <String>{};
 
   bool get _usesSeriesFilter => query.kind == BrowseKind.shows && query.keywords.trim().isEmpty;
 
-  /// One catalog page. The screens call [loadMore] until the grid reaches past
-  /// the bottom of the window (`BrowseEndListener`).
-  Future<BrowseFetchResult> _fetch(int page) => ref.read(browseFetchProvider)(query, page);
+  static String _itemId(Object item) => switch (item) {
+    MovieItem m => m.imdbId,
+    ShowItem s => s.imdbId,
+    _ => throw ArgumentError.value(item),
+  };
+
+  static String? _fallbackMixedSignature(BrowsePageChunk chunk) {
+    if (chunk.rawIds != null || chunk.items.isEmpty || chunk.filteredOut <= 0) return null;
+    final ids = chunk.items.map(_itemId).join(',');
+    return '$ids|${chunk.filteredOut}';
+  }
+
+  static void _addBounded(Set<String> target, Iterable<String> entries, int maxSize) {
+    for (final e in entries) {
+      target.remove(e);
+      target.add(e);
+      while (target.length > maxSize) {
+        target.remove(target.first);
+      }
+    }
+  }
+
+  bool _isRepeatedRawPage(
+    BrowsePageChunk chunk, {
+    required Set<String> pendingRawIds,
+    required Set<String> pendingFallbackMixed,
+  }) {
+    final rawIds = chunk.rawIds;
+    if (rawIds != null) {
+      if (rawIds.isEmpty) return false;
+      var anyNew = false;
+      for (final id in rawIds) {
+        if (!_seenRawIds.contains(id) && pendingRawIds.add(id)) {
+          anyNew = true;
+        }
+      }
+      return !anyNew;
+    }
+    final sig = _fallbackMixedSignature(chunk);
+    if (sig == null) return false;
+    if (_seenFallbackMixed.contains(sig) || !pendingFallbackMixed.add(sig)) {
+      return true;
+    }
+    return false;
+  }
+
+  /// One catalog page chunk capped at [maxScanPages] raw upstream pages.
+  Future<BrowsePageChunk> _fetchChunk(int page, int maxScanPages) =>
+      ref.read(browseChunkFetchProvider)(query, page, maxScanPages.clamp(1, kMaxBrowseScanPages));
 
   @override
   Future<BrowsePage> build() async {
+    final epoch = ++_epoch;
+    _activeLoadToken = null;
+    _seenRawIds.clear();
+    _seenFallbackMixed.clear();
     if (_usesSeriesFilter) ref.watch(seriesFilterRevisionProvider);
+    ref.watch(usesTmdbProvider);
+    ref.watch(metadataSourceProvider.select((m) => m?.generation));
     ref.cacheFor(query.keywords.trim().isEmpty
         ? perTitleCacheDuration
         : const Duration(seconds: 30));
-    final first = await _fetch(1);
+    final first = await _fetchChunk(1, kMaxBrowseScanPages);
+    if (!ref.mounted || epoch != _epoch) {
+      return const BrowsePage(items: [], nextPage: null);
+    }
+    if (first.rawIds case final rawIds?) {
+      _addBounded(_seenRawIds, rawIds, _maxTrackedRawIds);
+    } else if (_fallbackMixedSignature(first) case final sig?) {
+      _addBounded(_seenFallbackMixed, [sig], _maxTrackedFallbackMixed);
+    }
     // The year menu may have given up while the source didn't answer.
     final years = yearsProvider(query.kind);
     if (ref.mounted && ref.read(years.exists) && ref.read(years).hasError) ref.invalidate(years);
@@ -190,8 +324,8 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
     );
   }
 
-  /// Appends the next page (no-op while loading, at the end, or paused after a
-  /// filtered-out scan cap).
+  /// Appends the next page (no-op while loading, reloading, at the end, or
+  /// paused after a filtered-out scan cap).
   Future<void> loadMore() => _loadMore(manual: false);
 
   /// User-triggered continuation after consecutive filtered-out pages paused
@@ -199,33 +333,60 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
   Future<void> loadMoreManually() => _loadMore(manual: true);
 
   Future<void> _loadMore({required bool manual}) async {
+    // Never paginate against retained AsyncValue data while a replacement
+    // page 1 is loading or after an error.
+    if (state.isLoading || state.hasError) return;
     final current = state.value;
     final startPage = current?.nextPage;
-    if (current == null || startPage == null || _loadingMore) return;
+    if (current == null || startPage == null || _activeLoadToken != null) return;
     if (current.pausedAfterFiltered && !manual) return;
+
+    final epoch = _epoch;
+    final token = ++_loadToken;
+    _activeLoadToken = token;
     final policyRev = _usesSeriesFilter ? ref.read(seriesFilterRevisionProvider) : null;
     final sourceTmdb = ref.read(usesTmdbProvider);
-    _loadingMore = true;
+    final sourceGen = ref.read(metadataSourceProvider)?.generation;
+
+    bool isStale() =>
+        !ref.mounted ||
+        epoch != _epoch ||
+        _activeLoadToken != token ||
+        state.isLoading ||
+        !identical(state.value, current) ||
+        (policyRev != null && ref.read(seriesFilterRevisionProvider) != policyRev) ||
+        ref.read(usesTmdbProvider) != sourceTmdb ||
+        ref.read(metadataSourceProvider)?.generation != sourceGen;
+
     try {
       var page = startPage;
       var scanned = 0;
-      var anyFiltered = false;
+      final pendingRawIds = <String>{};
+      final pendingFallbackMixed = <String>{};
       BrowsePage? updated;
       while (scanned < kMaxBrowseScanPages) {
-        final next = await _fetch(page);
-        if (!ref.mounted || !identical(state.value, current)) return;
-        if (policyRev != null && ref.read(seriesFilterRevisionProvider) != policyRev) return;
-        if (ref.read(usesTmdbProvider) != sourceTmdb) return;
+        final remaining = kMaxBrowseScanPages - scanned;
+        final next = await _fetchChunk(page, remaining);
+        if (isStale()) return;
+
         scanned += next.scannedPages > 0 ? next.scannedPages : 1;
-        anyFiltered = anyFiltered || next.filteredOut > 0;
+        final repeatedRaw = _isRepeatedRawPage(
+          next,
+          pendingRawIds: pendingRawIds,
+          pendingFallbackMixed: pendingFallbackMixed,
+        );
         final candidate = current.append(
           page,
           next.items,
           next.nextPage,
-          filteredGap: anyFiltered,
+          filteredGap: next.filteredOut > 0 && !repeatedRaw,
         );
         if (candidate.items.length > current.items.length) {
           updated = candidate;
+          break;
+        }
+        if (repeatedRaw) {
+          updated = BrowsePage(items: current.items, nextPage: null);
           break;
         }
         if (candidate.nextPage != null && candidate.nextPage! > page) {
@@ -243,13 +404,15 @@ class BrowseNotifier extends AsyncNotifier<BrowsePage> {
         updated = candidate;
         break;
       }
-      if (updated != null && ref.mounted && identical(state.value, current)) {
+      if (updated != null && !isStale()) {
+        _addBounded(_seenRawIds, pendingRawIds, _maxTrackedRawIds);
+        _addBounded(_seenFallbackMixed, pendingFallbackMixed, _maxTrackedFallbackMixed);
         state = AsyncData(updated);
       }
     } catch (_) {
-      // Keep what we have; the user can scroll or tap Load more again to retry.
+      // Keep what we have (and leave seen-raw tracking untouched so retry works).
     } finally {
-      _loadingMore = false;
+      if (_activeLoadToken == token) _activeLoadToken = null;
     }
   }
 }

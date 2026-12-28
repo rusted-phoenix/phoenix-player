@@ -59,6 +59,7 @@ class _Api implements RustLibApi {
     String? year,
     String? studio,
     String? theme,
+    int? maxScanPages,
   }) async => const ShowPage(items: []);
 
   @override

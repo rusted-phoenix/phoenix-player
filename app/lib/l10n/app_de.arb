@@ -1205,5 +1205,7 @@
   "removeTheme": "Thema entfernen",
   "recHideAnime": "Anime ausblenden",
   "recHideAnimeDesc": "Blendet wahrscheinliche Anime-Serien beim Stöbern und in Empfehlungen aus. In der Suche und deiner Bibliothek findest du sie weiterhin.",
-  "browseLoadMore": "Mehr laden"
+  "browseLoadMore": "Mehr laden",
+  "recRestoreConfirmHideAnimeOnly": "Bereitet Standardwerte vor und schaltet Anime ausblenden wieder ein. Zum Speichern übernehmen.",
+  "recRestoreConfirmBodyWithHideAnime": "Bereitet Standardwerte vor, schaltet Anime ausblenden wieder ein und entfernt {weightOverrides} Gewichtungsänderungen, {pins} angeheftete und {ignores} ignorierte Titel. Zum Speichern übernehmen."
 }

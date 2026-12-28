@@ -1205,5 +1205,7 @@
   "removeTheme": "Quitar tema",
   "recHideAnime": "Ocultar anime",
   "recHideAnimeDesc": "Oculta las series de anime probables al explorar y en las recomendaciones. Seguirás encontrándolas en la búsqueda y en tu biblioteca.",
-  "browseLoadMore": "Cargar más"
+  "browseLoadMore": "Cargar más",
+  "recRestoreConfirmHideAnimeOnly": "Prepara los valores predeterminados y vuelve a activar Ocultar anime. Aplica para guardar.",
+  "recRestoreConfirmBodyWithHideAnime": "Prepara los valores predeterminados, vuelve a activar Ocultar anime y limpia {weightOverrides} ajustes modificados, {pins} fijados y {ignores} ignorados. Aplica para guardar."
 }

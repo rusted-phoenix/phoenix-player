@@ -7344,6 +7344,22 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Load more'**
   String get browseLoadMore;
+
+  /// Restore defaults confirmation body when only Hide anime differs from its default.
+  ///
+  /// In en, this message translates to:
+  /// **'Stages default recommendations and turns Hide anime back on. Apply to save.'**
+  String get recRestoreConfirmHideAnimeOnly;
+
+  /// Restore defaults confirmation body when both Hide anime and recommendation weights or history choices differ from defaults.
+  ///
+  /// In en, this message translates to:
+  /// **'Stages defaults, turns Hide anime back on, and clears {weightOverrides} weight override(s), {pins} pinned, and {ignores} ignored title(s). Apply to save.'**
+  String recRestoreConfirmBodyWithHideAnime(
+    int weightOverrides,
+    int pins,
+    int ignores,
+  );
 }
 
 class _AppLocalizationsDelegate

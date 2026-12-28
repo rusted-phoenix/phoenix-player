@@ -76,6 +76,7 @@ Future<ShowPage> listShows({
   String? year,
   String? studio,
   String? theme,
+  int? maxScanPages,
 }) => RustLib.instance.api.crateApiCatalogListShows(
   page: page,
   sort: sort,
@@ -84,6 +85,7 @@ Future<ShowPage> listShows({
   year: year,
   studio: studio,
   theme: theme,
+  maxScanPages: maxScanPages,
 );
 
 /// A single movie with full metadata and torrents by IMDb id.

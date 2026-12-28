@@ -1205,5 +1205,7 @@
   "removeTheme": "Retirer le thème",
   "recHideAnime": "Masquer les animés",
   "recHideAnimeDesc": "Masque les séries d’animation japonaise probables dans le catalogue et les recommandations. Vous pouvez toujours les trouver dans la recherche et votre bibliothèque.",
-  "browseLoadMore": "Charger plus"
+  "browseLoadMore": "Charger plus",
+  "recRestoreConfirmHideAnimeOnly": "Prépare les réglages par défaut et réactive Masquer les animés. Appliquez pour enregistrer.",
+  "recRestoreConfirmBodyWithHideAnime": "Prépare les valeurs par défaut, réactive Masquer les animés et efface {weightOverrides} réglages modifiés, {pins} titres épinglés et {ignores} ignorés. Appliquez pour enregistrer."
 }

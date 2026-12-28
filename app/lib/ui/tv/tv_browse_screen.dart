@@ -52,6 +52,7 @@ class _TvBrowseScreenState extends ConsumerState<TvBrowseScreen> {
 
     return TvTitlePage(
       list: query,
+      paginationKey: page,
       sections: [
         TvTitleSection(
           items: items,

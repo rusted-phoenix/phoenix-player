@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/theme/phoenix_poster_marks.dart';
@@ -449,4 +450,48 @@ void main() {
       await finishTv(tester);
     });
   }
+
+  testWidgets('short series grid resumes pagination after Hide anime toggle during loadMore', (tester) async {
+    final gate = Completer<BrowseFetchResult>();
+    var hide = false;
+    await pumpTvApp(
+      tester,
+      useRealBrowse: true,
+      path: '/shows',
+      extra: [
+        browseFetchProvider.overrideWithValue((query, page) async {
+          if (page == 1) {
+            return (
+              items: [ShowItem(imdbId: hide ? 'tt2' : 'tt1', title: hide ? 'Show 2' : 'Show 1', synopsis: '', numSeasons: 1)],
+              nextPage: 2,
+              filteredOut: 0,
+              scannedPages: 1,
+            );
+          }
+          if (!hide) return gate.future;
+          return (
+            items: [const ShowItem(imdbId: 'tt3', title: 'Show 3', synopsis: '', numSeasons: 1)],
+            nextPage: null,
+            filteredOut: 0,
+            scannedPages: 1,
+          );
+        }),
+      ],
+    );
+    final container = ProviderScope.containerOf(tester.element(find.byType(TvBrowseScreen)), listen: false);
+    hide = true;
+    container.read(seriesFilterRevisionProvider.notifier).bump();
+    await settleTv(tester);
+    gate.complete((
+      items: [const ShowItem(imdbId: 'tt4', title: 'Stale 4', synopsis: '', numSeasons: 1)],
+      nextPage: null,
+      filteredOut: 0,
+      scannedPages: 1,
+    ));
+    await settleTv(tester);
+    await pressTv(tester, remoteRight);
+    final focus = tvFocusLabel();
+    await finishTv(tester);
+    expect(focus, 'tv-title-1');
+  });
 }

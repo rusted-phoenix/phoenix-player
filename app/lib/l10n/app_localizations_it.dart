@@ -4303,4 +4303,17 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get browseLoadMore => 'Carica altri';
+
+  @override
+  String get recRestoreConfirmHideAnimeOnly =>
+      'Prepara i valori predefiniti e riattiva Nascondi anime. Applica per salvare.';
+
+  @override
+  String recRestoreConfirmBodyWithHideAnime(
+    int weightOverrides,
+    int pins,
+    int ignores,
+  ) {
+    return 'Prepara i valori predefiniti, riattiva Nascondi anime e rimuove $weightOverrides modifiche ai pesi, $pins titoli fissati e $ignores ignorati. Applica per salvare.';
+  }
 }

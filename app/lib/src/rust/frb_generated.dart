@@ -245,6 +245,7 @@ abstract class RustLibApi extends BaseApi {
     String? year,
     String? studio,
     String? theme,
+    int? maxScanPages,
   });
 
   Future<List<StudioItem>> crateApiCatalogListStudios({required bool movies});
@@ -1901,6 +1902,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     String? year,
     String? studio,
     String? theme,
+    int? maxScanPages,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -1913,6 +1915,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_opt_String(year, serializer);
           sse_encode_opt_String(studio, serializer);
           sse_encode_opt_String(theme, serializer);
+          sse_encode_opt_box_autoadd_u_32(maxScanPages, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -1925,7 +1928,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiCatalogListShowsConstMeta,
-        argValues: [page, sort, keywords, genre, year, studio, theme],
+        argValues: [
+          page,
+          sort,
+          keywords,
+          genre,
+          year,
+          studio,
+          theme,
+          maxScanPages,
+        ],
         apiImpl: this,
       ),
     );
@@ -1933,7 +1945,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiCatalogListShowsConstMeta => const TaskConstMeta(
     debugName: "list_shows",
-    argNames: ["page", "sort", "keywords", "genre", "year", "studio", "theme"],
+    argNames: [
+      "page",
+      "sort",
+      "keywords",
+      "genre",
+      "year",
+      "studio",
+      "theme",
+      "maxScanPages",
+    ],
   );
 
   @override
@@ -6104,13 +6125,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   ShowPage dco_decode_show_page(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return ShowPage(
       items: dco_decode_list_show_item(arr[0]),
       nextPage: dco_decode_opt_box_autoadd_u_32(arr[1]),
       filteredOut: dco_decode_u_32(arr[2]),
       scannedPages: dco_decode_u_32(arr[3]),
+      rawIds: dco_decode_opt_list_String(arr[4]),
     );
   }
 
@@ -8397,11 +8419,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_nextPage = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_filteredOut = sse_decode_u_32(deserializer);
     var var_scannedPages = sse_decode_u_32(deserializer);
+    var var_rawIds = sse_decode_opt_list_String(deserializer);
     return ShowPage(
       items: var_items,
       nextPage: var_nextPage,
       filteredOut: var_filteredOut,
       scannedPages: var_scannedPages,
+      rawIds: var_rawIds,
     );
   }
 
@@ -10512,6 +10536,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_u_32(self.nextPage, serializer);
     sse_encode_u_32(self.filteredOut, serializer);
     sse_encode_u_32(self.scannedPages, serializer);
+    sse_encode_opt_list_String(self.rawIds, serializer);
   }
 
   @protected

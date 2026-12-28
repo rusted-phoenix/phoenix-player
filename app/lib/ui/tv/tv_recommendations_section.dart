@@ -36,7 +36,7 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
   Future<void> _confirmRestore(RecPreferences draft, RecPreferences defaults, RecommendationEditor editor) async {
     final l = context.l10n;
     final summary = restoreDefaultsSummary(draft, defaults);
-    if (summary.weightOverrides == 0 && summary.pins == 0 && summary.ignores == 0) {
+    if (summary.weightOverrides == 0 && summary.pins == 0 && summary.ignores == 0 && !summary.hideAnimeChanged) {
       editor.restoreDefaults();
       return;
     }
@@ -56,7 +56,7 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
           ),
           const SizedBox(height: 12),
           Text(
-            l.recRestoreConfirmBody(summary.weightOverrides, summary.pins, summary.ignores),
+            recRestoreConfirmMessage(l, summary),
             style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.4),
           ),
           const SizedBox(height: 20),

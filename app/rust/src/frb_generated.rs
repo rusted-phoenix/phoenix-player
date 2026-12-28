@@ -1695,6 +1695,7 @@ fn wire__crate__api__catalog__list_shows_impl(
             let api_year = <Option<String>>::sse_decode(&mut deserializer);
             let api_studio = <Option<String>>::sse_decode(&mut deserializer);
             let api_theme = <Option<String>>::sse_decode(&mut deserializer);
+            let api_max_scan_pages = <Option<u32>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
@@ -1707,6 +1708,7 @@ fn wire__crate__api__catalog__list_shows_impl(
                             api_year,
                             api_studio,
                             api_theme,
+                            api_max_scan_pages,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -6834,11 +6836,13 @@ impl SseDecode for crate::api::types::ShowPage {
         let mut var_nextPage = <Option<u32>>::sse_decode(deserializer);
         let mut var_filteredOut = <u32>::sse_decode(deserializer);
         let mut var_scannedPages = <u32>::sse_decode(deserializer);
+        let mut var_rawIds = <Option<Vec<String>>>::sse_decode(deserializer);
         return crate::api::types::ShowPage {
             items: var_items,
             next_page: var_nextPage,
             filtered_out: var_filteredOut,
             scanned_pages: var_scannedPages,
+            raw_ids: var_rawIds,
         };
     }
 }
@@ -8992,6 +8996,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::ShowPage {
             self.next_page.into_into_dart().into_dart(),
             self.filtered_out.into_into_dart().into_dart(),
             self.scanned_pages.into_into_dart().into_dart(),
+            self.raw_ids.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -10925,6 +10930,7 @@ impl SseEncode for crate::api::types::ShowPage {
         <Option<u32>>::sse_encode(self.next_page, serializer);
         <u32>::sse_encode(self.filtered_out, serializer);
         <u32>::sse_encode(self.scanned_pages, serializer);
+        <Option<Vec<String>>>::sse_encode(self.raw_ids, serializer);
     }
 }
 

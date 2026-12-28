@@ -790,6 +790,7 @@ async fn fetch_list<T>(
                 next_page: None,
                 filtered_out: 0,
                 scanned_pages: 1,
+                raw_ids: Vec::new(),
             });
         };
         defaulted = ListQuery {
@@ -812,6 +813,7 @@ async fn fetch_list<T>(
         next_page,
         filtered_out: 0,
         scanned_pages: 1,
+        raw_ids: Vec::new(),
     })
 }
 
@@ -863,6 +865,7 @@ pub(crate) async fn fetch_shows(
                 next_page: None,
                 filtered_out: 0,
                 scanned_pages: 1,
+                raw_ids: Vec::new(),
             });
         };
         defaulted = ListQuery {
@@ -875,12 +878,14 @@ pub(crate) async fn fetch_shows(
     };
 
     let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
+    let max_scan = query.scan_budget();
     let mut cur_page = query.page.max(1);
     let mut scanned = 0u32;
     let mut filtered_out = 0u32;
     let mut seen_raw = HashSet::<String>::new();
+    let mut raw_ids = Vec::<String>::new();
     let mut next_page = None;
-    while scanned < crate::MAX_BROWSE_SCAN_PAGES {
+    while scanned < max_scan {
         let url = catalog_url(base, "series", query, cur_page);
         let metas = fetch_catalog_metas(http, cache, cooldown, &url).await?;
         scanned += 1;
@@ -891,8 +896,11 @@ pub(crate) async fn fetch_shows(
         if !metas.is_empty() {
             let mut any_new_raw = false;
             for meta in &metas {
-                if let Some(id) = meta_imdb_id(meta) {
-                    any_new_raw |= seen_raw.insert(id);
+                if let Some(id) = meta_imdb_id(meta)
+                    && seen_raw.insert(id.clone())
+                {
+                    any_new_raw = true;
+                    raw_ids.push(id);
                 }
             }
             if !any_new_raw && !seen_raw.is_empty() {
@@ -919,10 +927,11 @@ pub(crate) async fn fetch_shows(
                 next_page,
                 filtered_out,
                 scanned_pages: scanned,
+                raw_ids,
             });
         }
         match next_page {
-            Some(next) if page_filtered > 0 && scanned < crate::MAX_BROWSE_SCAN_PAGES => {
+            Some(next) if page_filtered > 0 && scanned < max_scan => {
                 cur_page = next;
             }
             _ => break,
@@ -933,6 +942,7 @@ pub(crate) async fn fetch_shows(
         next_page,
         filtered_out,
         scanned_pages: scanned,
+        raw_ids,
     })
 }
 
@@ -3167,5 +3177,56 @@ mod tests {
             .map(|s| s.imdb_id)
             .collect();
         assert_eq!(off, ["tt1", "tt2"]);
+    }
+
+    #[tokio::test]
+    async fn cinemeta_fetch_shows_respects_caller_scan_budget_and_reports_raw_ids() {
+        let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
+        let cooldown = Arc::new(HostCooldown::default());
+        let http = reqwest::Client::new();
+        let top = |page: u32| catalog_url(BASE, "series", &query(Sort::Popular, None), page);
+        for p in 1..=3u32 {
+            let body = format!(
+                r#"{{"metas":[{{"id":"tt950000{p}","name":"Anime {p}","genres":["Animation"],"country":"Japan"}}]}}"#
+            );
+            seed(&cache, top(p), body).await;
+        }
+        let one = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                page: 1,
+                hide_anime: true,
+                max_scan_pages: 1,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(one.items.is_empty());
+        assert_eq!(one.scanned_pages, 1);
+        assert_eq!(one.next_page, Some(2));
+        assert_eq!(one.raw_ids, ["tt9500001"]);
+
+        let two = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                page: 2,
+                hide_anime: true,
+                max_scan_pages: 2,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(two.items.is_empty());
+        assert_eq!(two.scanned_pages, 2);
+        assert_eq!(two.next_page, Some(4));
+        assert_eq!(two.raw_ids, ["tt9500002", "tt9500003"]);
     }
 }

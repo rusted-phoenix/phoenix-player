@@ -643,11 +643,16 @@ class ShowPage {
   /// Number of raw upstream pages scanned to assemble this page.
   final int scannedPages;
 
+  /// Distinct raw upstream IDs (visible and hidden) observed across the
+  /// scanned pages when series discovery filtering is active.
+  final List<String>? rawIds;
+
   const ShowPage({
     required this.items,
     this.nextPage,
     this.filteredOut = 0,
     this.scannedPages = 1,
+    this.rawIds,
   });
 
   @override
@@ -655,7 +660,8 @@ class ShowPage {
       items.hashCode ^
       nextPage.hashCode ^
       filteredOut.hashCode ^
-      scannedPages.hashCode;
+      scannedPages.hashCode ^
+      rawIds.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -665,7 +671,8 @@ class ShowPage {
           items == other.items &&
           nextPage == other.nextPage &&
           filteredOut == other.filteredOut &&
-          scannedPages == other.scannedPages;
+          scannedPages == other.scannedPages &&
+          rawIds == other.rawIds;
 }
 
 /// Which list a browse page shows.

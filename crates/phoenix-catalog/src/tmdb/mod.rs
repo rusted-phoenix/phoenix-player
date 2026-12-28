@@ -2597,4 +2597,52 @@ mod tests {
             "toggle must reuse warm similar pool"
         );
     }
+
+    #[tokio::test]
+    async fn tmdb_list_shows_respects_caller_scan_budget_and_reports_raw_ids() {
+        let anime_page = |page: u32, total: u32, id: u64| {
+            format!(
+                r#"{{"page":{page},"total_pages":{total},"results":[{{"id":{id},"name":"Anime {id}","genre_ids":[16],"original_language":"ja","vote_count":400}}]}}"#
+            )
+        };
+        let p1 = anime_page(1, 5, 101);
+        let p2 = anime_page(2, 5, 102);
+        let p3 = anime_page(3, 5, 103);
+        let (p, canned) = provider(vec![
+            ("~/3/trending/tv/week page=1", 200, &p1),
+            ("~/3/trending/tv/week page=2", 200, &p2),
+            ("~/3/trending/tv/week page=3", 200, &p3),
+        ])
+        .await;
+
+        let one = p
+            .list_shows(&crate::ListQuery {
+                page: 1,
+                hide_anime: true,
+                max_scan_pages: 1,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert!(one.items.is_empty());
+        assert_eq!(one.scanned_pages, 1);
+        assert_eq!(one.next_page, Some(2));
+        assert_eq!(one.raw_ids, ["tmdb:101"]);
+        assert_eq!(asked_since(&canned).len(), 1);
+
+        let two = p
+            .list_shows(&crate::ListQuery {
+                page: 2,
+                hide_anime: true,
+                max_scan_pages: 2,
+                ..crate::ListQuery::default()
+            })
+            .await
+            .unwrap();
+        assert!(two.items.is_empty());
+        assert_eq!(two.scanned_pages, 2);
+        assert_eq!(two.next_page, Some(4));
+        assert_eq!(two.raw_ids, ["tmdb:102", "tmdb:103"]);
+        assert_eq!(asked_since(&canned).len(), 2);
+    }
 }

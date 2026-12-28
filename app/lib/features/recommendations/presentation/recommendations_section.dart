@@ -132,6 +132,19 @@ Future<bool> confirmDiscardRecommendationDraft(BuildContext context) async {
   return discard ?? false;
 }
 
+/// Confirmation message for Restore defaults, keeping Hide anime separate from
+/// recommendation weight overrides.
+String recRestoreConfirmMessage(AppLocalizations l, RestoreDefaultsSummary summary) {
+  final hasWeightsOrHistory = summary.weightOverrides > 0 || summary.pins > 0 || summary.ignores > 0;
+  if (summary.hideAnimeChanged && !hasWeightsOrHistory) {
+    return l.recRestoreConfirmHideAnimeOnly;
+  }
+  if (summary.hideAnimeChanged) {
+    return l.recRestoreConfirmBodyWithHideAnime(summary.weightOverrides, summary.pins, summary.ignores);
+  }
+  return l.recRestoreConfirmBody(summary.weightOverrides, summary.pins, summary.ignores);
+}
+
 /// Settings → Recommendations: how much each signal counts for the personal
 /// Home picks, recency, cross-kind influence, local history Pin/Ignore choices,
 /// and a live frozen preview. Changes stay a draft until Apply.
@@ -146,7 +159,7 @@ class RecommendationsSettingsSection extends ConsumerWidget {
   ) async {
     final l = context.l10n;
     final summary = restoreDefaultsSummary(draft, defaults);
-    if (summary.weightOverrides == 0 && summary.pins == 0 && summary.ignores == 0) {
+    if (summary.weightOverrides == 0 && summary.pins == 0 && summary.ignores == 0 && !summary.hideAnimeChanged) {
       editor.restoreDefaults();
       return;
     }
@@ -163,7 +176,7 @@ class RecommendationsSettingsSection extends ConsumerWidget {
           ),
         ),
         content: Text(
-          l.recRestoreConfirmBody(summary.weightOverrides, summary.pins, summary.ignores),
+          recRestoreConfirmMessage(l, summary),
           style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
         ),
         actions: [

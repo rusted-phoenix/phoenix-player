@@ -4268,4 +4268,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get browseLoadMore => 'Load more';
+
+  @override
+  String get recRestoreConfirmHideAnimeOnly =>
+      'Stages default recommendations and turns Hide anime back on. Apply to save.';
+
+  @override
+  String recRestoreConfirmBodyWithHideAnime(
+    int weightOverrides,
+    int pins,
+    int ignores,
+  ) {
+    return 'Stages defaults, turns Hide anime back on, and clears $weightOverrides weight override(s), $pins pinned, and $ignores ignored title(s). Apply to save.';
+  }
 }

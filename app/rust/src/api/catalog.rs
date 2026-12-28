@@ -237,6 +237,7 @@ pub async fn list_movies(
 }
 
 /// One page of shows. Pass 1 first, then the returned `next_page`.
+#[allow(clippy::too_many_arguments)]
 pub async fn list_shows(
     page: u32,
     sort: SortBy,
@@ -245,6 +246,7 @@ pub async fn list_shows(
     year: Option<String>,
     studio: Option<String>,
     theme: Option<String>,
+    max_scan_pages: Option<u32>,
 ) -> Result<ShowPage> {
     let st = state()?;
     let catalog = st.catalog.clone();
@@ -252,6 +254,10 @@ pub async fn list_shows(
     let is_search = keywords.as_deref().is_some_and(|s| !s.trim().is_empty());
     let mut q = query(page, sort, keywords, genre, year, studio, theme);
     q.hide_anime = hide_anime && !is_search;
+    if let Some(budget) = max_scan_pages {
+        q.max_scan_pages = budget;
+    }
+    let track_raw = q.hide_anime;
     run(async move {
         let shows = catalog.shows(&q).await?;
         Ok(ShowPage {
@@ -259,6 +265,7 @@ pub async fn list_shows(
             next_page: shows.next_page,
             filtered_out: shows.filtered_out,
             scanned_pages: shows.scanned_pages,
+            raw_ids: track_raw.then_some(shows.raw_ids),
         })
     })
     .await

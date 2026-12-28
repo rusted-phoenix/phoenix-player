@@ -76,6 +76,7 @@ Future<GoRouter> pumpTvApp(
   WidgetTester tester, {
   BrowseAnswer? answer,
   BrowsePage Function(BrowsePage current)? more,
+  bool useRealBrowse = false,
   String path = '/movies',
   bool tmdb = true,
   Locale locale = const Locale('en'),
@@ -122,7 +123,8 @@ Future<GoRouter> pumpTvApp(
         studiosProvider.overrideWith(
           (ref, kind) async => tmdb ? const [StudioItem(key: 'marvel', name: 'Marvel')] : const <StudioItem>[],
         ),
-        browseProvider.overrideWith2((q) => _FakeBrowse(q, answer ?? (_) => browsePage(tvMovies(20)), more)),
+        if (!useRealBrowse)
+          browseProvider.overrideWith2((q) => _FakeBrowse(q, answer ?? (_) => browsePage(tvMovies(20)), more)),
         ...extra,
       ],
       child: MaterialApp.router(

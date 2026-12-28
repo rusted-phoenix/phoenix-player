@@ -3044,5 +3044,18 @@
   "browseLoadMore": "Load more",
   "@browseLoadMore": {
     "description": "Button to load the next catalog pages when several pages in a row were filtered out."
+  },
+  "recRestoreConfirmHideAnimeOnly": "Stages default recommendations and turns Hide anime back on. Apply to save.",
+  "@recRestoreConfirmHideAnimeOnly": {
+    "description": "Restore defaults confirmation body when only Hide anime differs from its default."
+  },
+  "recRestoreConfirmBodyWithHideAnime": "Stages defaults, turns Hide anime back on, and clears {weightOverrides} weight override(s), {pins} pinned, and {ignores} ignored title(s). Apply to save.",
+  "@recRestoreConfirmBodyWithHideAnime": {
+    "description": "Restore defaults confirmation body when both Hide anime and recommendation weights or history choices differ from defaults.",
+    "placeholders": {
+      "weightOverrides": {"type": "int"},
+      "pins": {"type": "int"},
+      "ignores": {"type": "int"}
+    }
   }
 }

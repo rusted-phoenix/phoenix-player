@@ -4307,4 +4307,17 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get browseLoadMore => 'Mehr laden';
+
+  @override
+  String get recRestoreConfirmHideAnimeOnly =>
+      'Bereitet Standardwerte vor und schaltet Anime ausblenden wieder ein. Zum Speichern übernehmen.';
+
+  @override
+  String recRestoreConfirmBodyWithHideAnime(
+    int weightOverrides,
+    int pins,
+    int ignores,
+  ) {
+    return 'Bereitet Standardwerte vor, schaltet Anime ausblenden wieder ein und entfernt $weightOverrides Gewichtungsänderungen, $pins angeheftete und $ignores ignorierte Titel. Zum Speichern übernehmen.';
+  }
 }

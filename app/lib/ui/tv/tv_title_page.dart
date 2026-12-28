@@ -86,6 +86,7 @@ class TvTitlePage extends StatefulWidget {
     required this.onActions,
     this.emptyFocus,
     this.onNearEnd,
+    this.paginationKey,
     this.startsOnHeader = false,
     this.coveredHeight = 0,
   });
@@ -107,6 +108,10 @@ class TvTitlePage extends StatefulWidget {
 
   /// The end of the titles is near: load more.
   final VoidCallback? onNearEnd;
+
+  /// Changes when the underlying paged state transitions so short grids whose
+  /// scroll extent did not change still re-check [onNearEnd].
+  final Object? paginationKey;
 
   /// The page starts on [headerNode] instead of the first title.
   final bool startsOnHeader;
@@ -471,6 +476,7 @@ class _TvTitlePageState extends State<TvTitlePage> {
         child: BrowseEndListener(
           // Two screens ahead: a held Down key moves several rows a second.
           ahead: (m) => m.viewportDimension + 4 * _rowExtent,
+          recheckKey: widget.paginationKey,
           onNearEnd: () => widget.onNearEnd?.call(),
           child: ListView.builder(
             controller: _scroll,

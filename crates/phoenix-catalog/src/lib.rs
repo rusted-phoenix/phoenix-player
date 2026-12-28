@@ -295,6 +295,9 @@ pub struct Page<T> {
     pub filtered_out: u32,
     /// Number of raw upstream pages scanned to assemble this page.
     pub scanned_pages: u32,
+    /// Distinct raw upstream IDs (visible and hidden) observed across the
+    /// scanned pages when series discovery filtering is active.
+    pub raw_ids: Vec<String>,
 }
 
 /// Parameters for list/search calls.
@@ -328,6 +331,20 @@ pub struct ListQuery {
     /// Hide likely anime series in series discovery lists (ignored for movies
     /// and explicit keyword searches).
     pub hide_anime: bool,
+    /// Maximum raw upstream pages a filtered series browse call may scan
+    /// (`0` defaults to [`MAX_BROWSE_SCAN_PAGES`], clamped to `1..=MAX_BROWSE_SCAN_PAGES`).
+    pub max_scan_pages: u32,
+}
+
+impl ListQuery {
+    pub(crate) fn scan_budget(&self) -> u32 {
+        let budget = if self.max_scan_pages == 0 {
+            MAX_BROWSE_SCAN_PAGES
+        } else {
+            self.max_scan_pages
+        };
+        budget.clamp(1, MAX_BROWSE_SCAN_PAGES)
+    }
 }
 
 impl Default for ListQuery {
@@ -346,6 +363,7 @@ impl Default for ListQuery {
             content_locale: "en".into(),
             show_all_languages: false,
             hide_anime: false,
+            max_scan_pages: MAX_BROWSE_SCAN_PAGES,
         }
     }
 }
@@ -390,6 +408,7 @@ fn only_page<T>(items: Vec<T>) -> Page<T> {
         next_page: None,
         filtered_out: 0,
         scanned_pages: 1,
+        raw_ids: Vec::new(),
     }
 }
 

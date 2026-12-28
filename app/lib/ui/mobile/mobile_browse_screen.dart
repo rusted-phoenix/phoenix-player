@@ -298,6 +298,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               )
             : BrowseEndListener(
                 ahead: (_) => 700,
+                recheckKey: page,
                 onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
                 child: CustomScrollView(
                   slivers: [

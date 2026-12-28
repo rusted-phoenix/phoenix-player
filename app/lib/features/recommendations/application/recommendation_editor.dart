@@ -134,7 +134,15 @@ RecPreferences _withPrefs(
 );
 
 /// Counts of what Restore defaults would clear when staged from [draft].
-typedef RestoreDefaultsSummary = ({int weightOverrides, int pins, int ignores});
+///
+/// [hideAnimeChanged] is tracked separately from [weightOverrides] because
+/// Hide anime is a visibility preference rather than a recommendation weight.
+typedef RestoreDefaultsSummary = ({
+  int weightOverrides,
+  int pins,
+  int ignores,
+  bool hideAnimeChanged,
+});
 
 RestoreDefaultsSummary restoreDefaultsSummary(RecPreferences draft, RecPreferences defaults) {
   var weightOverrides = 0;
@@ -143,8 +151,12 @@ RestoreDefaultsSummary restoreDefaultsSummary(RecPreferences draft, RecPreferenc
   if (draft.shows != null) weightOverrides++;
   if (draft.intoMovies != defaults.intoMovies) weightOverrides++;
   if (draft.intoShows != defaults.intoShows) weightOverrides++;
-  if (draft.hideAnime != defaults.hideAnime) weightOverrides++;
-  return (weightOverrides: weightOverrides, pins: draft.pinned.length, ignores: draft.ignored.length);
+  return (
+    weightOverrides: weightOverrides,
+    pins: draft.pinned.length,
+    ignores: draft.ignored.length,
+    hideAnimeChanged: draft.hideAnime != defaults.hideAnime,
+  );
 }
 
 String previewPickId(RecPreviewPick p) => p.movie?.imdbId ?? p.show_?.imdbId ?? '';

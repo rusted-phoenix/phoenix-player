@@ -515,6 +515,7 @@ impl TmdbProvider {
                 next_page: None,
                 filtered_out: 0,
                 scanned_pages: 1,
+                raw_ids: Vec::new(),
             });
         }
         let (rows, next_page) = {
@@ -534,6 +535,7 @@ impl TmdbProvider {
                             next_page: None,
                             filtered_out: 0,
                             scanned_pages: 1,
+                            raw_ids: Vec::new(),
                         });
                     }
                 },
@@ -561,12 +563,13 @@ impl TmdbProvider {
             next_page,
             filtered_out: 0,
             scanned_pages: 1,
+            raw_ids: Vec::new(),
         })
     }
 
     /// One series browse page, applying `q.hide_anime` before truncation and
-    /// scanning at most [`crate::MAX_BROWSE_SCAN_PAGES`] raw pages when
-    /// filtering empties a page. Explicit text search never filters.
+    /// scanning at most `q.scan_budget()` raw pages when filtering empties a
+    /// page. Explicit text search never filters.
     pub(crate) async fn list_shows(
         self: &Arc<Self>,
         q: &ListQuery,
@@ -580,6 +583,7 @@ impl TmdbProvider {
             return self.list::<phoenix_core::ShowSummary>(Kind::Tv, q).await;
         }
         let limit = usize::try_from(q.limit).unwrap_or(usize::MAX).max(1);
+        let max_scan = q.scan_budget();
         let studio = q
             .studio
             .as_deref()
@@ -594,6 +598,7 @@ impl TmdbProvider {
                         next_page: None,
                         filtered_out: 0,
                         scanned_pages: 1,
+                        raw_ids: Vec::new(),
                     });
                 }
             },
@@ -609,8 +614,9 @@ impl TmdbProvider {
         let mut scanned = 0u32;
         let mut filtered_out = 0u32;
         let mut seen_raw = std::collections::HashSet::<u64>::new();
+        let mut raw_ids = Vec::<String>::new();
         let mut next_page = None;
-        while scanned < crate::MAX_BROWSE_SCAN_PAGES {
+        while scanned < max_scan {
             let url = list_url(Kind::Tv, q.sort, &filters, cur_page, now);
             let p = self.page(Kind::Tv, &url).await?;
             scanned += 1;
@@ -622,7 +628,10 @@ impl TmdbProvider {
             if !p.results.is_empty() {
                 let mut any_new_raw = false;
                 for row in &p.results {
-                    any_new_raw |= seen_raw.insert(row.id);
+                    if seen_raw.insert(row.id) {
+                        any_new_raw = true;
+                        raw_ids.push(format!("tmdb:{}", row.id));
+                    }
                 }
                 if !any_new_raw {
                     next_page = None;
@@ -667,10 +676,11 @@ impl TmdbProvider {
                     next_page,
                     filtered_out,
                     scanned_pages: scanned,
+                    raw_ids,
                 });
             }
             match next_page {
-                Some(next) if page_filtered > 0 && scanned < crate::MAX_BROWSE_SCAN_PAGES => {
+                Some(next) if page_filtered > 0 && scanned < max_scan => {
                     cur_page = next;
                 }
                 _ => break,
@@ -681,6 +691,7 @@ impl TmdbProvider {
             next_page,
             filtered_out,
             scanned_pages: scanned,
+            raw_ids,
         })
     }
 

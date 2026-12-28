@@ -1205,5 +1205,7 @@
   "removeTheme": "Rimuovi tema",
   "recHideAnime": "Nascondi anime",
   "recHideAnimeDesc": "Nasconde le probabili serie anime durante la navigazione e nei consigli. Puoi comunque trovarle nella ricerca e nella tua libreria.",
-  "browseLoadMore": "Carica altri"
+  "browseLoadMore": "Carica altri",
+  "recRestoreConfirmHideAnimeOnly": "Prepara i valori predefiniti e riattiva Nascondi anime. Applica per salvare.",
+  "recRestoreConfirmBodyWithHideAnime": "Prepara i valori predefiniti, riattiva Nascondi anime e rimuove {weightOverrides} modifiche ai pesi, {pins} titoli fissati e {ignores} ignorati. Applica per salvare."
 }
