@@ -513,7 +513,6 @@ final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>,
     ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
-    ref.watch(recommendationPreferencesRevisionProvider);
     ref.watch(todayProvider);
     final movies = await loadReleased(ref, () => catalog.similarMovies(imdbId: imdbId), (m) => m);
     if (ref.mounted) ref.cacheFor(const Duration(seconds: 10));
@@ -555,7 +554,6 @@ final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, S
     ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
-    ref.watch(recommendationPreferencesRevisionProvider);
     final shows = await catalog.similarShows(imdbId: imdbId);
     if (ref.mounted) ref.cacheFor(const Duration(seconds: 10));
     return shows;

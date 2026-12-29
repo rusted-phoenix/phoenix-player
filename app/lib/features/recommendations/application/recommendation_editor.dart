@@ -7,7 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../src/rust/api/recommendations.dart';
 import '../../../src/rust/frb_generated.dart' show RustLib;
 import '../../browse/application/library_providers.dart'
-    show libraryLearnedProvider, recommendationFeedbackProvider, recommendedMoviesProvider, recommendedShowsProvider;
+    show
+        libraryLearnedProvider,
+        recommendationFeedbackProvider,
+        recommendedMoviesProvider,
+        recommendedShowsProvider,
+        similarMoviesProvider,
+        similarShowsProvider;
 import '../../browse/application/metadata_source.dart' show usesTmdbProvider;
 import '../../browse/application/pick_activity.dart';
 import '../../browse/application/release.dart';
@@ -180,6 +186,20 @@ RecWeights scopeWeights(RecPreferences p, RecScope scope) => switch (scope) {
   RecScope.movies => p.movies ?? p.shared,
   RecScope.shows => p.shows ?? p.shared,
 };
+
+// More Like This only uses rating emphasis above Standard and four content
+// signals. Saving unrelated Home settings should leave an open row in place.
+bool _similarityChanged(RecPreferences before, RecPreferences after, RecScope scope) {
+  final a = scopeWeights(before, scope);
+  final b = scopeWeights(after, scope);
+  return a.themes != b.themes ||
+      a.genres != b.genres ||
+      a.makers != b.makers ||
+      a.cast != b.cast ||
+      a.rating.clamp(2, 4) != b.rating.clamp(2, 4) ||
+      !listEquals(before.pinned, after.pinned) ||
+      !listEquals(before.ignored, after.ignored);
+}
 
 bool scopeOverridden(RecPreferences p, RecScope scope) => switch (scope) {
   RecScope.shared => false,
@@ -720,6 +740,12 @@ class RecommendationEditor extends Notifier<RecEditorState> {
           state = state.copyWith(info: info, draft: out.current, applying: false, notice: () => 'saved');
           _syncLifecycleFlags(dirty: false, applying: false);
           ref.read(recommendationPreferencesRevisionProvider.notifier).bump();
+          if (_similarityChanged(i.saved, out.current, RecScope.movies)) {
+            ref.invalidate(similarMoviesProvider);
+          }
+          if (seriesFilterChanged || _similarityChanged(i.saved, out.current, RecScope.shows)) {
+            ref.invalidate(similarShowsProvider);
+          }
           if (seriesFilterChanged) {
             ref.read(seriesFilterRevisionProvider.notifier).bump();
           }

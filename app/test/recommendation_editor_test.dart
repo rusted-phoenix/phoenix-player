@@ -10,7 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/app.dart' show phoenixTheme;
 import 'package:phoenix/app/double_click.dart' show debugDoubleClickTime;
 import 'package:phoenix/features/browse/application/library_providers.dart'
-    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider, recommendedMoviesProvider, recommendedShowsProvider, hasTasteHistoryProvider;
+    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider, recommendedMoviesProvider, recommendedShowsProvider, hasTasteHistoryProvider, similarMoviesProvider, similarShowsProvider;
 import 'package:phoenix/features/browse/application/pick_activity.dart';
 import 'package:phoenix/features/browse/application/release.dart';
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
@@ -438,6 +438,49 @@ void main() {
     expect(s.dirty, isFalse);
     expect(s.info!.saved.revision, 1);
     expect(c.read(recommendationPreferencesRevisionProvider), before + 1);
+  });
+
+  test('Apply refreshes only More Like This rows with changed tie-breaks or filters', () async {
+    var movies = 0, shows = 0;
+    final c = ProviderContainer(overrides: [
+      recommendationApiProvider.overrideWithValue(_FakeApi()),
+      similarMoviesProvider.overrideWith((ref, id) async {
+        movies++;
+        return const [];
+      }),
+      similarShowsProvider.overrideWith((ref, id) async {
+        shows++;
+        return const [];
+      }),
+    ]);
+    addTearDown(c.dispose);
+    c.listen(recommendationEditorProvider, (_, _) {});
+    c.listen(similarMoviesProvider('tt0000001'), (_, _) {});
+    c.listen(similarShowsProvider('tt0000002'), (_, _) {});
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    Future<void> applyAndCheck(int expectedMovies, int expectedShows) async {
+      await editor.apply();
+      await c.pump();
+      expect((movies, shows), (expectedMovies, expectedShows));
+    }
+
+    editor.setLevel(RecSignal.era, 4);
+    editor.setFamiliarity(2);
+    editor.setRecency(-2);
+    editor.setIntoShows(4);
+    editor.setIntoMovies(0);
+    await applyAndCheck(1, 1);
+    editor.setScope(RecScope.movies);
+    editor.setLevel(RecSignal.cast, 4);
+    await applyAndCheck(2, 1);
+    editor.setScope(RecScope.shared);
+    editor.setLevel(RecSignal.rating, 4);
+    await applyAndCheck(2, 2);
+    editor.setHideAnime(false);
+    await applyAndCheck(2, 3);
+    editor.setTitleAction('tt0000003', 'ignore');
+    await applyAndCheck(3, 4);
   });
 
   test('a conflict keeps the draft and takes the newer revision', () async {

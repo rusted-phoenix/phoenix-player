@@ -27,6 +27,7 @@ pub mod taste;
 
 pub use library::LibraryProgress;
 pub use rank::Reason;
+use taste::HistoryWeighting;
 pub use taste::{
     HistoryEntry, LikeOrigin, SignalWeights, Signals, TasteProfile, engagement,
     engagement_with_recency,
@@ -329,9 +330,11 @@ fn personal_taste(
     let mut taste = TasteProfile::learn_weighted(
         profiled,
         kind,
-        now_unix,
+        HistoryWeighting::Personal {
+            now: now_unix,
+            cross_kind: settings.cross_kind,
+        },
         settings.weights,
-        settings.cross_kind,
         &settings.pinned,
     );
     taste.apply_pick_activity(activity);
@@ -972,17 +975,16 @@ impl Recommender {
         self.similar_preferences_with_settings(history, kind, now, &RecommendSettings::default())
     }
 
-    /// [`Self::similar_preferences`] honoring saved [`RecommendSettings`]
-    /// (signal weights, pins, ignores, recency, cross-kind) using strictly
-    /// locally available cached profiles (zero network I/O).
+    /// Light tie-breaks from same-kind cached history, regardless of when
+    /// it was watched. Pins and ignores still apply.
     pub fn similar_preferences_with_settings(
         &self,
         history: &[HistoryEntry],
         kind: ContentKind,
-        now: i64,
+        _now: i64,
         settings: &RecommendSettings,
     ) -> phoenix_catalog::SimilarPreferences {
-        let taste = self.local_taste(history, kind, now, settings);
+        let taste = self.local_taste(history, kind, HistoryWeighting::Similar, settings);
         let w = settings.weights;
         // Four people or six subjects cover little of a large library.
         // Broaden only the local lookup at More and Most.
@@ -1027,11 +1029,8 @@ impl Recommender {
             theme_weight: w.themes,
             maker_weight: w.makers,
             cast_weight: w.cast,
-            preferred_years: taste.year_mean.map(|mean| (mean, taste.year_std)),
             quality_bar: taste.quality_bar,
-            era_emphasis: (w.era - 1.0).clamp(0.0, 1.0),
             rating_emphasis: (w.rating - 1.0).clamp(0.0, 1.0),
-            familiarity_shift: w.familiarity,
             hide_anime: settings.hide_anime,
         }
     }
@@ -1049,8 +1048,16 @@ impl Recommender {
         if settings.weights.themes <= 0.0 {
             return Vec::new();
         }
-        self.local_taste(history, kind, now, settings)
-            .top_themes(usize::MAX)
+        self.local_taste(
+            history,
+            kind,
+            HistoryWeighting::Personal {
+                now,
+                cross_kind: settings.cross_kind,
+            },
+            settings,
+        )
+        .top_themes(usize::MAX)
     }
 
     /// The taste in `history`, from the profiles this device has.
@@ -1058,12 +1065,13 @@ impl Recommender {
         &self,
         history: &[HistoryEntry],
         kind: ContentKind,
-        now: i64,
+        weighting: HistoryWeighting,
         settings: &RecommendSettings,
     ) -> TasteProfile {
         let _ = self.sync_generation();
         let filtered: Vec<HistoryEntry> = history
             .iter()
+            .filter(|e| e.kind == kind || matches!(weighting, HistoryWeighting::Personal { .. }))
             .filter(|e| !e.signals.seen_only && !settings.ignored.contains(&e.imdb_id))
             .cloned()
             .collect();
@@ -1092,9 +1100,8 @@ impl Recommender {
         TasteProfile::learn_weighted(
             &profiles,
             kind,
-            now,
+            weighting,
             settings.weights,
-            settings.cross_kind,
             &settings.pinned,
         )
     }
@@ -2884,9 +2891,7 @@ mod tests {
         assert_eq!(requests.load(Ordering::Relaxed), after_warm);
         assert!(ignored_west.genres.contains("sci-fi"));
         assert!(!ignored_west.genres.contains("western"));
-        assert_eq!(ignored_west.preferred_years, Some((2018.0, 6.0)));
         assert_eq!(ignored_west.quality_bar, Some(8.0));
-        assert_eq!(ignored_west.era_emphasis, 1.0);
         assert_eq!(ignored_west.rating_emphasis, 0.5);
 
         let mut no_genres = RecommendSettings::default();
@@ -2896,6 +2901,68 @@ mod tests {
         assert!(disabled.genres.is_empty());
         assert_eq!(disabled.genre_weight, 0.0);
         bg.abort();
+    }
+
+    #[test]
+    fn similar_preferences_ignore_dates_and_the_other_category() {
+        let rec = Recommender::new(Arc::new(CatalogClient::with_options(None, None).unwrap()));
+        let now = 1_800_000_000;
+        let mut history = Vec::new();
+        for (kind, id, genre, rating) in [
+            (ContentKind::Movie, "tt0000001", "Western", 7.0),
+            (ContentKind::Show, "tt0000002", "Crime", 9.0),
+        ] {
+            rec.library.remember(
+                kind,
+                &TitleProfile {
+                    imdb_id: id.into(),
+                    genres: vec![genre.into()],
+                    directors: vec!["Old Favorite".into()],
+                    rating: Some(rating),
+                    ..Default::default()
+                },
+                now,
+            );
+            history.push(HistoryEntry {
+                imdb_id: id.into(),
+                kind,
+                title: genre.into(),
+                signals: Signals {
+                    watched: true,
+                    watched_at: Some(now - 800 * 86_400),
+                    ..Default::default()
+                },
+            });
+        }
+        for (kind, genre, rating) in [
+            (ContentKind::Movie, "western", 7.0),
+            (ContentKind::Show, "crime", 9.0),
+        ] {
+            let mut settings = RecommendSettings {
+                cross_kind: 2.0,
+                ..Default::default()
+            };
+            settings.weights.recency = 1.0;
+            settings.weights.era = 2.0;
+            settings.weights.familiarity = 1.0;
+            let prefs = rec.similar_preferences_with_settings(&history, kind, now, &settings);
+            settings.cross_kind = 0.0;
+            settings.weights.recency = -1.0;
+            settings.weights.era = 0.0;
+            settings.weights.familiarity = -1.0;
+            assert_eq!(
+                prefs,
+                rec.similar_preferences_with_settings(
+                    &history,
+                    kind,
+                    now - 800 * 86_400,
+                    &settings
+                )
+            );
+            assert_eq!(prefs.genres, HashSet::from([genre.into()]));
+            assert_eq!(prefs.quality_bar, Some(rating));
+            assert!(prefs.makers.contains("old favorite"));
+        }
     }
 
     #[test]

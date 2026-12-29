@@ -3,6 +3,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge.dart' show AnyhowExcepti
 import 'package:flutter_test/flutter_test.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
 import 'package:phoenix/features/browse/application/metadata_source.dart';
+import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/src/rust/frb_generated.dart';
 
@@ -61,6 +62,23 @@ void main() {
     addTearDown(container.dispose);
     return container;
   }
+
+  testWidgets('a Home revision alone does not refetch More Like This', (tester) async {
+    api
+      ..failures = 0
+      ..calls = 0;
+    final container = open();
+    final movies = container.listen(similarMoviesProvider('tt0000001'), (_, _) {});
+    final shows = container.listen(similarShowsProvider('tt0000003'), (_, _) {});
+    await tester.pump();
+    expect(api.calls, 2);
+    container.read(recommendationPreferencesRevisionProvider.notifier).bump();
+    await tester.pump();
+    expect(api.calls, 2);
+    movies.close();
+    shows.close();
+    await tester.pump(const Duration(minutes: 1));
+  });
 
   // The first request after a TV wakes up can be lost with its connection.
   testWidgets('a collection that failed to load comes up while the page is open', (tester) async {
