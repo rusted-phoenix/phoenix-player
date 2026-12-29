@@ -2029,6 +2029,35 @@ mod tests {
         assert!(recent.recent_share > 0.0);
         assert!(long_term.genres["western"] > recent.genres["western"]);
 
+        // Check what each step does to the relative influence of a watch.
+        // A different order alone would not establish the direction.
+        let steps = [0.0, 0.5, 1.0, 1.5, 2.0];
+        for target in [ContentKind::Movie, ContentKind::Show] {
+            let mut entries = history.clone();
+            entries[0].0.kind = target;
+            entries[1].0.kind = target;
+            entries[2].0.kind = if target == ContentKind::Movie {
+                ContentKind::Show
+            } else {
+                ContentKind::Movie
+            };
+            let ratios = |recency, cross_kind| {
+                let t = TasteProfile::learn_with(&entries, target, NOW, recency, cross_kind);
+                let weight = |id: &str| {
+                    t.liked
+                        .iter()
+                        .find(|l| l.profile.imdb_id == id)
+                        .map_or(0.0, |l| l.weight)
+                };
+                let current = weight("new_movie");
+                (current / weight("old_movie"), weight("show") / current)
+            };
+            let recent = steps.map(|v| ratios(v - 1.0, 1.0).0);
+            let other = steps.map(|v| ratios(0.0, v).1);
+            assert!(recent.windows(2).all(|p| p[0] < p[1]), "{recent:?}");
+            assert!(other.windows(2).all(|p| p[0] < p[1]), "{other:?}");
+        }
+
         // Cross-kind Off drops other-kind taste influence while keeping it seen.
         let no_cross = TasteProfile::learn_with(&history, ContentKind::Movie, NOW, 0.0, 0.0);
         assert!(!no_cross.genres.contains_key("war"));

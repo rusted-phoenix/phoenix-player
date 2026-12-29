@@ -643,14 +643,14 @@ fn score_all<T>(
                 .into_iter()
                 .any(|g| preferences.genres.contains(g))
         {
-            personal += 0.38 * preferences.genre_weight.clamp(0.0, 2.0);
+            personal += 0.60 * preferences.genre_weight.clamp(0.0, 2.0);
         }
         if preferences.theme_weight > 0.0
             && subjects
                 .iter()
                 .any(|t| cand.themes.contains(&t.key) && preferences.themes.contains(&t.key))
         {
-            personal += 0.65 * preferences.theme_weight.clamp(0.0, 2.0);
+            personal += 1.75 * preferences.theme_weight.clamp(0.0, 2.0);
         }
         if preferences.maker_weight > 0.0
             && cand_norm
@@ -658,12 +658,12 @@ fn score_all<T>(
                 .iter()
                 .any(|d| preferences.makers.contains(d))
         {
-            personal += 0.12 * preferences.maker_weight.clamp(0.0, 2.0);
+            personal += 0.13 * preferences.maker_weight.clamp(0.0, 2.0);
         }
         if preferences.cast_weight > 0.0
             && cand_norm.cast.iter().any(|c| preferences.cast.contains(c))
         {
-            personal += 0.09 * preferences.cast_weight.clamp(0.0, 2.0);
+            personal += 0.10 * preferences.cast_weight.clamp(0.0, 2.0);
         }
         let seed_strength = if linked || genre_sim >= 0.35 {
             1.0
@@ -672,7 +672,9 @@ fn score_all<T>(
         };
         // Together these can swing a pair by at most 0.90 on the ~14 point
         // scale, less than two actors shared with the open title (1.0).
-        let mut bonus = personal.min(0.65);
+        // Approach the limit gradually so that even a favorite shared
+        // genre at Most leaves room for a person or subject to break a tie.
+        let mut bonus = 0.65 * (1.0 - (-personal / 0.65).exp());
         if preferences.rating_emphasis > 0.0 && preferences.quality_bar.is_some() {
             bonus +=
                 0.1 * preferences.rating_emphasis.min(1.0) * p.rating_fit(preferences.quality_bar);
@@ -1361,7 +1363,13 @@ mod tests {
         let mut b = profile("b", "Beta", &["Sci-Fi", "Thriller"]);
         b.directors = strs(&["Dir Two"]);
 
-        let mut prefs = SimilarPreferences::default();
+        // A shared favorite genre at Most must leave room for a maker
+        // to break an otherwise exact tie.
+        let mut prefs = SimilarPreferences {
+            genres: HashSet::from(["sci-fi".into()]),
+            genre_weight: 2.0,
+            ..Default::default()
+        };
         prefs.makers.insert("dir two".into());
         let with_maker = super::rank_similar(
             &seed,
