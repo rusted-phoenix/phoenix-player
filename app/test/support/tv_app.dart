@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -75,11 +76,14 @@ Future<GoRouter> pumpTvApp(
   WidgetTester tester, {
   BrowseAnswer? answer,
   BrowsePage Function(BrowsePage current)? more,
+  bool useRealBrowse = false,
   String path = '/movies',
   bool tmdb = true,
+  Override? tmdbOverride,
   Locale locale = const Locale('en'),
   LibraryState library = const LibraryState(),
   Future<Object> Function(TitleKey key)? details,
+  List<Override> extra = const [],
 }) async {
   debugTvUiOverride = true;
   addTearDown(() => debugTvUiOverride = null);
@@ -107,7 +111,7 @@ Future<GoRouter> pumpTvApp(
         movieSourcesProvider.overrideWith((ref, id) async => emptySourceResults),
         similarMoviesProvider.overrideWith((ref, id) async => const []),
         cachedTorrentHashesProvider.overrideWith((ref) async => const <String>{}),
-        usesTmdbProvider.overrideWithValue(tmdb),
+        tmdbOverride ?? usesTmdbProvider.overrideWithValue(tmdb),
         yearsProvider.overrideWith(
           (ref, kind) async => tmdb ? const ['2026', '2025', '1980s'] : const ['2026', '2025'],
         ),
@@ -120,7 +124,9 @@ Future<GoRouter> pumpTvApp(
         studiosProvider.overrideWith(
           (ref, kind) async => tmdb ? const [StudioItem(key: 'marvel', name: 'Marvel')] : const <StudioItem>[],
         ),
-        browseProvider.overrideWith2((q) => _FakeBrowse(q, answer ?? (_) => browsePage(tvMovies(20)), more)),
+        if (!useRealBrowse)
+          browseProvider.overrideWith2((q) => _FakeBrowse(q, answer ?? (_) => browsePage(tvMovies(20)), more)),
+        ...extra,
       ],
       child: MaterialApp.router(
         routerConfig: router,

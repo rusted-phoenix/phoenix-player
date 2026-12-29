@@ -89,6 +89,25 @@ answer.
 Tests: in `src/dial_slots.rs`, and `src/tests/e2e_dead_peers.rs` with two real sessions and
 200 addresses that never answer.
 
+## A download goes on soon after the network was gone
+
+Problem: a peer that breaks off is tried again after 10 to 20 seconds, then after one or two
+minutes, then after 6 to 12, then after an hour. When the network was gone for a few
+minutes, every peer had failed two or three times, so the download stood still for minutes
+after the network was back.
+
+Change: `SessionOptions::lost_peer_retry_interval` (passed down as
+`ManagedTorrentOptions::lost_peer_retry_interval`). While no peer is connected, the 20 that
+sent the most are tried every interval, less often in a long outage (at most six times the
+interval). Once one is connected again, so is the network, and all others that had sent
+something follow at once: `task_lost_peer_retry` and `requeue_lost_peers` in
+`src/torrent_state/live/mod.rs`. Peers that sent bad blocks are left out. `None` keeps
+upstream behaviour; the app uses 10 seconds (`phoenix-torrent`,
+`EngineConfig::lost_peer_retry_interval`).
+
+Test: `crates/phoenix-torrent/tests/outage.rs` (two sessions with a connection between them
+that can be cut).
+
 ## Left out of the copy
 
 `webui/` (only for the `webui` feature, which we don't enable), `Cargo.lock`,

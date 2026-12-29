@@ -46,6 +46,17 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  testWidgets('AltGr, which Windows reports as Ctrl with Alt, types letters and is no shortcut', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altRight);
+    expect(isShortcutModifierPressed(), isFalse, reason: 'AltGr+S is ś on a Polish keyboard');
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altRight);
+    expect(isShortcutModifierPressed(), isTrue);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('the shortcuts dialog shows ⌘ keys on macOS', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
     tester.view.physicalSize = const Size(1280, 900);

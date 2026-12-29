@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
@@ -92,19 +94,17 @@ class _MobileMovieDetailsScreenState extends ConsumerState<MobileMovieDetailsScr
 
     void play(SourceItem src, {bool resume = true}) {
       final hash = extractInfoHash(src.magnet);
-      unawaited(
-        context.push(
-          '/player',
-          extra: PlayRequest(
-            title: m.title,
-            source: src,
-            imdbId: m.imdbId,
-            mediaSnapshot: LibraryEntry.movie(m).stored,
-            resumePositionSecs: resume && hash != null ? progressByHash[hash]?.positionSecs : null,
-            fallbackDurationSecs: (m.runtimeMinutes ?? 0) > 0 ? m.runtimeMinutes! * 60 : null,
-            fileIndex: src.fileIndex,
-            alternatives: allSources,
-          ),
+      openPlayer(
+        GoRouter.of(context),
+        PlayRequest(
+          title: m.title,
+          source: src,
+          imdbId: m.imdbId,
+          mediaSnapshot: LibraryEntry.movie(m).stored,
+          resumePositionSecs: resume && hash != null ? progressByHash[hash]?.positionSecs : null,
+          fallbackDurationSecs: (m.runtimeMinutes ?? 0) > 0 ? m.runtimeMinutes! * 60 : null,
+          fileIndex: src.fileIndex,
+          alternatives: allSources,
         ),
       );
     }
@@ -549,6 +549,7 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
   String? _qualityFilter;
   bool _filterTouched = false;
   bool _showAllSources = false;
+  bool _playing = false;
 
   @override
   Widget build(BuildContext context) {
@@ -590,6 +591,8 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
 
 
     void play(SourceItem src, {bool resume = true}) {
+      if (_playing) return;
+      _playing = true;
       final hash = extractInfoHash(src.magnet);
       final request = PlayRequest(
         title: '${show.title} · $code',
@@ -603,8 +606,8 @@ class _EpisodeSourcesSheetState extends ConsumerState<_EpisodeSourcesSheet> {
         alternatives: allSources,
       );
       final router = GoRouter.of(context);
-      Navigator.of(context).pop();
-      unawaited(router.push('/player', extra: request));
+      closeOwnRoute(context);
+      openPlayer(router, request);
     }
 
     final l = context.l10n;
@@ -812,8 +815,6 @@ class _MobileHero extends StatelessWidget {
                 if (genres.isNotEmpty)
                   Text(
                     genres.take(3).map((g) => genreLabel(context.l10n, g).toUpperCase()).join('  ·  '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: PhoenixColors.accent,
                       fontSize: PhoenixType.micro,
@@ -1114,7 +1115,7 @@ class _SourceTile extends StatelessWidget {
                     children: [
                       Text(
                         headline,
-                        maxLines: 1,
+                        maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
@@ -1125,8 +1126,6 @@ class _SourceTile extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         resumable ? '$stats  ·  ${context.l10n.atTime(formatTimestamp(p!.positionSecs))}' : stats,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: resumable ? PhoenixColors.accent : PhoenixColors.textMuted,
                           fontSize: PhoenixType.small,
@@ -1213,7 +1212,7 @@ class _MobileEpisodeCard extends StatelessWidget {
                         children: [
                           Text(
                             '$code · ${episode.title.isEmpty ? context.l10n.episodeNumber(episode.episode) : episode.title}',
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: watched ? PhoenixColors.textSecondary : Colors.white,

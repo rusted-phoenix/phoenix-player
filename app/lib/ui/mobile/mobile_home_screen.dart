@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/details/application/show_route.dart';
@@ -21,6 +23,7 @@ import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_poster_marks.dart';
+import '../theme/phoenix_text_measure.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_glass_header.dart';
 import 'mobile_shell.dart' show mobileDockClearance;
@@ -54,8 +57,8 @@ class MobileHomeScreen extends ConsumerWidget {
           padding: EdgeInsets.only(top: headerHeight),
           child: const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
         ),
-        error: (e, _) => Padding(
-          padding: EdgeInsets.only(top: headerHeight),
+        error: (e, _) => MobilePageMessage(
+          headerHeight: headerHeight,
           child: MetadataSourceDownView(error: e),
         ),
         data: (data) {
@@ -240,7 +243,7 @@ Future<void> _showContinueWatchingActions(
             contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
             leading: Icon(icon, color: color),
             title: Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-            onTap: () => Navigator.of(sheetContext).pop(a),
+            onTap: () => closeOwnRoute(sheetContext, a),
           );
       return MobileGlassSheet(
         child: SafeArea(
@@ -298,7 +301,7 @@ class _MobileForYouMoviesSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(hasTasteHistoryProvider)) return const SizedBox.shrink();
-    final picks = ref.watch(recommendedMoviesProvider);
+    final picks = ref.watch(shownMoviePicksProvider);
     const note = LibraryProgressLine(
       padding: EdgeInsets.fromLTRB(kMobilePagePadding, 6, kMobilePagePadding, 0),
     );
@@ -347,7 +350,7 @@ class _MobileForYouShowsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(hasTasteHistoryProvider)) return const SizedBox.shrink();
-    final picks = ref.watch(recommendedShowsProvider);
+    final picks = ref.watch(shownShowPicksProvider);
     return _mobileAsyncRailSlot(
       value: picks,
       title: context.l10n.homeSeriesForYou,
@@ -375,7 +378,7 @@ class _MobileHiddenGemsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
-    final d = ref.watch(hiddenGemsProvider).value;
+    final d = ref.watch(shownHiddenGemsProvider).value;
     if (d == null || d.isEmpty) return const SizedBox.shrink();
     final l = context.l10n;
     final hasPersonal = d.any((g) => g.reasonKind != null);
@@ -392,6 +395,17 @@ class _MobileHiddenGemsSection extends ConsumerWidget {
     );
   }
 }
+
+/// Height of a rail whose posters each have one of [facts] below the title: with large text a
+/// fact that needs another line makes the rail higher instead of being cut.
+double _factRailHeight(BuildContext context, List<String> facts) {
+  double height(String text) => phoenixTextHeight(context, text, MobilePosterTile.subtitleStyle, _posterWidth);
+  final line = height('0');
+  return 224 + facts.map(height).fold(line, math.max) - line;
+}
+
+/// Width of a poster in the rails.
+const _posterWidth = 126.0;
 
 /// "Rediscover": old favorites never started, each saying when it was saved.
 class _MobileRediscoverSection extends ConsumerWidget {
@@ -412,7 +426,10 @@ class _MobileRediscoverSection extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 224,
+            height: _factRailHeight(
+              context,
+              [for (final e in entries) rediscoverSavedLabel(context.l10n, e.stored.addedAt)],
+            ),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -424,6 +441,7 @@ class _MobileRediscoverSection extends ConsumerWidget {
                   width: 126,
                   title: e.title,
                   subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
+                  wholeSubtitle: true,
                   poster: e.poster,
                   rating: e.rating,
                   release: e.stored.comesOut,
@@ -446,7 +464,7 @@ class _MobileNewEpisodesSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(newEpisodesProvider).value ?? const [];
+    final items = ref.watch(shownNewEpisodesProvider).value ?? const [];
     if (items.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 22),
@@ -459,7 +477,7 @@ class _MobileNewEpisodesSection extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 224,
+            height: _factRailHeight(context, [for (final i in items) newEpisodeLabel(context.l10n, i)]),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -472,6 +490,7 @@ class _MobileNewEpisodesSection extends ConsumerWidget {
                   width: 126,
                   title: show.title,
                   subtitle: newEpisodeLabel(context.l10n, item),
+                  wholeSubtitle: true,
                   poster: show.poster,
                   rating: show.rating,
                   imdbId: show.imdbId,
@@ -895,6 +914,7 @@ class MobilePosterTile extends ConsumerWidget {
     this.width,
     this.progress,
     this.subtitle,
+    this.wholeSubtitle = false,
     this.onLongPress,
     this.imdbId,
     this.release,
@@ -917,6 +937,15 @@ class MobilePosterTile extends ConsumerWidget {
 
   /// Optional 1-line secondary label below the title (e.g. recommendation reason).
   final String? subtitle;
+
+  /// [subtitle] is a short fact that must be read whole: it takes the lines it needs.
+  final bool wholeSubtitle;
+
+  static const subtitleStyle = TextStyle(
+    color: PhoenixColors.textMuted,
+    fontSize: PhoenixType.caption,
+    fontWeight: FontWeight.w500,
+  );
 
   /// The title's id; when set, the tile shows whether it is watched / a favorite.
   final String? imdbId;
@@ -1005,13 +1034,9 @@ class MobilePosterTile extends ConsumerWidget {
               const SizedBox(height: 2),
               Text(
                 subtitle!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: PhoenixColors.textMuted,
-                  fontSize: PhoenixType.caption,
-                  fontWeight: FontWeight.w500,
-                ),
+                maxLines: wholeSubtitle ? null : 1,
+                overflow: wholeSubtitle ? null : TextOverflow.ellipsis,
+                style: subtitleStyle,
               ),
             ],
           ],

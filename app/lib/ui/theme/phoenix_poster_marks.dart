@@ -258,6 +258,8 @@ class PosterMarkButton extends StatefulWidget {
   final String stateLabel;
   final VoidCallback? onTap;
 
+  static const double size = 26;
+
   @override
   State<PosterMarkButton> createState() => _PosterMarkButtonState();
 }
@@ -269,8 +271,8 @@ class _PosterMarkButtonState extends State<PosterMarkButton> {
   Widget build(BuildContext context) {
     final mark = AnimatedContainer(
       duration: const Duration(milliseconds: 110),
-      width: 26,
-      height: 26,
+      width: PosterMarkButton.size,
+      height: PosterMarkButton.size,
       decoration: BoxDecoration(
         color: _hovered ? const Color(0xE614161D) : const Color(0xC2070709),
         borderRadius: BorderRadius.circular(PhoenixRadius.sm),

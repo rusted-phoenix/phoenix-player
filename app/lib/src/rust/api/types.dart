@@ -637,10 +637,31 @@ class ShowPage {
   /// Page to ask for next; `None` at the end of the list.
   final int? nextPage;
 
-  const ShowPage({required this.items, this.nextPage});
+  /// Number of anime series hidden while building this page.
+  final int filteredOut;
+
+  /// Number of raw upstream pages scanned to assemble this page.
+  final int scannedPages;
+
+  /// Distinct raw upstream IDs (visible and hidden) observed across the
+  /// scanned pages when series discovery filtering is active.
+  final List<String>? rawIds;
+
+  const ShowPage({
+    required this.items,
+    this.nextPage,
+    this.filteredOut = 0,
+    this.scannedPages = 1,
+    this.rawIds,
+  });
 
   @override
-  int get hashCode => items.hashCode ^ nextPage.hashCode;
+  int get hashCode =>
+      items.hashCode ^
+      nextPage.hashCode ^
+      filteredOut.hashCode ^
+      scannedPages.hashCode ^
+      rawIds.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -648,7 +669,10 @@ class ShowPage {
       other is ShowPage &&
           runtimeType == other.runtimeType &&
           items == other.items &&
-          nextPage == other.nextPage;
+          nextPage == other.nextPage &&
+          filteredOut == other.filteredOut &&
+          scannedPages == other.scannedPages &&
+          rawIds == other.rawIds;
 }
 
 /// Which list a browse page shows.

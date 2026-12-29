@@ -120,6 +120,8 @@ pub(crate) struct ManagedTorrentOptions {
     pub peer_limit: Option<usize>,
     /// PHOENIX PATCH: see `SessionOptions::seed_peer_retry_interval`.
     pub seed_peer_retry_interval: Option<Duration>,
+    /// PHOENIX PATCH: see `SessionOptions::lost_peer_retry_interval`.
+    pub lost_peer_retry_interval: Option<Duration>,
     #[cfg(feature = "disable-upload")]
     pub _disable_upload: bool,
 }

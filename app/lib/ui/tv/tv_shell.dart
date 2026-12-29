@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/library_providers.dart';
+import '../../features/search/presentation/search_actions.dart' show kSearchRoute;
 import '../../l10n/l10n.dart';
 import '../desktop/desktop_browse_screen.dart' show warmUpBrowsePosters;
 import '../theme/phoenix_focus.dart';
@@ -132,7 +133,7 @@ class _TvShellState extends ConsumerState<TvShell> {
 
   _RailItem? get _activeItem {
     final l = widget.location;
-    if (l.startsWith('/home/search')) return _RailItem.search;
+    if (l == kSearchRoute) return _RailItem.search;
     if (l == '/home') return _RailItem.home;
     if (l.startsWith('/movies')) return _RailItem.movies;
     if (l.startsWith('/shows')) return _RailItem.series;
@@ -234,7 +235,7 @@ class _TvShellState extends ConsumerState<TvShell> {
   Future<void> _activate(_RailItem item) async {
     switch (item) {
       case _RailItem.search:
-        context.go('/home/search');
+        context.go(kSearchRoute);
       case _RailItem.home:
         widget.onSelectBranch(0);
       case _RailItem.movies:

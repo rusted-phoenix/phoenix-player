@@ -9,7 +9,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart' show SubtitleTrack;
 import 'package:phoenix/features/diagnostics/application/error_report.dart';
 import 'package:phoenix/app/app.dart';
-import 'package:phoenix/app/provider_cache.dart';
 import 'package:phoenix/features/accounts/application/accounts_providers.dart';
 import 'package:phoenix/features/accounts/presentation/accounts_section.dart';
 import 'package:phoenix/features/browse/application/browse_providers.dart';
@@ -34,6 +33,7 @@ import 'package:phoenix/ui/desktop/desktop_browse_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_downloads_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_home_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_movie_details.dart';
+import 'package:phoenix/ui/desktop/desktop_search_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_settings_screen.dart';
 import 'package:phoenix/ui/desktop/desktop_shell.dart';
 import 'package:phoenix/ui/desktop/desktop_shortcuts_dialog.dart';
@@ -42,6 +42,7 @@ import 'package:phoenix/ui/desktop/desktop_wallpaper.dart';
 import 'package:phoenix/ui/desktop/details_common.dart';
 import 'package:phoenix/ui/desktop/window_chrome.dart';
 import 'package:phoenix/ui/theme/phoenix_glass.dart';
+import 'package:phoenix/ui/theme/phoenix_beside_or_below.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 import 'package:phoenix/ui/mobile/mobile_browse_screen.dart';
 import 'package:phoenix/ui/mobile/mobile_details_screens.dart';
@@ -789,19 +790,6 @@ void main() {
       expect(identical(container.read(libraryProvider), before), isTrue);
     });
 
-    testWidgets('per-title results are kept briefly after their page closes, then released',
-        (tester) async {
-      final container = ProviderContainer();
-      addTearDown(container.dispose);
-      final p = movieSourcesProvider('tt-cache-test');
-      final sub = container.listen(p, (_, _) {});
-      await tester.pump();
-      sub.close();
-      await tester.pump(perTitleCacheDuration - const Duration(seconds: 10));
-      expect(container.read(p.exists), isTrue, reason: 'still cached for going back');
-      await tester.pump(const Duration(seconds: 20));
-      expect(container.read(p.exists), isFalse, reason: 'released after the cache time');
-    });
   });
 
   group('Desktop UI (Cinema Noir)', () {
@@ -1240,6 +1228,7 @@ void main() {
             genre: 'Horror',
             year: '1980s',
             studio: 'marvel',
+            theme: null,
           ));
           expect(find.text('Marvel · Horror · Top rated · 1980s'), findsOneWidget);
         } else {
@@ -2140,7 +2129,7 @@ void main() {
       await tester.pumpAndSettle();
 
       Finder switchOf(String label) => find.descendant(
-        of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
+        of: find.ancestor(of: find.text(label), matching: find.byType(PhoenixBesideOrBelow)),
         matching: find.byType(Switch),
       );
       expect(find.text('Keep sharing downloaded files'), findsOneWidget);
@@ -2366,13 +2355,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       double frost() => tester
-          .widget<AnimatedOpacity>(
+          .widget<FadeTransition>(
             find.descendant(
               of: find.byType(MobileGlassHeaderPage),
-              matching: find.byType(AnimatedOpacity),
+              matching: find.byType(FadeTransition),
             ),
           )
-          .opacity;
+          .opacity
+          .value;
 
       // The list starts below the header, which is clear at the top.
       expect(tester.getTopLeft(find.text('Row 0')).dy, 120);
@@ -2418,13 +2408,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       double frost() => tester
-          .widget<AnimatedOpacity>(
+          .widget<FadeTransition>(
             find.descendant(
               of: find.byType(MobileGlassHeaderPage),
-              matching: find.byType(AnimatedOpacity),
+              matching: find.byType(FadeTransition),
             ),
           )
-          .opacity;
+          .opacity
+          .value;
 
       // Back sits where the other phone top bars put their buttons, and the
       // page starts below the bar.
@@ -2534,13 +2525,13 @@ void main() {
       expect(tester.getTopLeft(find.byTooltip('Settings')), settingsBefore);
       expect(find.byTooltip('Settings').hitTestable(), findsOneWidget);
       // ...and has turned to frosted glass over the scrolled page.
-      final frost = tester.widget<AnimatedOpacity>(
+      final frost = tester.widget<FadeTransition>(
         find.descendant(
           of: find.byType(MobileGlassHeaderPage),
-          matching: find.byType(AnimatedOpacity),
+          matching: find.byType(FadeTransition),
         ),
       );
-      expect(frost.opacity, 1);
+      expect(frost.opacity.value, 1);
     });
 
     testWidgets('MobileHomeScreen keeps Settings while loading, where the other tabs have it', (tester) async {
@@ -2618,13 +2609,14 @@ void main() {
       expect(back.left, 20);
       expect(back.top, 12);
       double frost() => tester
-          .widget<AnimatedOpacity>(
+          .widget<FadeTransition>(
             find.descendant(
               of: find.byType(MobileGlassHeaderPage),
-              matching: find.byType(AnimatedOpacity),
+              matching: find.byType(FadeTransition),
             ),
           )
-          .opacity;
+          .opacity
+          .value;
       expect(frost(), 0);
 
       await tester.drag(find.text('Sintel').first, const Offset(0, -300));
@@ -2939,7 +2931,7 @@ void main() {
 
     test('Switching the metadata source invalidates Movies & Series browse providers', () async {
       var builds = 0;
-      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null, year: null, studio: null);
+      const q = (kind: BrowseKind.movies, keywords: '', sort: SortBy.popular, genre: null, year: null, studio: null, theme: null);
       final container = ProviderContainer(
         overrides: [
           browseProvider(q).overrideWith(

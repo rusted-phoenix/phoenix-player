@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../src/rust/api/app.dart' as rust_app;
 import '../desktop/window_chrome.dart' show isDesktopHost;
+import '../theme/phoenix_frost_backdrop.dart' show phoenixSmoothScreen;
 
 /// True on Android and iOS (phones and tablets).
 bool get isMobileHost => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
@@ -28,6 +29,7 @@ Future<void> detectDevice() async {
   try {
     isAndroidEmulator = await _deviceChannel.invokeMethod<bool>('isEmulator') ?? false;
     isAndroidTv = await _deviceChannel.invokeMethod<bool>('isTv') ?? false;
+    phoenixSmoothScreen = await _deviceChannel.invokeMethod<bool>('smoothsScreen') ?? true;
   } catch (_) {}
 }
 

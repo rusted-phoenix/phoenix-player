@@ -3,7 +3,7 @@ description: "Phoenix Player"
 publish_to: 'none'
 
 # Release builds take the version from the tag (tools/release-version.sh).
-version: 2.0.1+20001
+version: 2.1.0+20100
 
 environment:
   sdk: ^3.14.0

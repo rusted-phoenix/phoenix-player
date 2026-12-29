@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/metadata_source.dart';
 import '../../features/diagnostics/application/error_report.dart';
@@ -164,7 +165,7 @@ class _AddAddonPanelState extends ConsumerState<_AddAddonPanel> {
     );
     if (!mounted) return;
     if (result.added) {
-      Navigator.of(context).pop(result.message);
+      closeOwnRoute(context, result.message);
     } else {
       setState(() {
         _busy = false;
@@ -238,7 +239,7 @@ class _OwnTokenPanelState extends ConsumerState<_OwnTokenPanel> {
     final result = await saveOwnTmdbToken(ref, context.l10n, _token.text);
     if (!mounted) return;
     if (result.saved) {
-      Navigator.of(context).pop(result.message);
+      closeOwnRoute(context, result.message);
     } else {
       setState(() {
         _busy = false;
@@ -251,7 +252,7 @@ class _OwnTokenPanelState extends ConsumerState<_OwnTokenPanel> {
     final l = context.l10n;
     try {
       await ref.read(ownTmdbTokenProvider.notifier).clear();
-      if (mounted) Navigator.of(context).pop(l.tmdbOwnTokenMissing);
+      if (mounted) closeOwnRoute(context, l.tmdbOwnTokenMissing);
     } catch (e) {
       if (mounted) setState(() => _error = reportError('catalog.tmdb', e, notify: false));
     }

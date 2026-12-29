@@ -83,6 +83,31 @@ pub struct TitleProfile {
     pub themes: Vec<String>,
 }
 
+impl TitleProfile {
+    /// Release year in the range considered for taste matching.
+    pub fn valid_year(&self) -> Option<u16> {
+        self.year.filter(|y| (1880..=2100).contains(y))
+    }
+
+    /// Closeness to the viewer's usual release years, if both are known.
+    pub fn era_fit(&self, years: Option<(f32, f32)>) -> Option<f32> {
+        let (mean, spread) = years?;
+        let z = (f32::from(self.valid_year()?) - mean) / (1.5 * spread.max(6.0));
+        Some((-(z * z)).exp())
+    }
+
+    /// Fit against the viewer's usual rating. Missing ratings are neutral.
+    pub fn rating_fit(&self, bar: Option<f32>) -> f32 {
+        match self.rating.filter(|r| (0.0..=10.0).contains(r)) {
+            None => 0.0,
+            Some(r) => match bar {
+                Some(bar) => ((r - (bar - 0.7)) / 1.5).clamp(-1.5, 1.0),
+                None => ((r - 6.5) / 2.0).clamp(-1.0, 1.0),
+            },
+        }
+    }
+}
+
 /// What is known about a candidate and the seed before and after looking it
 /// up, and about a pick and a title the viewer likes; [`Evidence::score`] is
 /// the same for all.
@@ -246,7 +271,6 @@ fn fit_score(
     themes: f32,
     seed: &TitleProfile,
     p: &TitleProfile,
-    familiarity: f32,
 ) -> f32 {
     let mut likeness = likeness(fit.subjects, plot) + THEME_LIKENESS * themes.min(1.5);
     if pair.shared_makers > 0 {
@@ -266,7 +290,7 @@ fn fit_score(
         documentary_mismatch: pair.documentary_mismatch,
         family_mismatch: is_family(seed) != is_family(p),
     }
-    .score(familiarity);
+    .score(0.8);
     #[allow(clippy::cast_precision_loss)] // at most 3
     {
         s += 0.5 * pair.shared_cast.min(3) as f32;
@@ -468,7 +492,7 @@ struct Scored<T> {
 
 /// Local preferences used only to break ties among already relevant matches.
 /// Keys are normalized lowercase genres, subject keys and person names.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SimilarPreferences {
     /// Preferred genres.
     pub genres: HashSet<String>,
@@ -486,8 +510,12 @@ pub struct SimilarPreferences {
     pub maker_weight: f32,
     /// Multiplier for preferred cast.
     pub cast_weight: f32,
-    /// Familiarity shift in `-1.0..=1.0` (lesser-known ↔ popular).
-    pub familiarity_shift: f32,
+    /// Mean rating of the viewer's picks.
+    pub quality_bar: Option<f32>,
+    /// Rating emphasis above Standard (0 to 1).
+    pub rating_emphasis: f32,
+    /// Hide likely anime series from show similarity results.
+    pub hide_anime: bool,
 }
 
 impl Default for SimilarPreferences {
@@ -501,7 +529,9 @@ impl Default for SimilarPreferences {
             theme_weight: 1.0,
             maker_weight: 1.0,
             cast_weight: 1.0,
-            familiarity_shift: 0.0,
+            quality_bar: None,
+            rating_emphasis: 0.0,
+            hide_anime: false,
         }
     }
 }
@@ -565,7 +595,6 @@ fn score_all<T>(
         .filter(|t| t.weight >= themes::THEME_LINK_THRESHOLD)
         .collect();
 
-    let fam = (0.8 + 0.35 * preferences.familiarity_shift.clamp(-1.0, 1.0)).clamp(0.3, 1.2);
     let mut seen = HashSet::with_capacity(candidates.len());
     let mut scored: Vec<Scored<T>> = Vec::with_capacity(candidates.len());
     for cand in candidates {
@@ -604,7 +633,7 @@ fn score_all<T>(
             continue;
         }
 
-        let mut s = fit_score(fit, &pair, plot, words, seed, p, fam);
+        let mut s = fit_score(fit, &pair, plot, words, seed, p);
         // Personalize strictly after the seed relevance gate, capped so a
         // favorite genre/person/theme can break ties among relevant matches
         // but never rescue an unrelated candidate past genuine seed matches.
@@ -614,14 +643,14 @@ fn score_all<T>(
                 .into_iter()
                 .any(|g| preferences.genres.contains(g))
         {
-            personal += 0.65 * preferences.genre_weight.clamp(0.0, 2.0);
+            personal += 0.60 * preferences.genre_weight.clamp(0.0, 2.0);
         }
         if preferences.theme_weight > 0.0
             && subjects
                 .iter()
                 .any(|t| cand.themes.contains(&t.key) && preferences.themes.contains(&t.key))
         {
-            personal += 0.9 * preferences.theme_weight.clamp(0.0, 2.0);
+            personal += 1.75 * preferences.theme_weight.clamp(0.0, 2.0);
         }
         if preferences.maker_weight > 0.0
             && cand_norm
@@ -629,19 +658,28 @@ fn score_all<T>(
                 .iter()
                 .any(|d| preferences.makers.contains(d))
         {
-            personal += 0.4 * preferences.maker_weight.clamp(0.0, 2.0);
+            personal += 0.13 * preferences.maker_weight.clamp(0.0, 2.0);
         }
         if preferences.cast_weight > 0.0
             && cand_norm.cast.iter().any(|c| preferences.cast.contains(c))
         {
-            personal += 0.3 * preferences.cast_weight.clamp(0.0, 2.0);
+            personal += 0.10 * preferences.cast_weight.clamp(0.0, 2.0);
         }
         let seed_strength = if linked || genre_sim >= 0.35 {
             1.0
         } else {
             0.4
         };
-        s += (personal * seed_strength).min(1.65);
+        // Together these can swing a pair by at most 0.90 on the ~14 point
+        // scale, less than two actors shared with the open title (1.0).
+        // Approach the limit gradually so that even a favorite shared
+        // genre at Most leaves room for a person or subject to break a tie.
+        let mut bonus = 0.65 * (1.0 - (-personal / 0.65).exp());
+        if preferences.rating_emphasis > 0.0 && preferences.quality_bar.is_some() {
+            bonus +=
+                0.1 * preferences.rating_emphasis.min(1.0) * p.rating_fit(preferences.quality_bar);
+        }
+        s += seed_strength * bonus;
         let directors: HashSet<String> = cand_norm.makers.into_iter().collect();
 
         scored.push(Scored {
@@ -1325,7 +1363,13 @@ mod tests {
         let mut b = profile("b", "Beta", &["Sci-Fi", "Thriller"]);
         b.directors = strs(&["Dir Two"]);
 
-        let mut prefs = SimilarPreferences::default();
+        // A shared favorite genre at Most must leave room for a maker
+        // to break an otherwise exact tie.
+        let mut prefs = SimilarPreferences {
+            genres: HashSet::from(["sci-fi".into()]),
+            genre_weight: 2.0,
+            ..Default::default()
+        };
         prefs.makers.insert("dir two".into());
         let with_maker = super::rank_similar(
             &seed,
@@ -1350,6 +1394,74 @@ mod tests {
     }
 
     #[test]
+    fn personal_favorites_cannot_outweigh_two_shared_actors() {
+        let mut seed = profile("s", "Original", &["Crime"]);
+        seed.cast = strs(&["First Actor", "Second Actor"]);
+        let mut close = profile("a", "Night", &["Crime"]);
+        close.cast.clone_from(&seed.cast);
+        let mut favorite = profile("b", "City", &["Crime"]);
+        favorite.cast = strs(&["Favorite Actor"]);
+        favorite.directors = strs(&["Favorite Maker"]);
+        let prefs = SimilarPreferences {
+            makers: HashSet::from(["favorite maker".into()]),
+            cast: HashSet::from(["favorite actor".into()]),
+            maker_weight: 2.0,
+            cast_weight: 2.0,
+            ..Default::default()
+        };
+        for fit in [
+            None,
+            Some(super::Fit {
+                genres: 0.5,
+                subjects: 0.0,
+                fame: 0.3,
+                quality: 0.5,
+                same_language: true,
+                same_series: false,
+                same_certification: None,
+            }),
+        ] {
+            let mut pool = vec![
+                cand(favorite.clone(), FROM_GENRE),
+                cand(close.clone(), FROM_GENRE),
+            ];
+            for c in &mut pool {
+                c.fit = fit;
+            }
+            assert_eq!(
+                super::rank_similar(&seed, &[], pool, &HashSet::new(), 2, &prefs),
+                ["a", "b"]
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_rating_breaks_close_matches_only_with_history() {
+        let seed = profile("s", "Seed", &["Drama"]);
+        let mut a = profile("a", "Alpha", &["Drama"]);
+        a.year = Some(2020);
+        let mut b = profile("b", "Beta", &["Drama"]);
+        b.year = Some(2004);
+        b.rating = Some(8.0);
+        let order = |prefs: &SimilarPreferences| {
+            super::rank_similar(
+                &seed,
+                &[],
+                vec![cand(a.clone(), FROM_GENRE), cand(b.clone(), FROM_GENRE)],
+                &HashSet::new(),
+                2,
+                prefs,
+            )
+        };
+        let mut prefs = SimilarPreferences::default();
+        assert_eq!(order(&prefs), ["a", "b"]);
+        prefs.rating_emphasis = 1.0;
+        assert_eq!(order(&prefs), ["a", "b"]);
+        prefs.quality_bar = Some(8.0);
+        assert_eq!(order(&prefs), ["b", "a"]);
+    }
+
+    #[test]
     fn capped_personalization_never_rescues_an_unrelated_favorite_past_seed_matches() {
         let mut seed = profile("s", "Starfall", &["Sci-Fi", "Adventure", "Drama"]);
         seed.directors = strs(&["Ava Lund"]);
@@ -1369,11 +1481,12 @@ mod tests {
         unrelated_fav.popularity = Some(500_000.0);
 
         let mut max_prefs = SimilarPreferences {
+            quality_bar: Some(7.8),
+            rating_emphasis: 1.0,
             genre_weight: 2.0,
             theme_weight: 2.0,
             maker_weight: 2.0,
             cast_weight: 2.0,
-            familiarity_shift: 1.0,
             ..SimilarPreferences::default()
         };
         max_prefs.genres.insert("drama".into());

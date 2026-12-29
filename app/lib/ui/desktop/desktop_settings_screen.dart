@@ -1,10 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import '../../features/accounts/presentation/accounts_section.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
@@ -23,9 +24,11 @@ import '../../src/rust/api/types.dart' show NetInterfaceItem;
 import '../mobile/mobile_platform.dart' show openExternalLink;
 import '../mobile/mobile_widgets.dart' show MobileAndroidNavScrim;
 import '../mobile/mobile_settings_sections.dart';
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_menu.dart';
+import '../theme/phoenix_text_measure.dart';
 import '../theme/phoenix_theme.dart';
 import 'window_chrome.dart';
 import '../../l10n/l10n.dart';
@@ -96,6 +99,7 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   final _cacheDirCtrl = TextEditingController();
   bool _cacheDirSynced = false;
   bool _clearing = false;
+  bool _confirming = false;
   String? _clearNotice;
   bool _clearNoticeIsError = false;
   String? _cacheDirNotice;
@@ -122,9 +126,15 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   /// Shows section [i] (desktop two-pane layout), asking before discarding an
   /// unsaved Recommendations draft and blocking switches during Apply.
   Future<void> _select(int i) async {
-    if (i == _activeSection || _recApplying) return;
+    if (i == _activeSection || _recApplying || _confirming) return;
     if (_recDraftDirty) {
-      final discard = await confirmDiscardRecommendationDraft(context);
+      _confirming = true;
+      final bool discard;
+      try {
+        discard = await confirmDiscardRecommendationDraft(context);
+      } finally {
+        _confirming = false;
+      }
       if (!discard || !mounted) return;
       ref.read(recommendationEditorProvider.notifier).discard();
     }
@@ -133,13 +143,19 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   }
 
   Future<void> _handleBack() async {
-    if (_recApplying) return;
+    if (_recApplying || _confirming) return;
     if (_recDraftDirty) {
-      final discard = await confirmDiscardRecommendationDraft(context);
+      _confirming = true;
+      final bool discard;
+      try {
+        discard = await confirmDiscardRecommendationDraft(context);
+      } finally {
+        _confirming = false;
+      }
       if (!discard || !mounted) return;
       ref.read(recommendationEditorProvider.notifier).discard();
     }
-    if (mounted) context.pop();
+    if (mounted) closeOwnRoute(context);
   }
 
   Future<void> _browseCacheDir(SettingsNotifier notifier) async {
@@ -191,12 +207,12 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => closeOwnRoute(ctx, false),
             style: phoenixTextButtonStyle(),
             child: Text(l.cancel),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: () => closeOwnRoute(ctx, true),
             style: phoenixAccentButtonStyle().copyWith(
               backgroundColor: const WidgetStatePropertyAll(PhoenixColors.badRed),
             ),
@@ -209,8 +225,18 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
   }
 
   Future<void> _clearCache() async {
+    if (_clearing || _confirming) return;
     final l = context.l10n;
-    if (!await _confirmClearCache() || !mounted) return;
+    _confirming = true;
+    final bool confirmed;
+    try {
+      confirmed = await _confirmClearCache();
+    } finally {
+      _confirming = false;
+    }
+    if (!confirmed || !mounted) return;
+    // Settings may be closed before it is done, `ref` fails then.
+    final app = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _clearing = true;
       _clearNotice = null;
@@ -218,8 +244,8 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
     });
     try {
       final freed = await (widget.clearCacheAction ?? store.clearTorrentCache)();
-      ref.invalidate(cacheStatsProvider);
-      ref.invalidate(cachedTorrentHashesProvider);
+      app.invalidate(cacheStatsProvider);
+      app.invalidate(cachedTorrentHashesProvider);
       if (mounted) {
         setState(() {
           _clearNoticeIsError = false;
@@ -553,57 +579,59 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                             style: TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
                           ),
                           const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: PhoenixTextField(
-                                  controller: _cacheDirCtrl,
-                                  hintText: l.customCacheDirHint,
-                                  fontSize: PhoenixType.small,
-                                  fillColor: const Color(0x88070709),
-                                  focusedBorderColor: PhoenixColors.borderStrong,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton(
-                                onPressed: () => _browseCacheDir(notifier),
-                                style: phoenixOutlinedButtonStyle(),
-                                child: Text(l.browse),
-                              ),
-                              const SizedBox(width: 6),
-                              OutlinedButton(
+                          PhoenixBesideOrBelow(
+                        // The hint in the field, or the end of a folder's path.
+                        nameWidth: settings.customCacheDir == null
+                            ? phoenixTextWidth(
+                                    context,
+                                    l.customCacheDirHint,
+                                    const TextStyle(fontSize: PhoenixType.small),
+                                  ) +
+                                  28
+                            : MediaQuery.textScalerOf(context).scale(160),
+                        gapBelow: 8,
+                        name: PhoenixTextField(
+                          controller: _cacheDirCtrl,
+                          hintText: l.customCacheDirHint,
+                          fontSize: PhoenixType.small,
+                          fillColor: const Color(0x88070709),
+                          focusedBorderColor: PhoenixColors.borderStrong,
+                        ),
+                        actions: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            OutlinedButton(
+                              onPressed: () => _browseCacheDir(notifier),
+                              style: phoenixOutlinedButtonStyle(),
+                              child: Text(l.browse),
+                            ),
+                            OutlinedButton(
+                              onPressed: () {
+                                notifier.setCustomCacheDir(_cacheDirCtrl.text);
+                                setState(() {
+                                  _cacheDirNotice = l.cacheDirSaved;
+                                  _cacheDirNoticeIsError = false;
+                                });
+                              },
+                              style: phoenixOutlinedButtonStyle(),
+                              child: Text(l.save),
+                            ),
+                            if (settings.customCacheDir != null)
+                              TextButton(
+                                style: phoenixTextButtonStyle(foregroundColor: PhoenixColors.textMuted),
                                 onPressed: () {
-                                  notifier.setCustomCacheDir(_cacheDirCtrl.text);
-                                  setState(
-                                    () {
-                                      _cacheDirNotice = l.cacheDirSaved;
-                                      _cacheDirNoticeIsError = false;
-                                    },
-                                  );
+                                  _cacheDirCtrl.clear();
+                                  notifier.setCustomCacheDir(null);
+                                  setState(() {
+                                    _cacheDirNotice = l.cacheDirReset;
+                                    _cacheDirNoticeIsError = false;
+                                  });
                                 },
-                                style: phoenixOutlinedButtonStyle(),
-                                child: Text(l.save),
-                              ),
-                              if (settings.customCacheDir != null) ...[
-                                const SizedBox(width: 6),
-                                TextButton(
-                                  style: phoenixTextButtonStyle(
-                                    foregroundColor: PhoenixColors.textMuted,
-                                  ),
-                                  onPressed: () {
-                                    _cacheDirCtrl.clear();
-                                    notifier.setCustomCacheDir(null);
-                                    setState(
-                                      () {
-                                        _cacheDirNotice = l.cacheDirReset;
-                                        _cacheDirNoticeIsError = false;
-                                      },
-                                    );
-                                  },
-                                  child: Text(l.reset),
+                                child: Text(l.reset),
                                 ),
-                              ],
                             ],
+                          ),
                           ),
                           if (_cacheDirNotice != null && _cacheDirNoticeIsError) ...[
                             const SizedBox(height: 5),
@@ -625,17 +653,11 @@ class _DesktopSettingsScreenState extends ConsumerState<DesktopSettingsScreen> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                       child: SettingsActionRow(
+                        label: l.torrentCache,
                         text: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              l.torrentCache,
-                              style: TextStyle(
-                                color: PhoenixColors.textPrimary,
-                                fontSize: PhoenixType.body,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
+                            Text(l.torrentCache, style: SettingsActionRow.labelStyle),
                             const SizedBox(height: 3),
                             cacheStats.when(
                               loading: () => Text(
@@ -1061,23 +1083,20 @@ class SettingsAboutPane extends ConsumerWidget {
               if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        name,
-                        style: const TextStyle(
-                          color: PhoenixColors.textPrimary,
-                          fontSize: PhoenixType.body,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                child: PhoenixBesideOrBelow(
+                  gapBelow: 2,
+                  name: Text(
+                    name,
+                    style: const TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.body,
+                      fontWeight: FontWeight.w500,
                     ),
-                    Text(
-                      role,
-                      style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                    ),
-                  ],
+                  ),
+                  actions: Text(
+                    role,
+                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                  ),
                 ),
               ),
             ],
@@ -1212,7 +1231,7 @@ class SettingsControlRow extends StatelessWidget {
 /// would be squeezed into a narrow column (phones, the same rule as
 /// [SettingsControlRow]), the buttons on their own line under the text.
 class SettingsActionRow extends StatelessWidget {
-  const SettingsActionRow({super.key, required this.text, required this.actions});
+  const SettingsActionRow({super.key, required this.text, required this.actions, this.label});
 
   /// Label, subtitle and any notice under them.
   final Widget text;
@@ -1220,11 +1239,21 @@ class SettingsActionRow extends StatelessWidget {
   /// The row's buttons, at their natural width.
   final List<Widget> actions;
 
+  /// [text]'s heading in [labelStyle]: beside the buttons it stays on one line.
+  final String? label;
+
+  static const labelStyle = TextStyle(
+    color: PhoenixColors.textPrimary,
+    fontSize: PhoenixType.body,
+    fontWeight: FontWeight.w500,
+  );
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, c) {
-        if (SettingsControlRow.stacks(c.maxWidth)) {
+        // Large text makes the buttons wider: less room for the text beside them.
+        if (SettingsControlRow.stacks(c.maxWidth / math.max(1, MediaQuery.textScalerOf(context).scale(1)))) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1234,15 +1263,12 @@ class SettingsActionRow extends StatelessWidget {
             ],
           );
         }
-        return Row(
-          children: [
-            Expanded(child: text),
-            const SizedBox(width: SettingsControlRow._gap),
-            for (var i = 0; i < actions.length; i++) ...[
-              if (i > 0) const SizedBox(width: 8),
-              actions[i],
-            ],
-          ],
+        return PhoenixBesideOrBelow(
+          nameWidth: label == null ? 0 : phoenixTextWidth(context, label!, labelStyle),
+          gap: SettingsControlRow._gap,
+          gapBelow: 12,
+          name: SizedBox(width: double.infinity, child: text),
+          actions: Wrap(spacing: 8, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: actions),
         );
       },
     );
@@ -1268,6 +1294,7 @@ class _SettingDropdownRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    const valueStyle = TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
       child: SettingsControlRow(
@@ -1290,15 +1317,20 @@ class _SettingDropdownRow<T> extends StatelessWidget {
           ],
         ),
         // Fixed width beside the text so every dropdown's edges line up down
-        // the page (long labels ellipsize); full width when stacked.
+        // the page (long labels take another line); full width when stacked.
+        // Wider for a word that large text makes longer than that.
+        controlWidth: [
+          PhoenixMetrics.settingsDropdownWidth,
+          for (final word in itemLabel(value).split(' ')) phoenixTextWidth(context, word, valueStyle) + 40,
+        ].reduce(math.max),
         control: PhoenixMenuButton<T>(
             selected: value,
             matchAnchorWidth: true,
             onSelected: onChanged,
             items: [for (final o in options) PhoenixMenuItem(value: o, label: itemLabel(o))],
             child: Container(
-              height: PhoenixMetrics.controlHeight,
-              padding: const EdgeInsets.only(left: 12, right: 8),
+              constraints: const BoxConstraints(minHeight: PhoenixMetrics.controlHeight),
+              padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
               decoration: BoxDecoration(
                 color: PhoenixColors.glassFill,
                 borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
@@ -1309,9 +1341,7 @@ class _SettingDropdownRow<T> extends StatelessWidget {
                   Expanded(
                     child: Text(
                       itemLabel(value),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
+                      style: valueStyle,
                     ),
                   ),
                   const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: PhoenixColors.textMuted),
@@ -1341,31 +1371,31 @@ class _SettingToggleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.body,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
-                ),
-              ],
+      child: PhoenixBesideOrBelow(
+        lines: null,
+        gap: 0,
+        belowAtEnd: true,
+        name: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.body,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-          // Colors come from the theme's `switchTheme` (borderless off state).
-          Switch(value: value, onChanged: onChanged),
-        ],
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+            ),
+          ],
+        ),
+        // Colors come from the theme's `switchTheme` (borderless off state).
+        actions: Switch(value: value, onChanged: onChanged),
       ),
     );
   }
@@ -1384,42 +1414,45 @@ class _SectionHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    const titleStyle = TextStyle(
+      color: PhoenixColors.textPrimary,
+      fontSize: PhoenixType.display,
+      fontWeight: FontWeight.w800,
+      letterSpacing: -0.8,
+      height: 1.1,
+    );
+    final tile = Container(
+      width: 64,
+      height: 64,
+      decoration: phoenixPanelDecoration(radius: PhoenixRadius.lg, shadow: false),
+      child: Icon(icon, size: 28, color: PhoenixColors.textPrimary),
+    );
+    final text = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 64,
-          height: 64,
-          decoration: phoenixPanelDecoration(radius: PhoenixRadius.lg, shadow: false),
-          child: Icon(icon, size: 28, color: PhoenixColors.textPrimary),
-        ),
-        const SizedBox(width: 18),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              PhoenixEyebrow(eyebrow),
-              const SizedBox(height: 2),
-              Text(
-                title,
-                style: const TextStyle(
-                  color: PhoenixColors.textPrimary,
-                  fontSize: PhoenixType.display,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.8,
-                  height: 1.1,
-                ),
-              ),
-              if (description != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  description!,
-                  style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
-                ),
-              ],
-            ],
+        PhoenixEyebrow(eyebrow),
+        const SizedBox(height: 2),
+        Text(title, style: titleStyle),
+        if (description != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            description!,
+            style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body),
           ),
-        ),
+        ],
       ],
+    );
+    return LayoutBuilder(
+      builder: (context, c) {
+        final word = [for (final w in title.split(' ')) phoenixTextWidth(context, w, titleStyle)].reduce(math.max);
+        // Large text: below the tile when a word of the title is too long beside it.
+        return 64 + 18 + word <= c.maxWidth
+            ? Row(children: [tile, const SizedBox(width: 18), Expanded(child: text)])
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [tile, const SizedBox(height: 14), text],
+              );
+      },
     );
   }
 }
@@ -1453,7 +1486,12 @@ class _SectionNav extends StatelessWidget {
     return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(PhoenixMetrics.pageGutter, DesktopSubpage.topInsetOf(context) + 30, 0, 24),
       child: SizedBox(
-        width: 260,
+        // Wider for a word that large text makes longer than that.
+        width: [
+          260.0,
+          for (final word in titles.expand((title) => title.split(' ')))
+            phoenixTextWidth(context, word, _SectionNavItemState.style.copyWith(fontWeight: FontWeight.w600)) + 78,
+        ].reduce(math.max),
         child: PhoenixGlass(
           tone: GlassTone.island,
           padding: const EdgeInsets.all(8),
@@ -1494,6 +1532,8 @@ class _SectionNavItem extends StatefulWidget {
 }
 
 class _SectionNavItemState extends State<_SectionNavItem> {
+  static const style = TextStyle(fontSize: PhoenixType.body);
+
   bool _hover = false;
 
   @override
@@ -1516,9 +1556,9 @@ class _SectionNavItemState extends State<_SectionNavItem> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          height: 46,
+          constraints: const BoxConstraints(minHeight: 46),
           margin: const EdgeInsets.only(bottom: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PhoenixRadius.md),
             color: active
@@ -1546,11 +1586,8 @@ class _SectionNavItemState extends State<_SectionNavItem> {
               Expanded(
                 child: Text(
                   widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
+                  style: style.copyWith(
                     color: active || _hover ? PhoenixColors.textPrimary : PhoenixColors.textSecondary,
-                    fontSize: PhoenixType.body,
                     fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),

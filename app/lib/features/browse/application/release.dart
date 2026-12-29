@@ -31,10 +31,24 @@ final todayProvider = Provider<int>((ref) {
   return calendarDay(now);
 });
 
+/// The end of the day the daily picks are for, which change at midnight UTC, even if
+/// Home stays open overnight.
+final discoveryDayProvider = Provider<DateTime>((ref) {
+  final now = ref.watch(clockProvider)().toUtc();
+  final next = DateTime.utc(now.year, now.month, now.day + 1);
+  final timer = Timer(next.difference(now) + const Duration(seconds: 1), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return next;
+});
+
 /// Looks at the calendar again when the app comes back to the front: the device
 /// may have slept past midnight or be in another time zone now.
 final todayOnResumeProvider = Provider<void>((ref) {
-  final lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(todayProvider));
+  final lifecycle = AppLifecycleListener(
+    onResume: () => ref
+      ..invalidate(todayProvider)
+      ..invalidate(discoveryDayProvider),
+  );
   ref.onDispose(lifecycle.dispose);
 });
 

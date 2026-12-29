@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/update.dart' as update_api;
+import '../../../ui/theme/phoenix_beside_or_below.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../application/update_installer.dart';
 import '../application/update_providers.dart';
@@ -188,66 +189,65 @@ class UpdateStatusRow extends ConsumerWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  view.version,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.body,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  view.status,
-                  style: TextStyle(
-                    color: view.available && !view.failed ? PhoenixColors.accent : PhoenixColors.textMuted,
-                    fontSize: PhoenixType.small,
-                  ),
-                ),
-                if (view.hint != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    view.hint!,
-                    style: const TextStyle(
-                      color: PhoenixColors.textMuted,
-                      fontSize: PhoenixType.small,
-                    ),
-                  ),
-                ],
-                if (view.busy) ...[
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(PhoenixRadius.xs),
-                    child: LinearProgressIndicator(
-                      value: view.progress,
-                      minHeight: 3,
-                      color: PhoenixColors.accent,
-                      backgroundColor: PhoenixColors.textMuted.withValues(alpha: 0.2),
-                    ),
-                  ),
-                ],
-                if (hasNotes)
-                  TextButton(
-                    onPressed: () => unawaited(showUpdateWindow(context)),
-                    style: phoenixTextButtonStyle(
-                      height: 32,
-                      foregroundColor: PhoenixColors.textPrimary,
-                      padding: EdgeInsets.zero,
-                    ),
-                    child: Text(l.whatsNew),
-                  ),
-              ],
+      child: PhoenixBesideOrBelow(
+        lines: null,
+        gap: 16,
+        gapBelow: 12,
+        name: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              view.version,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.body,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-          const SizedBox(width: 16),
-          action,
-        ],
+            const SizedBox(height: 2),
+            Text(
+              view.status,
+              style: TextStyle(
+                color: view.available && !view.failed ? PhoenixColors.accent : PhoenixColors.textMuted,
+                fontSize: PhoenixType.small,
+              ),
+            ),
+            if (view.hint != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                view.hint!,
+                style: const TextStyle(
+                  color: PhoenixColors.textMuted,
+                  fontSize: PhoenixType.small,
+                ),
+              ),
+            ],
+            if (view.busy) ...[
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(PhoenixRadius.xs),
+                child: LinearProgressIndicator(
+                  value: view.progress,
+                  minHeight: 3,
+                  color: PhoenixColors.accent,
+                  backgroundColor: PhoenixColors.textMuted.withValues(alpha: 0.2),
+                ),
+              ),
+            ],
+            if (hasNotes)
+              TextButton(
+                onPressed: () => unawaited(showUpdateWindow(context)),
+                style: phoenixTextButtonStyle(
+                  height: 32,
+                  foregroundColor: PhoenixColors.textPrimary,
+                  padding: EdgeInsets.zero,
+                ),
+                child: Text(l.whatsNew),
+              ),
+          ],
+        ),
+        actions: action,
       ),
     );
   }

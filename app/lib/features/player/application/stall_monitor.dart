@@ -4,6 +4,18 @@
 /// (still opening, or buffering), so a stream playing from its buffer is left alone.
 library;
 
+import 'package:media_kit/media_kit.dart';
+
+/// Whether [player] waits for data, or for the video to open.
+///
+/// `state.buffering` alone misses a file opened at a spot nobody has yet: mpv isn't out of
+/// data there, it is still on its way to that spot, and media_kit calls that playing.
+Future<bool> waitsForData(Player player) async {
+  final mpv = player.platform;
+  if (player.state.buffering || !player.state.playing || mpv is! NativePlayer) return player.state.buffering;
+  return await mpv.getProperty('core-idle', waitForInitialization: false) == 'yes';
+}
+
 /// Why a stream looks stuck.
 enum StallReason {
   /// No connected peers (or metadata never arrived).

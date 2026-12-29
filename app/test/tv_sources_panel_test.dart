@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/rendering.dart' show RenderClipRect;
 import 'package:flutter/services.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/app.dart';
 import 'package:phoenix/features/browse/application/library_providers.dart';
+import 'package:phoenix/features/player/application/device_decoders.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/theme/phoenix_focus.dart';
@@ -26,33 +28,43 @@ SourceItem _source(int i) => SourceItem(
   peers: 10,
 );
 
+TvSourcesData _data(List<SourceItem> sources, {SourceItem? selected}) => TvSourcesData(
+  title: 'Sintel',
+  sources: sources,
+  progressByHash: const {},
+  cachedHashes: const {},
+  loading: false,
+  selected: selected,
+);
+
 class _MemorySettings extends SettingsNotifier {
   @override
   AppSettings build() => const AppSettings();
 }
 
 /// The sources panel of a title with a source in every quality, on a 1080p TV.
-Future<void> _openPanel(WidgetTester tester, {Locale locale = const Locale('en')}) async {
+Future<void> _openPanel(
+  WidgetTester tester, {
+  Locale locale = const Locale('en'),
+  int count = 20,
+  int selected = 0,
+  bool Function(SourceItem)? decodes,
+  ValueNotifier<TvSourcesData>? live,
+}) async {
   debugTvUiOverride = true;
   tester.view.physicalSize = const Size(1920, 1080);
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
   addTearDown(() => debugTvUiOverride = null);
-  final sources = List.generate(20, _source);
-  final data = ValueNotifier(
-    TvSourcesData(
-      title: 'Sintel',
-      sources: sources,
-      progressByHash: const {},
-      cachedHashes: const {},
-      loading: false,
-      selected: sources.first,
-    ),
-  );
+  final sources = List.generate(count, _source);
+  final data = live ?? ValueNotifier(_data(sources, selected: sources.elementAtOrNull(selected)));
   addTearDown(data.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [settingsProvider.overrideWith(_MemorySettings.new)],
+      overrides: [
+        settingsProvider.overrideWith(_MemorySettings.new),
+        if (decodes != null) sourceDecodesProvider.overrideWithValue(decodes),
+      ],
       child: MaterialApp(
         locale: locale,
         localizationsDelegates: phoenixLocalizationsDelegates,
@@ -71,6 +83,8 @@ Future<void> _openPanel(WidgetTester tester, {Locale locale = const Locale('en')
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
 }
+
+String? _focusedRow() => FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvPanelRow>()?.title;
 
 String? _focusedChip() => FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvChip>()?.label;
 
@@ -122,5 +136,70 @@ void main() {
     await press(LogicalKeyboardKey.select);
     expect(find.text('Sintel source 0'), findsOneWidget);
     expect(find.text('Sintel source 1'), findsNothing);
+  });
+
+  testWidgets('the focus starts on what Play would use, also far down the list', (tester) async {
+    await _openPanel(tester, count: 60, selected: 45);
+    expect(_focusedRow(), 'Sintel source 45');
+    final row = tester.getRect(find.ancestor(of: find.text('Sintel source 45'), matching: find.byType(TvPanelRow)));
+    expect(row.top, greaterThan(tester.getRect(find.byType(TvChip).first).bottom));
+    expect(row.bottom, lessThan(tester.getRect(find.byType(TvKeyHints)).top));
+  });
+
+  testWidgets('the remote gets past sources the TV cannot play', (tester) async {
+    bool decodes(SourceItem s) => s.seeds == 500 || s.seeds <= 500 - 18;
+    await _openPanel(tester, decodes: decodes);
+    expect(_focusedRow(), 'Sintel source 0');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_focusedRow(), 'Sintel source 18');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(_focusedRow(), 'Sintel source 0');
+  });
+
+  testWidgets('sources that come in while the panel is open take the focus too', (tester) async {
+    final live = ValueNotifier(_data(const []));
+    await _openPanel(tester, live: live, decodes: (s) => s.seeds <= 500 - 25);
+    live.value = _data(List.generate(20, _source));
+    await tester.pumpAndSettle();
+    expect(_focusedRow(), isNull);
+    live.value = _data(List.generate(40, _source));
+    await tester.pumpAndSettle();
+    expect(_focusedRow(), 'Sintel source 25');
+    // Another one on top of the list doesn't move it away.
+    live.value = _data(List.generate(41, _source));
+    await tester.pumpAndSettle();
+    expect(_focusedRow(), 'Sintel source 25');
+  });
+
+  testWidgets('Up and Down reach exactly the sources that play, whichever they are', (tester) async {
+    for (var seed = 0; seed < 12; seed++) {
+      final random = Random(seed);
+      final plays = {for (var i = 0; i < 60; i++) if (random.nextInt(8) == 0) i};
+      if (plays.isEmpty) plays.add(30);
+      final order = plays.toList()..sort();
+      await _openPanel(tester, count: 60, selected: 99, decodes: (s) => plays.contains(500 - s.seeds));
+      var at = 0;
+      for (var i = 0; i < 30; i++) {
+        expect(_focusedRow(), 'Sintel source ${order[at]}', reason: 'seed $seed, key $i of $order');
+        final row = tester.getRect(find.ancestor(of: find.text(_focusedRow()!), matching: find.byType(TvPanelRow)));
+        expect(row.top, greaterThan(tester.getRect(find.byType(TvChip).last).bottom));
+        expect(row.bottom, lessThan(tester.getRect(find.byType(TvKeyHints)).top));
+        final down = random.nextInt(3) > 0;
+        // Up from the first one leaves the list, to the qualities.
+        if (!down && at == 0) continue;
+        await tester.sendKeyEvent(down ? LogicalKeyboardKey.arrowDown : LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        at = (at + (down ? 1 : -1)).clamp(0, order.length - 1);
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('without an addon it says how to add one on a TV', (tester) async {
+    await _openPanel(tester, count: 0);
+    expect(find.textContaining('Add a Stremio addon in Settings.'), findsOneWidget);
+    expect(find.textContaining('drag'), findsNothing);
   });
 }

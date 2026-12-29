@@ -37,7 +37,8 @@ flutter run -d windows
 `.github/workflows/ci.yml` (`FLUTTER_VERSION`).
 
 To run a second copy with its own settings and library, set `PHOENIX_DATA_DIR` to an empty
-folder first (desktop only).
+folder first (desktop only). Without it, a second start on Windows only brings the open copy
+to the front, also while an installed Phoenix is running.
 
 ## API keys
 
@@ -129,6 +130,10 @@ This runs formatting, clippy, all Rust and Flutter tests, and the Flutter analyz
 `cargo-deny` is installed (`cargo install cargo-deny --locked`), it also checks licenses and
 security advisories. `-SkipRust` and `-SkipFlutter` run one half. CI runs the same kinds of checks
 on Linux and Windows.
+
+If you change how the Windows app starts or closes (`app/windows/runner`), make a release build and
+run `tools\win-one-copy-check.ps1`: it starts real copies on a hidden desktop and checks that only one
+ever works on a library.
 
 If your change touches platform code or a build script, `tools\pre-push-check.ps1` also builds the
 Windows and Android apps, and the macOS and iOS apps if you have set up the

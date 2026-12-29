@@ -83,11 +83,21 @@ pub struct MoviePage {
 }
 
 /// One page of a series list.
+#[flutter_rust_bridge::frb]
 #[derive(Debug, Clone)]
 pub struct ShowPage {
     pub items: Vec<ShowItem>,
     /// Page to ask for next; `None` at the end of the list.
     pub next_page: Option<u32>,
+    /// Number of anime series hidden while building this page.
+    #[frb(default = 0)]
+    pub filtered_out: u32,
+    /// Number of raw upstream pages scanned to assemble this page.
+    #[frb(default = 1)]
+    pub scanned_pages: u32,
+    /// Distinct raw upstream IDs (visible and hidden) observed across the
+    /// scanned pages when series discovery filtering is active.
+    pub raw_ids: Option<Vec<String>>,
 }
 
 /// One torrent for a movie/episode.

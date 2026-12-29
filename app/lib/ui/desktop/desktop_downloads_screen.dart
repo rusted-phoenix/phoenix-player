@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
 import '../../features/downloads/application/drop_providers.dart';
@@ -13,6 +15,7 @@ import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/app.dart' as rust_app;
 import '../../src/rust/api/stream.dart' as stream;
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_theme.dart';
@@ -40,6 +43,8 @@ class DesktopDownloadsScreen extends ConsumerStatefulWidget {
   ConsumerState<DesktopDownloadsScreen> createState() => _DesktopDownloadsScreenState();
 }
 
+typedef _TorrentKey = (int id, String infoHash);
+
 class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen> {
   final _inputCtrl = TextEditingController();
   Timer? _poll;
@@ -52,6 +57,28 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   String? _inspectError;
   TorrentListingItem? _listing;
   String? _listedInput;
+  int _mutationSeq = 0;
+  final _removingKeys = <_TorrentKey>{};
+  final _removedAt = <_TorrentKey, int>{};
+  final _pausingKeys = <_TorrentKey>{};
+  final _optimisticState = <_TorrentKey, ({int seq, String state})>{};
+
+  static _TorrentKey _keyOf(ManagedTorrentItem t) => (t.torrentId, t.infoHash);
+
+  static ManagedTorrentItem _withState(ManagedTorrentItem t, String state) => ManagedTorrentItem(
+    torrentId: t.torrentId,
+    infoHash: t.infoHash,
+    name: t.name,
+    state: state,
+    downloadedBytes: t.downloadedBytes,
+    totalBytes: t.totalBytes,
+    downloadBps: t.downloadBps,
+    uploadBps: t.uploadBps,
+    peersLive: t.peersLive,
+    peersSeen: t.peersSeen,
+    error: t.error,
+    files: t.files,
+  );
 
   @override
   void initState() {
@@ -105,6 +132,8 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       final x = a[i];
       final y = b[i];
       if (x.torrentId != y.torrentId ||
+          x.infoHash != y.infoHash ||
+          x.name != y.name ||
           x.state != y.state ||
           x.downloadedBytes != y.downloadedBytes ||
           x.totalBytes != y.totalBytes ||
@@ -131,8 +160,26 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
       return;
     }
     _refreshing = true;
+    final startedSeq = _mutationSeq;
     try {
-      final list = await stream.listActiveTorrents();
+      final raw = await stream.listActiveTorrents();
+      // Reconcile against mutations that succeeded while this fetch was in flight,
+      // so a stale poll never resurrects a deleted row or reverts a pause/resume.
+      final list = <ManagedTorrentItem>[];
+      for (final t in raw) {
+        final key = _keyOf(t);
+        final removedSeq = _removedAt[key];
+        if (removedSeq != null && removedSeq > startedSeq) continue;
+        final opt = _optimisticState[key];
+        if (opt != null && opt.seq > startedSeq) {
+          list.add(_withState(t, opt.state));
+        } else {
+          list.add(t);
+        }
+      }
+      // Every mutation committed before this refresh started is reflected by `raw`.
+      _removedAt.removeWhere((_, seq) => seq <= startedSeq);
+      _optimisticState.removeWhere((_, opt) => opt.seq <= startedSeq);
       final nextCached = {
         for (final t in list)
           if (t.downloadedBytes > 0 && t.infoHash.isNotEmpty) t.infoHash.toLowerCase(),
@@ -158,9 +205,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     }
   }
 
+  /// Counts the torrents looked into: one that answers late must not put its
+  /// files under the next one.
+  int _inspection = 0;
+
   Future<void> _inspectFiles() async {
     final raw = _inputCtrl.text.trim();
     if (raw.isEmpty) return;
+    final inspection = ++_inspection;
     setState(() {
       _inspecting = true;
       _inspectError = null;
@@ -169,14 +221,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
     });
     try {
       final listed = await stream.listTorrentFiles(magnetOrPath: raw);
-      if (mounted) {
+      if (mounted && inspection == _inspection) {
         setState(() {
           _listing = listed;
           _inspecting = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && inspection == _inspection) {
         setState(() {
           _inspectError = reportError('downloads.inspect', e, notify: false);
           _inspecting = false;
@@ -188,9 +240,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   void _playCustom(String magnetOrPath, {String? title, int? fileIndex}) {
     final raw = magnetOrPath.trim();
     if (raw.isEmpty) return;
-    context.push(
-      '/player',
-      extra: PlayRequest(
+    openPlayer(
+      GoRouter.of(context),
+      PlayRequest(
         title: title?.isNotEmpty == true ? title! : context.l10n.customStream,
         source: SourceItem(magnet: raw, quality: 'Custom', height: 1080, seeds: 0, peers: 0),
         fileIndex: fileIndex,
@@ -242,28 +294,56 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   }
 
   Future<void> _togglePause(ManagedTorrentItem t) async {
+    final key = _keyOf(t);
+    if (_removingKeys.contains(key) || _removedAt.containsKey(key) || !_pausingKeys.add(key)) return;
+    final wasPaused = t.state == 'paused';
+    final nextState = wasPaused ? 'live' : 'paused';
     try {
-      if (t.state == 'paused') {
+      if (wasPaused) {
         await stream.resumeTorrent(torrentId: t.torrentId);
       } else {
         await stream.pauseTorrent(torrentId: t.torrentId);
       }
+      if (_removingKeys.contains(key) || _removedAt.containsKey(key)) return;
+      final seq = ++_mutationSeq;
+      _optimisticState[key] = (seq: seq, state: nextState);
+      if (mounted) {
+        setState(() {
+          _torrents = [
+            for (final x in _torrents)
+              _keyOf(x) == key ? _withState(x, nextState) : x,
+          ];
+        });
+      }
       unawaited(_refresh());
     } catch (e) {
-      reportError(t.state == 'paused' ? 'downloads.resume' : 'downloads.pause', e);
+      // Suppress a spurious pause/resume error if a removal superseded it in flight.
+      if (mounted && !_removingKeys.contains(key) && !_removedAt.containsKey(key)) {
+        reportError(wasPaused ? 'downloads.resume' : 'downloads.pause', e);
+      }
+    } finally {
+      _pausingKeys.remove(key);
     }
   }
 
   Future<void> _remove(ManagedTorrentItem t, {required bool deleteFiles}) async {
+    final key = _keyOf(t);
+    if (_removedAt.containsKey(key) || !_removingKeys.add(key)) return;
     try {
       await stream.removeTorrent(torrentId: t.torrentId, deleteFiles: deleteFiles);
-      unawaited(_refresh());
+      final seq = ++_mutationSeq;
+      _removedAt[key] = seq;
+      _optimisticState.remove(key);
       if (mounted) {
+        setState(() => _torrents = [for (final x in _torrents) if (_keyOf(x) != key) x]);
         ref.invalidate(cachedTorrentHashesProvider);
         ref.invalidate(cacheStatsProvider);
       }
+      unawaited(_refresh());
     } catch (e) {
-      reportError('downloads.remove', e);
+      if (mounted) reportError('downloads.remove', e);
+    } finally {
+      _removingKeys.remove(key);
     }
   }
 
@@ -280,6 +360,9 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
 
   /// Width from which the page splits into two columns.
   static const _wideAt = 1180.0;
+
+  /// The least width of the magnet field beside its buttons; with less room they go below it.
+  static const _fieldRoom = 160.0;
 
   /// The magnet / .torrent input and its buttons; [stacked] for the narrow
   /// left column of the wide layout.
@@ -338,16 +421,17 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
               onPressed: () => _playCustom(_inputCtrl.text),
             ),
           ] else ...[
-            Row(
-              children: [
-                Expanded(child: field),
-                const SizedBox(width: 10),
-                browse,
-                const SizedBox(width: 8),
-                inspect,
-                const SizedBox(width: 8),
-                stream,
-              ],
+            PhoenixBesideOrBelow(
+              name: field,
+              nameWidth: _fieldRoom,
+              gap: 10,
+              gapBelow: 10,
+              actions: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [browse, inspect, stream],
+              ),
             ),
             const SizedBox(height: 10),
             Row(
@@ -376,8 +460,8 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   /// Wide layout: a roomy target for dropping a .torrent file on the window.
   Widget _dropZone() {
     return Container(
-      height: 168,
-      padding: const EdgeInsets.symmetric(horizontal: 24),
+      constraints: const BoxConstraints(minHeight: 168),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
       decoration: phoenixInsetDecoration(radius: PhoenixRadius.xl),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -447,43 +531,50 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                       size: 17,
                       color: isVid ? PhoenixColors.accent : PhoenixColors.textDim,
                     ),
-                    title: Text(
-                      f.path,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: isVid ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
-                        fontSize: PhoenixType.small,
+                    title: PhoenixBesideOrBelow(
+                      name: Text(
+                        f.path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isVid ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
+                          fontSize: PhoenixType.small,
+                        ),
                       ),
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          formatBytes(f.size.toDouble()),
-                          style: const TextStyle(
-                            color: PhoenixColors.textDim,
-                            fontSize: PhoenixType.caption,
-                            fontFeatures: [FontFeature.tabularFigures()],
+                      nameWidth: 160,
+                      gap: 16,
+                      belowAtEnd: true,
+                      actions: Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Text(
+                              formatBytes(f.size.toDouble()),
+                              style: const TextStyle(
+                                color: PhoenixColors.textDim,
+                                fontSize: PhoenixType.caption,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        TextButton(
-                          style: phoenixTextButtonStyle(height: 30),
-                          onPressed: () =>
-                              unawaited(_downloadCustomFile(_listedInput ?? _inputCtrl.text, fileIndex: f.index)),
-                          child: Text(context.l10n.download),
-                        ),
-                        TextButton(
-                          style: phoenixTextButtonStyle(height: 30, foregroundColor: PhoenixColors.accent),
-                          onPressed: () => _playCustom(
-                            _listedInput ?? _inputCtrl.text,
-                            title: f.path.split('/').last,
-                            fileIndex: f.index,
+                          TextButton(
+                            style: phoenixTextButtonStyle(height: 30),
+                            onPressed: () =>
+                                unawaited(_downloadCustomFile(_listedInput ?? _inputCtrl.text, fileIndex: f.index)),
+                            child: Text(context.l10n.download),
                           ),
-                          child: Text(context.l10n.play, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        ),
-                      ],
+                          TextButton(
+                            style: phoenixTextButtonStyle(height: 30, foregroundColor: PhoenixColors.accent),
+                            onPressed: () => _playCustom(
+                              _listedInput ?? _inputCtrl.text,
+                              title: f.path.split('/').last,
+                              fileIndex: f.index,
+                            ),
+                            child: Text(context.l10n.play, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -498,24 +589,21 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   Widget _downloadsHeader() {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 2),
-            child: PhoenixEyebrow(context.l10n.activeDownloads(_torrents.length)),
+      child: PhoenixBesideOrBelow(
+        name: Padding(
+          padding: const EdgeInsets.only(left: 2),
+          child: PhoenixEyebrow(context.l10n.activeDownloads(_torrents.length)),
+        ),
+        actions: OutlinedButton.icon(
+          onPressed: _openCacheFolder,
+          icon: const Icon(Icons.folder_open_rounded, size: 14),
+          label: Text(context.l10n.openCacheFolder),
+          style: phoenixOutlinedButtonStyle(
+            height: 30,
+            foregroundColor: PhoenixColors.textSecondary,
+            padding: const EdgeInsets.symmetric(horizontal: 11),
           ),
-          const Spacer(),
-          OutlinedButton.icon(
-            onPressed: _openCacheFolder,
-            icon: const Icon(Icons.folder_open_rounded, size: 14),
-            label: Text(context.l10n.openCacheFolder),
-            style: phoenixOutlinedButtonStyle(
-              height: 30,
-              foregroundColor: PhoenixColors.textSecondary,
-              padding: const EdgeInsets.symmetric(horizontal: 11),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -572,14 +660,17 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: paused ? context.l10n.resume : context.l10n.pause,
-                  icon: Icon(
-                    paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                    size: 18,
-                    color: PhoenixColors.textPrimary,
+                ClickTarget(
+                  ('download-pause', t.torrentId, t.infoHash, paused),
+                  child: IconButton(
+                    tooltip: paused ? context.l10n.resume : context.l10n.pause,
+                    icon: Icon(
+                      paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                      size: 18,
+                      color: PhoenixColors.textPrimary,
+                    ),
+                    onPressed: () => _togglePause(t),
                   ),
-                  onPressed: () => _togglePause(t),
                 ),
                 IconButton(
                   tooltip: context.l10n.removeKeepFiles,
@@ -629,7 +720,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
           children: [
             for (var i = 0; i < _torrents.length; i++) ...[
               if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
-              card(_torrents[i]),
+              ClickTarget((_torrents[i].torrentId, _torrents[i].infoHash), child: card(_torrents[i])),
             ],
           ],
         ),
@@ -647,7 +738,10 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
             for (final t in _torrents)
               SizedBox(
                 width: w,
-                child: _DownloadCard(item: t, actions: _cardActions(t)),
+                child: ClickTarget(
+                  (t.torrentId, t.infoHash),
+                  child: _DownloadCard(item: t, actions: _cardActions(t)),
+                ),
               ),
           ],
         );
@@ -659,11 +753,14 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   List<Widget> _cardActions(ManagedTorrentItem t) {
     final paused = t.state == 'paused';
     return [
-      PhoenixIconButton(
-        size: 34,
-        icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-        tooltip: paused ? context.l10n.resume : context.l10n.pause,
-        onTap: () => _togglePause(t),
+      ClickTarget(
+        ('download-pause', t.torrentId, t.infoHash, paused),
+        child: PhoenixIconButton(
+          size: 34,
+          icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+          tooltip: paused ? context.l10n.resume : context.l10n.pause,
+          onTap: () => _togglePause(t),
+        ),
       ),
       PhoenixIconButton(
         size: 34,

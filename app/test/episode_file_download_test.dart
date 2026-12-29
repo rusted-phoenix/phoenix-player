@@ -65,7 +65,6 @@ void main() {
               builder: (context, ref, _) => TextButton(
                 onPressed: () => queueTorrentDownload(
                   context,
-                  ref,
                   source: const SourceItem(
                     magnet: 'magnet:?xt=urn:btih:a111111111111111111111111111111111111111',
                     quality: '1080p',

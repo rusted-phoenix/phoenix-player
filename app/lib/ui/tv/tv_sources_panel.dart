@@ -1,7 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
 import '../../features/player/application/device_decoders.dart';
@@ -46,6 +50,7 @@ Future<void> showTvSourcesPanel(
   required ValueListenable<TvSourcesData> data,
   required ValueChanged<SourceItem> onPlay,
 }) {
+  var handled = false;
   return showTvSidePanel<void>(
     context,
     // Room for every quality in one line.
@@ -53,7 +58,9 @@ Future<void> showTvSourcesPanel(
     builder: (panelContext) => _TvSourcesPanel(
       data: data,
       onPlay: (s) {
-        Navigator.of(panelContext).pop();
+        if (handled) return;
+        handled = true;
+        closeOwnRoute(panelContext);
         onPlay(s);
       },
     ),
@@ -127,13 +134,13 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
               child: visible.isEmpty
                   ? _Empty(loading: d.loading, status: d.status)
                   : TvListClip(
-                      child: ListView.separated(
-                        clipBehavior: Clip.none,
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        itemCount: visible.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, i) => _SourceRow(
+                      child: _SourceList(
+                        count: visible.length,
+                        first: focusIndex < 0 ? 0 : focusIndex,
+                        playable: (i) => fits(visible[i]) && decodes(visible[i]),
+                        row: (i, node) => _SourceRow(
                           source: visible[i],
+                          focusNode: node,
                           autofocus: i == (focusIndex < 0 ? 0 : focusIndex),
                           progress: d.progressByHash[extractInfoHash(visible[i].magnet)],
                           cached: d.cachedHashes.contains(extractInfoHash(visible[i].magnet)),
@@ -158,6 +165,116 @@ class _TvSourcesPanelState extends ConsumerState<_TvSourcesPanel> {
   }
 }
 
+/// The rows of the sources, built as they come into view. The remote skips the
+/// ones that don't play here and starts on [first]; both can lie beyond what is
+/// built, so the list goes there itself.
+class _SourceList extends StatefulWidget {
+  const _SourceList({required this.count, required this.first, required this.playable, required this.row});
+
+  final int count;
+  final int first;
+  final bool Function(int index) playable;
+  final Widget Function(int index, FocusNode node) row;
+
+  @override
+  State<_SourceList> createState() => _SourceListState();
+}
+
+class _SourceListState extends State<_SourceList> {
+  static const _gap = 8.0;
+  static const _padding = 4.0;
+
+  final _scroll = ScrollController();
+  final _nodes = <FocusNode>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _startOnFirst();
+  }
+
+  @override
+  void didUpdateWidget(_SourceList old) {
+    super.didUpdateWidget(old);
+    _startOnFirst();
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    for (final n in _nodes) {
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  FocusNode _node(int i) {
+    while (_nodes.length <= i) {
+      _nodes.add(FocusNode(debugLabel: 'tv-source'));
+    }
+    return _nodes[i];
+  }
+
+  bool _isBuilt(int i) => i < _nodes.length && (_nodes[i].context?.mounted ?? false);
+
+  /// A row in view takes the focus by itself.
+  void _startOnFirst() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted || widget.first >= widget.count || _isBuilt(widget.first)) return;
+    if (widget.playable(widget.first) && FocusScope.of(context).focusedChild == null) _goTo(widget.first);
+  });
+
+  void _goTo(int i) {
+    if (!_isBuilt(i)) {
+      // Every row has the same height. The scroll position itself doesn't know
+      // yet about rows that were just added.
+      final built = _nodes.where((n) => n.context?.mounted ?? false).firstOrNull?.context?.size;
+      if (built == null || !_scroll.hasClients) return;
+      final view = _scroll.position.viewportDimension;
+      final step = built.height + _gap;
+      final end = math.max(0.0, widget.count * step - _gap + 2 * _padding - view);
+      _scroll.jumpTo((_padding + i * step - (view - built.height) / 2).clamp(0.0, end));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _isBuilt(i)) _nodes[i].requestFocus();
+      });
+      return;
+    }
+    _nodes[i].requestFocus();
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent event) {
+    final step = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowDown => 1,
+      LogicalKeyboardKey.arrowUp => -1,
+      _ => 0,
+    };
+    final from = _nodes.indexWhere((n) => n.hasFocus);
+    if (step == 0 || event is KeyUpEvent || from < 0) return KeyEventResult.ignored;
+    var to = from + step;
+    while (to >= 0 && to < widget.count && !widget.playable(to)) {
+      to += step;
+    }
+    // Past the ends: the qualities above.
+    if (to < 0 || to >= widget.count) return KeyEventResult.ignored;
+    _goTo(to);
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: _onKey,
+    child: ListView.separated(
+      controller: _scroll,
+      clipBehavior: Clip.none,
+      padding: const EdgeInsets.symmetric(vertical: _padding),
+      itemCount: widget.count,
+      separatorBuilder: (_, _) => const SizedBox(height: _gap),
+      itemBuilder: (_, i) => widget.row(i, _node(i)),
+    ),
+  );
+}
+
 class _Empty extends ConsumerWidget {
   const _Empty({required this.loading, required this.status});
 
@@ -174,7 +291,7 @@ class _Empty extends ConsumerWidget {
     if (loading) {
       text = l.searchingProviders;
     } else if (!hasProviders) {
-      text = '${l.noSourcesConfigured}\n${l.noSourcesConfiguredHint}';
+      text = '${l.noSourcesConfigured}\n${l.noSourcesConfiguredMobileHint}';
     } else {
       text = emptySourceHint(l, cooling, webOnly);
     }
@@ -206,6 +323,7 @@ class _Empty extends ConsumerWidget {
 class _SourceRow extends StatelessWidget {
   const _SourceRow({
     required this.source,
+    required this.focusNode,
     required this.autofocus,
     required this.progress,
     required this.cached,
@@ -215,6 +333,7 @@ class _SourceRow extends StatelessWidget {
   });
 
   final SourceItem source;
+  final FocusNode focusNode;
   final bool autofocus;
   final WatchProgressItem? progress;
   final bool cached;
@@ -245,6 +364,7 @@ class _SourceRow extends StatelessWidget {
     final disabled = tooBig || cantDecode;
     final row = TvPanelRow(
       autofocus: autofocus,
+      focusNode: focusNode,
       height: 54,
       title: title,
       onPressed: disabled ? null : onPlay,

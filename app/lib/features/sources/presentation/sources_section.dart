@@ -1,12 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/close_own_route.dart';
+import '../../../app/stray_clicks.dart';
 import '../../../src/rust/api/sources.dart' as sources_api;
+import '../../../ui/theme/phoenix_controls.dart';
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_menu.dart';
+import '../../../ui/theme/phoenix_text_measure.dart';
 import '../../../ui/theme/phoenix_theme.dart';
 import '../../browse/application/library_providers.dart';
 import '../../../l10n/l10n.dart';
@@ -28,6 +33,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   final _urlCtrl = TextEditingController();
   AddonKind _kind = AddonKind.stremio;
   bool _busy = false;
+  bool _importing = false;
   String? _notice;
   bool _noticeIsError = false;
 
@@ -46,6 +52,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   }
 
   Future<void> _addSource() async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _notice = null;
@@ -74,10 +81,17 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
   }
 
   Future<void> _openImportDialog() async {
-    final summary = await showDialog<String>(
-      context: context,
-      builder: (_) => const _ImportSourcesDialog(),
-    );
+    if (_importing || !(ModalRoute.isCurrentOf(context) ?? true)) return;
+    _importing = true;
+    final String? summary;
+    try {
+      summary = await showDialog<String>(
+        context: context,
+        builder: (_) => const _ImportSourcesDialog(),
+      );
+    } finally {
+      _importing = false;
+    }
     if (summary != null && mounted) _setNotice(summary);
   }
 
@@ -141,30 +155,9 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Row(
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: streamCount > 0
-                                    ? PhoenixColors.healthyGreen
-                                    : PhoenixColors.textMuted,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                statusText,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: PhoenixColors.textSecondary,
-                                  fontSize: PhoenixType.small,
-                                ),
-                              ),
-                            ),
-                          ],
+                        PhoenixStatusLine(
+                          text: statusText,
+                          color: streamCount > 0 ? PhoenixColors.healthyGreen : PhoenixColors.textMuted,
                         ),
                       ],
                     ),
@@ -179,14 +172,14 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
               const SizedBox(height: 14),
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final wide = constraints.maxWidth >= 520;
+                  const kindStyle = TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small);
                   final kindPicker = PhoenixMenuButton<AddonKind>(
                     selected: _kind,
                     onSelected: (v) => setState(() => _kind = v),
                     items: [for (final k in AddonKind.values) PhoenixMenuItem(value: k, label: k.label(context.l10n))],
                     child: Container(
-                      height: PhoenixMetrics.controlHeight,
-                      padding: const EdgeInsets.only(left: 12, right: 8),
+                      constraints: const BoxConstraints(minHeight: PhoenixMetrics.controlHeight),
+                      padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
                       decoration: BoxDecoration(
                         color: PhoenixColors.glassFill,
                         borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
@@ -195,10 +188,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            _kind.label(context.l10n),
-                            style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
-                          ),
+                          Flexible(child: Text(_kind.label(context.l10n), style: kindStyle)),
                           const SizedBox(width: 6),
                           const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: PhoenixColors.textMuted),
                         ],
@@ -208,6 +198,7 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                   final urlField = PhoenixTextField(
                     controller: _urlCtrl,
                     hintText: _kind.hint(context.l10n),
+                    wholeHint: true,
                     onSubmitted: (_) => unawaited(_addSource()),
                   );
                   final addBtn = FilledButton(
@@ -222,7 +213,16 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                         : Text(context.l10n.add),
                   );
 
-                  if (wide) {
+                  // The longest kind, so that choosing another one moves nothing.
+                  final picker = AddonKind.values
+                      .map((k) => phoenixTextWidth(context, k.label(context.l10n), kindStyle))
+                      .reduce(math.max);
+                  final add = phoenixTextWidth(context, context.l10n.add, kindStyle.copyWith(fontWeight: FontWeight.w600));
+                  // On one line only with a field that shows its whole hint.
+                  final field = AddonKind.values
+                      .map((k) => phoenixTextWidth(context, k.hint(context.l10n), const TextStyle(fontSize: PhoenixType.body)))
+                      .reduce(math.max);
+                  if (constraints.maxWidth >= math.max(520, picker + 44 + 8 + field + 28 + 8 + add + 30)) {
                     return Row(
                       children: [
                         kindPicker,
@@ -233,18 +233,15 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                       ],
                     );
                   }
+                  // What is beside each text in its control, and the gap between the two.
+                  final beside = picker + 44 + 8 + add + 30 <= constraints.maxWidth;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 8,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(child: kindPicker),
-                          const SizedBox(width: 8),
-                          addBtn,
-                        ],
-                      ),
-                      const SizedBox(height: 8),
+                      if (beside) Row(spacing: 8, children: [Expanded(child: kindPicker), addBtn]) else kindPicker,
                       urlField,
+                      if (!beside) addBtn,
                     ],
                   );
                 },
@@ -267,7 +264,10 @@ class _SourcesSettingsSectionState extends ConsumerState<SourcesSettingsSection>
                     children: [
                       for (int i = 0; i < installed.length; i++) ...[
                         if (i > 0) const Divider(height: 1, color: PhoenixColors.borderSubtle),
-                        _InstalledSourceRow(item: installed[i]),
+                        ClickTarget(
+                          (installed[i].badge, installed[i].url),
+                          child: _InstalledSourceRow(item: installed[i]),
+                        ),
                       ],
                     ],
                   ),
@@ -328,17 +328,21 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
   }
 
   Future<void> _import() async {
+    // Not `ref` afterwards: it fails once the dialog is closed, and settings
+    // without the new addons would then be saved over them.
+    final settings = ref.read(settingsProvider.notifier);
     setState(() {
       _importing = true;
       _error = null;
     });
     try {
       final res = await sources_api.importSourcesJson(input: _inputCtrl.text);
-      ref.read(settingsProvider.notifier).reload(includeCatalog: res.catalogUpdated);
+      settings.reload(includeCatalog: res.catalogUpdated);
       if (!mounted) return;
       final l = context.l10n;
       final added = res.streamAddonsAdded + res.subtitleAddonsAdded;
-      Navigator.of(context).pop(
+      closeOwnRoute(
+        context,
         added == 0 && !res.catalogUpdated
             ? l.importNothingNew
             : res.catalogUpdated
@@ -379,6 +383,9 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
             const SizedBox(height: 12),
             TextField(
               controller: _inputCtrl,
+              autocorrect: false,
+              smartDashesType: SmartDashesType.disabled,
+              smartQuotesType: SmartQuotesType.disabled,
               minLines: 4,
               maxLines: 9,
               style: const TextStyle(
@@ -415,7 +422,7 @@ class _ImportSourcesDialogState extends ConsumerState<_ImportSourcesDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: _importing ? null : () => Navigator.of(context).pop(),
+          onPressed: _importing ? null : () => closeOwnRoute(context),
           style: phoenixTextButtonStyle(),
           child: Text(l.cancel),
         ),
@@ -458,14 +465,23 @@ class _InstalledSourceRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       child: Row(
         children: [
-          PhoenixTag(label: item.badge),
-          const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              item.url,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final tag = PhoenixTag(label: item.badge);
+                final url = Text(
+                  item.url,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
+                );
+                final tagWidth = PhoenixTag.widthOf(context, item.badge);
+                // Beside the tag the address would get less room than the tag: below it.
+                if (box.maxWidth - tagWidth - 10 < tagWidth) {
+                  return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [tag, url]);
+                }
+                return Row(spacing: 10, children: [tag, Expanded(child: url)]);
+              },
             ),
           ),
           const SizedBox(width: 6),

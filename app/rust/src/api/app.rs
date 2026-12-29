@@ -238,6 +238,8 @@ pub fn init_app(cache_dir: String, data_dir: Option<String>) -> Result<()> {
         s.runtime.spawn(async move {
             catalog.verify_tmdb().await;
         });
+        s.runtime
+            .spawn(super::search::keep_titles(Arc::clone(&s.catalog)));
         s.engine.set_kill_switch(kill_switch_interface);
         s.engine.set_rate_limits(down_bps, up_bps);
         // Pick the encoder and open the conversion server now, not on the first cast.

@@ -9,6 +9,7 @@ import 'package:phoenix/l10n/app_localizations_en.dart';
 import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/discover.dart' show NewEpisodeItem;
 import 'package:phoenix/src/rust/api/types.dart';
+import 'package:phoenix/ui/desktop/details_common.dart' show FilterPill;
 import 'package:phoenix/ui/desktop/desktop_show_details.dart'
     show DesktopShowDetailsScreen, formatAirDate, nextEpisodeAirDate, pickInitialEpisode;
 
@@ -127,7 +128,7 @@ void main() {
     const show = ShowItem(imdbId: 'tt0000001', title: 'Open Series', numSeasons: 2);
     final soon = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3 * _day;
 
-    Future<void> pumpPage(WidgetTester tester, Widget page, Size size) async {
+    Future<void> pumpPage(WidgetTester tester, Widget page, Size size, {List<EpisodeItem>? episodes}) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -141,7 +142,7 @@ void main() {
                 genres: const [],
                 creators: const [],
                 cast: const [],
-                episodes: [_ep(1, 1), _ep(1, 2, firstAired: soon)],
+                episodes: episodes ?? [_ep(1, 1), _ep(1, 2, firstAired: soon)],
               ),
             ),
             episodeSourcesProvider.overrideWith((ref, q) async => emptySourceResults),
@@ -166,6 +167,27 @@ void main() {
       final container = ProviderScope.containerOf(tester.element(find.byType(DesktopShowDetailsScreen)));
       expect(container.read(newEpisodesHiddenProvider), {'tt0000001'});
       expect(find.text('Show new episodes'), findsOneWidget);
+    });
+
+    testWidgets('desktop reaches every season of a series that has many', (tester) async {
+      final episodes = [for (var s = 0; s <= 37; s++) _ep(s, 1)];
+      for (final width in [980.0, 1600.0]) {
+        await pumpPage(tester, const DesktopShowDetailsScreen(show: show), Size(width, 1600), episodes: episodes);
+        expect(tester.takeException(), isNull, reason: 'window $width wide');
+        final last = tester.getRect(find.widgetWithText(FilterPill, 'Season 37'));
+        expect(last.right, lessThanOrEqualTo(width - PhoenixMetrics.pageGutter));
+        await tester.tap(find.widgetWithText(FilterPill, 'Season 37'));
+        await tester.pumpAndSettle();
+        expect(find.text('Play S37E01'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('desktop keeps an episode number on one line', (tester) async {
+      final page = const DesktopShowDetailsScreen(show: show);
+      await pumpPage(tester, page, const Size(1600, 1000), episodes: [_ep(1, 1), _ep(1, 7), _ep(1, 1042)]);
+      expect(tester.getSize(find.text('1042')).height, tester.getSize(find.text('07')).height);
+      expect(tester.getRect(find.text('1042')).left, tester.getRect(find.text('07')).left);
     });
 
     testWidgets('phone shows the next episode date and the hide button', (tester) async {

@@ -11,7 +11,6 @@ import '../../features/player/application/keep_awake.dart';
 import '../../features/sources/presentation/metadata_source_panel.dart';
 import '../../src/rust/api/types.dart';
 import '../../l10n/l10n.dart';
-import '../../src/rust/api/accounts.dart' as accounts_api;
 import '../../src/rust/api/phone_setup.dart' as phone;
 import '../theme/phoenix_theme.dart';
 import 'tv_theme.dart';
@@ -156,11 +155,8 @@ class TvPhoneSetupScreen extends ConsumerStatefulWidget {
   static Future<phone.PhoneSetupInfoItem> _startPage(phone.PhoneSetupTextItem text, phone.PhoneSetupCard? card) =>
       phone.phoneSetupStart(text: text, card: card);
 
-  static Future<String> _syncNow(ProviderContainer container) async {
-    final report = await accounts_api.traktSyncNow();
-    container.read(libraryProvider.notifier).reload();
-    return describeTraktSync(report);
-  }
+  static Future<String> _syncNow(ProviderContainer container) async =>
+      describeTraktSync(await syncWithTrakt(container));
 
   @override
   ConsumerState<TvPhoneSetupScreen> createState() => _TvPhoneSetupScreenState();

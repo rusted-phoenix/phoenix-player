@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import 'phoenix_focus.dart';
 import 'phoenix_glass.dart';
 import 'phoenix_theme.dart';
@@ -228,7 +229,7 @@ class _PhoenixMenuRoute<T> extends PopupRoute<T> {
                                 // (or the first one when nothing is chosen).
                                 autofocus: item.value == selected ||
                                     (selected == null && identical(item, _firstChoosable)),
-                                onTap: () => Navigator.of(context).pop(item.value),
+                                onTap: () => closeOwnRoute(context, item.value),
                               ),
                           },
                       ],
@@ -321,8 +322,8 @@ class _MenuRowState extends State<_MenuRow> {
         onTap: enabled ? widget.onTap : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 90),
-          height: 36,
-          padding: const EdgeInsets.only(left: 8, right: 14),
+          constraints: const BoxConstraints(minHeight: 36),
+          padding: const EdgeInsets.fromLTRB(8, 4, 14, 4),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PhoenixRadius.md),
             color: _hover && enabled ? const Color(0x1AFFFFFF) : const Color(0x00FFFFFF),
@@ -340,8 +341,6 @@ class _MenuRowState extends State<_MenuRow> {
               Flexible(
                 child: Text(
                   widget.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: !enabled
                         ? PhoenixColors.textDim

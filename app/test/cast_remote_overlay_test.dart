@@ -5,7 +5,11 @@ import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/src/rust/api/types.dart';
 import 'package:phoenix/ui/theme/phoenix_theme.dart';
 
+import 'support/title_app.dart' show loadRealFont;
+
 void main() {
+  setUpAll(loadRealFont);
+
   const session = CastSessionItem(
     device: CastDeviceItem(
       id: 'chromecast:tv',

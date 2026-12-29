@@ -28,6 +28,7 @@ mod similar;
 #[cfg(test)]
 mod similar_eval;
 mod themes;
+mod titles;
 mod tmdb;
 mod wikidata;
 
@@ -45,7 +46,8 @@ pub use similar::{
     same_franchise,
 };
 pub use themes::{has_caption, is_strong_subject, subjects_version};
-pub use tmdb::{RetrievalSignals, SubjectFacts};
+pub use titles::{Fit, FoundTitle, FoundTitles, ListedTitle, fold_title, matching_titles};
+pub use tmdb::{RetrievalSignals, SubjectFacts, Theme};
 
 use cache::{HostCooldown, ResponseCache};
 use phoenix_core::{ContentKind, Movie, Show, ShowSummary};
@@ -69,6 +71,10 @@ const HYDRATE_CONCURRENCY: usize = 6;
 /// titles it finds.
 const LOCAL_ANCHORS: usize = 20;
 const LOCAL_TITLES: usize = 40;
+/// Maximum consecutive raw catalog pages scanned in one browse request when
+/// series filtering empties pages (caps upstream cost per user action).
+pub(crate) const MAX_BROWSE_SCAN_PAGES: u32 = 3;
+
 /// How long a TMDB show page waits for the Stremio catalog's episode list
 /// before it uses TMDB's own: a catalog that hangs instead of answering would
 /// otherwise hold every show page for the full request timeout.
@@ -182,6 +188,19 @@ impl CatalogError {
     pub fn is_unreadable(&self) -> bool {
         matches!(self, Self::Parse(_))
     }
+
+    /// The source couldn't be asked: no network, it is down, or it wants a pause.
+    pub fn is_no_answer(&self) -> bool {
+        use reqwest::StatusCode;
+        match self {
+            Self::Upstream(_) => true,
+            Self::Http(e) => e.status().is_none_or(|s| {
+                s.is_server_error()
+                    || matches!(s, StatusCode::TOO_MANY_REQUESTS | StatusCode::FORBIDDEN)
+            }),
+            _ => false,
+        }
+    }
 }
 
 /// A title from the user's own history, for the TMDB Home rows (ADR 0055).
@@ -272,6 +291,13 @@ pub struct Page<T> {
     pub items: Vec<T>,
     /// [`ListQuery::page`] for the next page; `None` at the end of the list.
     pub next_page: Option<u32>,
+    /// Number of titles skipped by discovery filtering while building this page.
+    pub filtered_out: u32,
+    /// Number of raw upstream pages scanned to assemble this page.
+    pub scanned_pages: u32,
+    /// Distinct raw upstream IDs (visible and hidden) observed across the
+    /// scanned pages when series discovery filtering is active.
+    pub raw_ids: Vec<String>,
 }
 
 /// Parameters for list/search calls.
@@ -292,6 +318,8 @@ pub struct ListQuery {
     pub year: Option<String>,
     /// Studio key from [`CatalogClient::studios`]; TMDB only.
     pub studio: Option<String>,
+    /// Theme key from [`CatalogClient::themes`]; TMDB only.
+    pub theme: Option<String>,
     /// Search text.
     pub keywords: Option<String>,
     /// UI language ("en").
@@ -300,6 +328,23 @@ pub struct ListQuery {
     pub content_locale: String,
     /// Include titles that have no torrents in `content_locale`.
     pub show_all_languages: bool,
+    /// Hide likely anime series in series discovery lists (ignored for movies
+    /// and explicit keyword searches).
+    pub hide_anime: bool,
+    /// Maximum raw upstream pages a filtered series browse call may scan
+    /// (`0` defaults to [`MAX_BROWSE_SCAN_PAGES`], clamped to `1..=MAX_BROWSE_SCAN_PAGES`).
+    pub max_scan_pages: u32,
+}
+
+impl ListQuery {
+    pub(crate) fn scan_budget(&self) -> u32 {
+        let budget = if self.max_scan_pages == 0 {
+            MAX_BROWSE_SCAN_PAGES
+        } else {
+            self.max_scan_pages
+        };
+        budget.clamp(1, MAX_BROWSE_SCAN_PAGES)
+    }
 }
 
 impl Default for ListQuery {
@@ -312,10 +357,13 @@ impl Default for ListQuery {
             genre: None,
             year: None,
             studio: None,
+            theme: None,
             keywords: None,
             locale: "en".into(),
             content_locale: "en".into(),
             show_all_languages: false,
+            hide_anime: false,
+            max_scan_pages: MAX_BROWSE_SCAN_PAGES,
         }
     }
 }
@@ -338,6 +386,30 @@ pub enum Section {
     Movies,
     /// `shows/…`
     Shows,
+}
+
+/// Titles of the list on this device that a search page may add.
+const LISTED_TAKE: usize = 20;
+
+/// What a query searches for; `None` for a browse page.
+fn search_text(query: &ListQuery) -> Option<&str> {
+    let text = query.keywords.as_deref()?.trim();
+    (!text.is_empty()).then_some(text)
+}
+
+fn page_size(query: &ListQuery) -> usize {
+    usize::try_from(query.limit).unwrap_or(usize::MAX).max(1)
+}
+
+/// A search has one page.
+fn only_page<T>(items: Vec<T>) -> Page<T> {
+    Page {
+        items,
+        next_page: None,
+        filtered_out: 0,
+        scanned_pages: 1,
+        raw_ids: Vec::new(),
+    }
 }
 
 /// Catalog API client. Cheap to clone? No: share it behind an `Arc`.
@@ -370,6 +442,8 @@ pub struct CatalogClient {
     generation: AtomicU64,
     /// The switch away from a rejected TMDB token was made.
     fell_back: AtomicBool,
+    /// The titles the search answers from while someone types.
+    titles: Arc<titles::TitleLists>,
 }
 
 impl CatalogClient {
@@ -453,6 +527,7 @@ impl CatalogClient {
             movie_pools: cinemeta::PoolCache::default(),
             show_pools: cinemeta::PoolCache::default(),
             tmdb: RwLock::new(tmdb),
+            titles: Arc::new(titles::TitleLists::new(disk_cache_dir.as_deref())),
             disk_cache_dir,
             tmdb_base: tmdb_base.map(str::to_owned),
             custom: AtomicBool::new(custom),
@@ -576,6 +651,14 @@ impl CatalogClient {
         }
     }
 
+    /// How many requests got no answer so far ([`CatalogError::is_no_answer`]). Lists
+    /// leave out what couldn't be loaded; when this moves while one comes back empty,
+    /// there may well be something to show, and asking again soon can help.
+    pub fn unanswered(&self) -> u64 {
+        let tmdb = self.active_tmdb().map_or(0, |t| t.unanswered());
+        self.cooldown.unanswered() + tmdb
+    }
+
     /// Updates the active Stremio catalog base URL live (e.g. after saving
     /// Settings → Sources & Addons). Returns `true` if the canonical URL changed
     /// (clearing RAM caches while preserving URL-scoped disk cache files and
@@ -679,17 +762,160 @@ impl CatalogClient {
             .unwrap_or_else(|_| DEFAULT_CATALOG_BASE.to_owned())
     }
 
-    /// One page of movies from the configured Stremio catalog.
-    pub async fn movies(&self, query: &ListQuery) -> Result<Page<Movie>, CatalogError> {
+    /// The titles on this device that fit `text`, best first, at most `limit`
+    /// of each kind. Asks nobody. Empty until [`Self::load_titles`] has been at
+    /// work, and with a custom catalog addon. Reads a file the first time: not
+    /// for async code.
+    pub fn search_titles(&self, text: &str, limit: usize) -> FoundTitles {
+        match self.title_source() {
+            Some(source) => self.titles.search(source, text, limit),
+            None => FoundTitles::default(),
+        }
+    }
+
+    fn title_source(&self) -> Option<titles::Source> {
+        match self.provider() {
+            MetadataProvider::Tmdb => Some(titles::Source::Tmdb),
+            MetadataProvider::Cinemeta => Some(titles::Source::Cinemeta),
+            MetadataProvider::CustomCatalog => None,
+        }
+    }
+
+    /// Loads or renews what [`Self::search_titles`] searches, a few requests a
+    /// second. A run that was cut short goes on where it stopped. Ends early
+    /// when the metadata source changes.
+    pub async fn load_titles(&self) -> Result<(), CatalogError> {
+        let generation = self.generation();
+        let wanted = || self.generation() == generation;
+        let now = tmdb::now();
         if let Some(t) = self.active_tmdb() {
-            let r = t.list::<Movie>(phoenix_tmdb::Kind::Movie, query).await;
+            let r = self
+                .titles
+                .load_tmdb(&t, now, titles::Pace::default(), wanted)
+                .await;
+            return self.tmdb_answer(&t, r).unwrap_or(Ok(()));
+        }
+        if self.provider() == MetadataProvider::CustomCatalog {
+            return Ok(());
+        }
+        self.titles
+            .load_cinemeta(
+                &self.http,
+                &self.cooldown,
+                titles::CINEMETA_FEED,
+                now,
+                wanted,
+            )
+            .await
+    }
+
+    /// What the search page adds to the answer of the internet.
+    async fn listed(&self, kind: ContentKind, text: &str) -> Vec<FoundTitle> {
+        let Some(source) = self.title_source() else {
+            return Vec::new();
+        };
+        let (titles, text) = (Arc::clone(&self.titles), text.to_owned());
+        tokio::task::spawn_blocking(move || titles.search(source, &text, LISTED_TAKE).of(kind))
+            .await
+            .unwrap_or_default()
+    }
+
+    /// Asks the metadata source for movies that fit `text`, people's names
+    /// included: at most `take`, best first. For when nothing on this device
+    /// fits.
+    pub async fn find_movies(&self, text: &str, take: usize) -> Result<Vec<Movie>, CatalogError> {
+        self.find(phoenix_tmdb::Kind::Movie, text, take, Self::movies)
+            .await
+    }
+
+    /// The same for series.
+    pub async fn find_shows(
+        &self,
+        text: &str,
+        take: usize,
+    ) -> Result<Vec<ShowSummary>, CatalogError> {
+        self.find(phoenix_tmdb::Kind::Tv, text, take, Self::shows)
+            .await
+    }
+
+    async fn find<T: tmdb::map::FromDetails>(
+        &self,
+        kind: phoenix_tmdb::Kind,
+        text: &str,
+        take: usize,
+        ask_catalog: impl AsyncFn(&Self, &ListQuery) -> Result<Page<T>, CatalogError>,
+    ) -> Result<Vec<T>, CatalogError> {
+        if let Some(t) = self.active_tmdb() {
+            let r = t.find(kind, text, Vec::new(), take).await;
             if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
         }
+        let query = ListQuery {
+            keywords: Some(text.to_owned()),
+            limit: u32::try_from(take).unwrap_or(u32::MAX),
+            ..ListQuery::default()
+        };
+        Ok(ask_catalog(self, &query).await?.items)
+    }
+
+    /// The movie with this TMDB id, for a found title without an IMDb id.
+    pub async fn movie_by_tmdb_id(&self, id: u64) -> Result<Movie, CatalogError> {
+        self.by_tmdb_id(phoenix_tmdb::Kind::Movie, id).await
+    }
+
+    /// The show with this TMDB id, for a found title without an IMDb id.
+    pub async fn show_by_tmdb_id(&self, id: u64) -> Result<ShowSummary, CatalogError> {
+        self.by_tmdb_id(phoenix_tmdb::Kind::Tv, id).await
+    }
+
+    async fn by_tmdb_id<T: tmdb::map::FromDetails>(
+        &self,
+        kind: phoenix_tmdb::Kind,
+        id: u64,
+    ) -> Result<T, CatalogError> {
+        let t = self.active_tmdb().ok_or(CatalogError::NotFound)?;
+        let details = t.details(kind, id).await;
+        self.tmdb_answer(&t, details)
+            .ok_or(CatalogError::Unauthorized)?
+            .and_then(|d| T::from_details(&d).ok_or(CatalogError::NotFound))
+    }
+
+    /// Lets [`Self::load_titles`] wait while a video plays.
+    pub fn pause_titles(&self, paused: bool) {
+        self.titles.pause(paused);
+    }
+
+    /// One page of movies from the configured Stremio catalog.
+    pub async fn movies(&self, query: &ListQuery) -> Result<Page<Movie>, CatalogError> {
+        let mut listed = match search_text(query) {
+            Some(text) => self.listed(ContentKind::Movie, text).await,
+            None => Vec::new(),
+        };
+        if let Some(t) = self.active_tmdb() {
+            let kind = phoenix_tmdb::Kind::Movie;
+            let r = match search_text(query) {
+                Some(text) => t
+                    .find(kind, text, listed, page_size(query))
+                    .await
+                    .map(only_page),
+                None => t.list::<Movie>(kind, query).await,
+            };
+            if let Some(r) = self.tmdb_answer(&t, r) {
+                return r;
+            }
+            listed = Vec::new();
+        }
         let base = self.stremio_base();
         let mut page =
             cinemeta::fetch_movies(&self.http, &self.cache, &self.cooldown, &base, query).await?;
+        let known = page
+            .items
+            .iter()
+            .map(|m| (m.imdb_id.clone(), m.title.clone()));
+        let more = titles::missing(search_text(query), known.collect(), listed);
+        page.items
+            .extend(more.into_iter().filter_map(cinemeta::listed_movie));
         self.settle_listed(page.items.iter_mut());
         Ok(page)
     }
@@ -715,14 +941,35 @@ impl CatalogClient {
 
     /// One page of shows from the configured Stremio catalog.
     pub async fn shows(&self, query: &ListQuery) -> Result<Page<ShowSummary>, CatalogError> {
+        let mut listed = match search_text(query) {
+            Some(text) => self.listed(ContentKind::Show, text).await,
+            None => Vec::new(),
+        };
         if let Some(t) = self.active_tmdb() {
-            let r = t.list::<ShowSummary>(phoenix_tmdb::Kind::Tv, query).await;
+            let kind = phoenix_tmdb::Kind::Tv;
+            let r = match search_text(query) {
+                Some(text) => t
+                    .find(kind, text, listed, page_size(query))
+                    .await
+                    .map(only_page),
+                None => t.list_shows(query).await,
+            };
             if let Some(r) = self.tmdb_answer(&t, r) {
                 return r;
             }
+            listed = Vec::new();
         }
         let base = self.stremio_base();
-        cinemeta::fetch_shows(&self.http, &self.cache, &self.cooldown, &base, query).await
+        let mut page =
+            cinemeta::fetch_shows(&self.http, &self.cache, &self.cooldown, &base, query).await?;
+        let known = page
+            .items
+            .iter()
+            .map(|s| (s.imdb_id.clone(), s.title.clone()));
+        let more = titles::missing(search_text(query), known.collect(), listed);
+        page.items
+            .extend(more.into_iter().filter_map(cinemeta::listed_show));
+        Ok(page)
     }
 
     /// A show with all episodes.
@@ -815,6 +1062,7 @@ impl CatalogClient {
             exclude,
             limit,
             Some(preferences),
+            false,
             cinemeta::meta_to_movie,
         )
         .await
@@ -846,6 +1094,7 @@ impl CatalogClient {
             exclude,
             limit,
             Some(preferences),
+            preferences.hide_anime,
             cinemeta::meta_to_show_summary,
         )
         .await
@@ -866,6 +1115,7 @@ impl CatalogClient {
             exclude,
             limit,
             None,
+            false,
             cinemeta::meta_to_movie,
         )
         .await
@@ -879,24 +1129,40 @@ impl CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
     ) -> Result<Vec<ShowSummary>, CatalogError> {
+        self.similar_shows_from_history_for(imdb_id, exclude, limit, false)
+            .await
+    }
+
+    /// [`Self::similar_shows_from_history`] honoring `hide_anime` before final
+    /// truncation while keeping history privacy (`local_only: true`).
+    pub async fn similar_shows_from_history_for(
+        &self,
+        imdb_id: &str,
+        exclude: &HashSet<String>,
+        limit: usize,
+        hide_anime: bool,
+    ) -> Result<Vec<ShowSummary>, CatalogError> {
         self.similar(
             imdb_id,
             "series",
             exclude,
             limit,
             None,
+            hide_anime,
             cinemeta::meta_to_show_summary,
         )
         .await
     }
 
-    async fn similar<T: Clone + Send + Sync + 'static>(
+    #[allow(clippy::too_many_arguments)]
+    async fn similar<T: cinemeta::DiscoveryEligible + Clone + Send + Sync + 'static>(
         &self,
         imdb_id: &str,
         kind: &'static str,
         exclude: &HashSet<String>,
         limit: usize,
         preferences: Option<&SimilarPreferences>,
+        hide_anime: bool,
         convert: fn(cinemeta::CinemetaMeta) -> Option<T>,
     ) -> Result<Vec<T>, CatalogError>
     where
@@ -919,6 +1185,7 @@ impl CatalogClient {
                 exclude,
                 limit,
                 preferences,
+                hide_anime,
             )
             .await;
             if let Some(r) = self.tmdb_answer(&t, r) {
@@ -934,6 +1201,7 @@ impl CatalogClient {
             pools: self.pools(),
             local_only: preferences.is_none(),
             preferences,
+            hide_anime,
             today: self.clock.today(),
             releases: &self.releases,
         };
@@ -1451,6 +1719,15 @@ impl CatalogClient {
         })
     }
 
+    /// The themes to browse by, by key (TMDB only; empty with Cinemeta).
+    #[must_use]
+    pub fn themes(&self) -> Vec<Theme> {
+        if self.active_tmdb().is_none() {
+            return Vec::new();
+        }
+        tmdb::theme_list()
+    }
+
     /// Genres for a section.
     pub async fn genres(
         &self,
@@ -1469,6 +1746,7 @@ trait PoolsFor<T> {
     fn pools(&self) -> &cinemeta::PoolCache<T>;
 
     /// "More Like This" of this result type on TMDB.
+    #[allow(clippy::too_many_arguments)]
     async fn tmdb_similar(
         t: &Arc<tmdb::TmdbProvider>,
         kind: ContentKind,
@@ -1476,6 +1754,7 @@ trait PoolsFor<T> {
         exclude: &HashSet<String>,
         limit: usize,
         preferences: Option<&SimilarPreferences>,
+        hide_anime: bool,
     ) -> Result<Vec<T>, CatalogError>;
 }
 
@@ -1491,9 +1770,18 @@ impl PoolsFor<Movie> for CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
         preferences: Option<&SimilarPreferences>,
+        _hide_anime: bool,
     ) -> Result<Vec<Movie>, CatalogError> {
-        t.similar(kind, imdb_id, exclude, limit, preferences, &t.movie_pools)
-            .await
+        t.similar_with_hide(
+            kind,
+            imdb_id,
+            exclude,
+            limit,
+            preferences,
+            false,
+            &t.movie_pools,
+        )
+        .await
     }
 }
 
@@ -1509,9 +1797,18 @@ impl PoolsFor<ShowSummary> for CatalogClient {
         exclude: &HashSet<String>,
         limit: usize,
         preferences: Option<&SimilarPreferences>,
+        hide_anime: bool,
     ) -> Result<Vec<ShowSummary>, CatalogError> {
-        t.similar(kind, imdb_id, exclude, limit, preferences, &t.show_pools)
-            .await
+        t.similar_with_hide(
+            kind,
+            imdb_id,
+            exclude,
+            limit,
+            preferences,
+            hide_anime,
+            &t.show_pools,
+        )
+        .await
     }
 }
 
@@ -1594,6 +1891,184 @@ mod provider_tests {
             *b = base.trim_end_matches("/3").to_owned();
         }
         c
+    }
+
+    /// A client with a title list on disk, for TMDB or the Stremio catalog.
+    async fn with_titles(
+        name: &str,
+        token: Option<&str>,
+        file: &str,
+        rows: &str,
+        routes: Vec<(&str, String)>,
+    ) -> (CatalogClient, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("phoenix-find-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("titles")).unwrap();
+        let kept = format!(
+            r#"{{"version":1,"parts":[{{"name":"a","shows":false,"loaded":1,"rows":[{rows}]}}]}}"#
+        );
+        std::fs::write(dir.join("titles").join(file), kept).unwrap();
+        let canned = Arc::new(Canned {
+            routes: routes
+                .into_iter()
+                .map(|(p, b)| (p.to_owned(), 200, b))
+                .collect(),
+            ..Canned::default()
+        });
+        let base = start(canned).await;
+        let c = CatalogClient::build(None, Some(dir.clone()), token, Some(&base)).unwrap();
+        if let Ok(mut b) = c.stremio_base.write() {
+            *b = base.trim_end_matches("/3").to_owned();
+        }
+        (c, dir)
+    }
+
+    fn search_for(text: &str) -> ListQuery {
+        ListQuery {
+            keywords: Some(text.into()),
+            ..ListQuery::default()
+        }
+    }
+
+    fn movie_titles(movies: &[Movie]) -> Vec<&str> {
+        movies.iter().map(|m| m.title.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn a_search_on_tmdb_adds_the_titles_on_the_device() {
+        let details = |id: u32, title: &str| {
+            format!(r#"{{"id":{id},"imdb_id":"tt000000{id}","title":"{title}"}}"#)
+        };
+        let nothing = || r#"{"page":1,"results":[]}"#.to_owned();
+        let one = r#"{"page":1,"results":[{"id":1,"title":"Sintel","vote_count":900}]}"#;
+        let (c, dir) = with_titles(
+            "tmdb",
+            Some("eyJx"),
+            "tmdb.json",
+            r#"{"d":1,"t":"Sintel","f":3.0},{"d":2,"t":"Sintel Returns","f":2.0},{"d":4,"t":"Nothing There","f":1.0}"#,
+            vec![
+                ("/3/search/", nothing()),
+                ("~/3/search/movie query=sintel", one.into()),
+                ("/3/movie/1", details(1, "Sintel")),
+                ("/3/movie/2", details(2, "Sintel Returns")),
+            ],
+        )
+        .await;
+        let page = c.movies(&search_for("sintel")).await.unwrap();
+        assert_eq!(movie_titles(&page.items), ["Sintel", "Sintel Returns"]);
+        assert_eq!(page.next_page, None);
+        // TMDB knows no typos.
+        let page = c.movies(&search_for("sintle retruns")).await.unwrap();
+        assert_eq!(movie_titles(&page.items), ["Sintel Returns"]);
+        assert!(c.find_movies("sintle", 4).await.unwrap().is_empty());
+        assert_eq!(
+            movie_titles(&c.find_movies("sintel", 4).await.unwrap()),
+            ["Sintel"]
+        );
+
+        let found = c.search_titles("sint", 4);
+        assert_eq!(found.movies.len(), 2);
+        let id = found.movies[0].title.tmdb_id.unwrap();
+        assert_eq!(c.movie_by_tmdb_id(id).await.unwrap().imdb_id, "tt0000001");
+        assert!(c.movie_by_tmdb_id(4).await.unwrap_err().is_missing_title());
+
+        // Other titles once the source changes, and no themes.
+        assert!(!c.themes().is_empty());
+        c.set_tmdb_token(None);
+        assert!(c.search_titles("sint", 4).movies.is_empty());
+        assert!(c.themes().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn titles_whose_details_fail_are_an_error_not_an_empty_answer() {
+        let rows =
+            r#"{"page":1,"total_pages":3,"results":[{"id":1,"title":"Sintel","vote_count":900}]}"#;
+        let c = tmdb_and_catalog(vec![
+            ("/3/search/person", 200, r#"{"page":1,"results":[]}"#.into()),
+            ("/3/search/movie", 200, rows.into()),
+            ("/3/discover/movie", 200, rows.into()),
+            ("/3/movie/1", 503, String::new()),
+        ])
+        .await;
+        assert!(c.find_movies("sintel", 4).await.is_err(), "while typing");
+        assert!(
+            c.movies(&search_for("sintel")).await.is_err(),
+            "search page"
+        );
+        assert!(c.movies(&ListQuery::default()).await.is_err(), "browse");
+    }
+
+    #[tokio::test]
+    async fn titles_without_an_imdb_id_are_an_empty_answer() {
+        let rows = r#"{"page":1,"results":[{"id":1,"title":"Sintel"},{"id":2,"title":"Gone"}]}"#;
+        let c = tmdb_and_catalog(vec![
+            ("/3/search/person", 200, r#"{"page":1,"results":[]}"#.into()),
+            ("/3/search/movie", 200, rows.into()),
+            ("/3/movie/1", 200, r#"{"id":1,"title":"Sintel"}"#.into()),
+            ("/3/movie/2", 404, String::new()),
+        ])
+        .await;
+        assert!(c.find_movies("sintel", 4).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_search_on_cinemeta_adds_the_titles_on_the_device() {
+        let metas = r#"{"metas":[{"id":"tt0000001","type":"movie","name":"Sintel"}]}"#;
+        let (c, dir) = with_titles(
+            "cinemeta",
+            None,
+            "cinemeta.json",
+            r#"{"i":"tt0000001","t":"Sintel","f":3.0},{"i":"tt0000002","t":"Sintel Returns","y":2024,"f":2.0},{"i":"tt0000003","t":"Sintem","f":1.0}"#,
+            vec![
+                ("~/catalog/movie search=sintel", metas.into()),
+                ("/catalog/", r#"{"metas":[]}"#.into()),
+            ],
+        )
+        .await;
+        let page = c.movies(&search_for("sintel")).await.unwrap();
+        assert_eq!(movie_titles(&page.items), ["Sintel", "Sintel Returns"]);
+        assert_eq!(page.items[1].year, Some(2024));
+        let typo = c.movies(&search_for("sintle")).await.unwrap();
+        assert_eq!(
+            movie_titles(&typo.items),
+            ["Sintel", "Sintel Returns", "Sintem"]
+        );
+        // A browse page stays as it is.
+        assert!(
+            c.movies(&ListQuery::default())
+                .await
+                .unwrap()
+                .items
+                .is_empty()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_theme_without_titles_of_a_kind_is_an_empty_page() {
+        let c = tmdb_and_catalog(vec![
+            (
+                "~/discover/movie with_keywords=15097",
+                200,
+                r#"{"page":1,"results":[{"id":1,"title":"Jaws"}]}"#.into(),
+            ),
+            (
+                "/3/movie/1",
+                200,
+                r#"{"id":1,"imdb_id":"tt0000001","title":"Jaws"}"#.into(),
+            ),
+        ])
+        .await;
+        let shark = ListQuery {
+            theme: Some("shark".into()),
+            ..ListQuery::default()
+        };
+        assert_eq!(
+            movie_titles(&c.movies(&shark).await.unwrap().items),
+            ["Jaws"]
+        );
+        assert!(c.shows(&shark).await.unwrap().items.is_empty());
     }
 
     fn tmdb_breaking_bad() -> Vec<(&'static str, u16, String)> {

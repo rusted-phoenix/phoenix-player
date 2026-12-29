@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/close_own_route.dart';
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/stream.dart' as stream;
 import '../../../ui/theme/phoenix_glass.dart';
@@ -40,14 +41,14 @@ Future<int?> chooseEpisodeFile(
             itemBuilder: (context, i) => ListTile(
               autofocus: i == 0,
               title: Text(videos[i].path),
-              onTap: () => Navigator.of(context).pop(videos[i].index),
+              onTap: () => closeOwnRoute(context, videos[i].index),
             ),
           ),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: () => closeOwnRoute(context),
           child: Text(context.l10n.cancel),
         ),
       ],

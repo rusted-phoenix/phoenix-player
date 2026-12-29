@@ -5,8 +5,12 @@ import '../../diagnostics/application/error_report.dart';
 
 /// An addon error as shown in Sources: a 404 means the address has no
 /// Stremio manifest (only here; elsewhere a 404 is just a 404).
-String addonErrorText(String reason) =>
-    reason.contains('404 Not Found') ? currentL10n.errorNoManifest : reason;
+String addonErrorText(String reason) => reason.contains('404 Not Found')
+    ? currentL10n.errorNoManifest
+    // Nobody could be reached: the address may be wrong, too.
+    : reason == currentL10n.loadErrorMessage
+        ? currentL10n.errorAddonNoAnswer
+        : reason;
 
 /// What an address is added as in Settings → Sources & addons.
 enum AddonKind {

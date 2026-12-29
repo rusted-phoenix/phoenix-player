@@ -12,9 +12,11 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../../../app/close_own_route.dart';
 import '../../../app/perf_probe.dart';
 import '../../../app/shortcut_keys.dart';
 import '../../../app/smooth_wheel.dart';
+import '../application/canvas_tap_controller.dart';
 import '../../../src/rust/api/accounts.dart' as accounts;
 import '../../../src/rust/api/cast.dart' as cast_api;
 import '../../../src/rust/api/catalog.dart' as catalog;
@@ -56,6 +58,7 @@ import '../application/player_timing.dart';
 import '../application/resume_point.dart';
 import '../application/series_tracks.dart';
 import '../application/player_volume.dart';
+import '../application/save_on_leave.dart';
 import '../application/volume_keys.dart';
 import '../application/source_fallback.dart';
 import '../application/stall_monitor.dart';
@@ -74,6 +77,7 @@ import 'downloaded_parts.dart';
 import '../../../l10n/l10n.dart';
 import '../../diagnostics/application/error_report.dart';
 import '../../diagnostics/presentation/phoenix_error_text.dart';
+import '../../search/application/title_list.dart';
 
 /// What to play, along with optional resume, persistence, custom torrent file
 /// index, and next-episode queue metadata.
@@ -260,10 +264,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   final _tvPlayNode = FocusNode(debugLabel: 'tv-player-play');
   final _tvTracksNode = FocusNode(debugLabel: 'tv-player-tracks');
   Timer? _osdTimer;
-  Timer? _singleTapTimer;
   StreamSubscription<Duration>? _durationSub;
   StreamSubscription<bool>? _completedSub;
   StreamSubscription<bool>? _playingSub;
+  StreamSubscription<bool>? _bufferingSub;
+  final _waiting = ValueNotifier(false);
   StreamSubscription<PlayerLog>? _logSub;
   StreamSubscription<Tracks>? _tracksSub;
   StreamSubscription<Track>? _trackSub;
@@ -278,11 +283,19 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   ListenerId? _windowListenerId;
 
   final ResumePoint _resume = ResumePoint();
+  VideoEndCheck _ends = VideoEndCheck();
+  GaveUpCheck _gaveUp = GaveUpCheck();
+  MpvTrackFacts? _tracksToRestore;
   final _scrobbles = ScrobbleTracker(); // Trakt scrobbles of the current item
   bool _disposed = false;
   bool _closing = false;
   bool _streamFinalized = false;
   bool _keepCacheAfterPlayback = false;
+
+  /// Read once: the last save runs in [dispose], where `ref` can't be used.
+  late final ContinueWatchingNotifier _progressSaves;
+  late final SaveOnLeave _saveOnLeave;
+  late final LibraryNotifier _library;
   bool _downloadNextEpisode = true;
   String _preferredLanguage = 'English';
   String? _defaultSubtitleLanguage;
@@ -312,6 +325,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _controlsVisible = true;
   /// Where the last double tap landed (touch: left / right third seeks).
   double _doubleTapX = 0;
+  final _canvasTap = DesktopCanvasTapController();
   bool _isFullScreen = false;
   final _mini = MiniPlayerWindow();
   bool _enteredFullScreenHere = false;
@@ -515,7 +529,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     // The wheel sets the volume one step per notch here: keep notches raw.
     SmoothWheel.suspend();
     _openPlayers.add(this);
+    pauseTitleList(true);
     activePlayerSubtitleDropHandler = _subtitleDropCallback;
+    _progressSaves = ref.read(continueWatchingProvider.notifier);
+    _saveOnLeave = SaveOnLeave(_persistProgress);
+    _library = ref.read(libraryProvider.notifier);
     final settings = ref.read(settingsProvider);
     _keepCacheAfterPlayback = keepsDownloadedFiles(settings);
     _downloadNextEpisode = downloadsNextEpisode(settings);
@@ -538,6 +556,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       try {
         _windowListenerId = WindowManager.instance.addListener((event) {
           if (event is WindowEnteredFullScreenEvent || event is WindowExitedFullScreenEvent) {
+            _canvasTap.cancel();
             final fs = isDesktopFullScreen();
             if (mounted && fs != _isFullScreen) {
               setState(() => _isFullScreen = fs);
@@ -555,10 +574,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (playing) {
         _scheduleHideControls();
       } else if (mounted) {
+        unawaited(_checkWaiting());
         _hideControlsTimer?.cancel();
         setState(() => _controlsVisible = true);
       }
     });
+    _bufferingSub = _player.stream.buffering.listen((_) => unawaited(_checkWaiting()));
     _tracksSub = _player.stream.tracks.listen((_) => unawaited(_refreshTrackFacts()));
     // Volume boost up to 200 % (mpv's own ceiling is 130 %); set once, before
     // any volume change (media_kit runs both after the player is ready, in order).
@@ -639,6 +660,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _chosenFileIndex = null;
     _lastSavedProgress = null;
     _resume.open(null);
+    _ends = VideoEndCheck();
+    _gaveUp = GaveUpCheck();
+    _tracksToRestore = null;
     _stall.reset();
     _stallReason = null;
     _recovery.reset();
@@ -898,6 +922,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       return;
     }
     final cur = _active;
+    _canvasTap.cancel();
     _triedSources.add(sourceKey(cur.source));
     final pos = _localPosition.inSeconds;
     final resume = pos >= kMinResumeSecs ? pos : cur.resumePositionSecs;
@@ -1395,6 +1420,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _toggleMini() {
     if (_closing || !isDesktopHost) return;
+    _canvasTap.cancel();
     if (_mini.showing) {
       _mini.leave();
     } else {
@@ -1410,6 +1436,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _toggleFullScreen() {
     if (!isDesktopHost) return;
+    _canvasTap.cancel();
     if (_mini.showing) return _toggleMini();
     final target = !_isFullScreen;
     setDesktopFullScreen(target);
@@ -1422,6 +1449,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Future<void> _openCastPicker() async {
     final info = _info;
     if (info == null) return;
+    _canvasTap.cancel();
     _hideControlsTimer?.cancel();
     final picked = await showCastPickerDialog(context);
     if (picked != null && !_disposed && mounted) {
@@ -1731,6 +1759,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         break;
       case ResumeCheck.resumed:
         unawaited(pauseAtEnd(_player, true));
+        final tracks = _tracksToRestore;
+        _tracksToRestore = null;
+        if (tracks != null) {
+          unawaited(reselectTracks(_player, tracks, title: _lastSubTrack?.title, language: _activeOnlineSubLang));
+        }
         _showOsd(currentL10n.osdResumedAt(formatTimestamp(at.inSeconds)));
       case ResumeCheck.startOver:
         unawaited(_startOver());
@@ -1837,26 +1870,64 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       final dur = _player.state.duration.inMilliseconds;
       pct = dur > 0 ? (_localPosition.inMilliseconds / dur * 100).clamp(0.0, 100.0) : 0.0;
     }
-    unawaited(
-      accounts
-          .traktScrobble(
-            action: action,
-            imdbId: imdb,
-            season: req.season,
-            episode: req.episode,
-            progress: pct,
-          )
-          .catchError((Object e) => debugPrint('trakt scrobble failed')),
-    );
+    try {
+      accounts.traktScrobble(
+        action: action,
+        imdbId: imdb,
+        season: req.season,
+        episode: req.episode,
+        progress: pct,
+      );
+    } catch (_) {
+      debugPrint('trakt scrobble failed');
+    }
   }
 
   void _onCompleted(bool completed) {
     if (_disposed || _closing) return;
     if (completed && !_resume.trusted) return;
+    final end = completed ? _checkEnd() : null;
+    if (end != null && end != VideoEnd.playedOut) {
+      unawaited(_waitForTheRest(play: end == VideoEnd.brokeOff));
+      return;
+    }
     if (completed != _playbackEnded && mounted) setState(() => _playbackEnded = completed);
     if (!completed) return;
     _scrobble(_scrobbles.completed(), progress: 100);
     unawaited(_persistProgress(forceCompleted: true));
+  }
+
+  VideoEnd _checkEnd() {
+    var complete = false;
+    try {
+      final progress = stream.streamProgress(id: _info!.id);
+      complete = progress.size > 0 && progress.downloaded >= progress.size;
+    } catch (_) {}
+    return _ends.check(
+      positionSecs: _player.state.position.inSeconds,
+      durationSecs: _player.state.duration.inSeconds,
+      complete: complete,
+    );
+  }
+
+  /// The stream broke off midway: opens the file again where it stopped. It waits there,
+  /// with the offer to switch source, and goes on when somebody has the rest.
+  Future<void> _waitForTheRest({required bool play}) async {
+    final info = _info;
+    if (info == null) return;
+    if (_mediaTracksReady) _tracksToRestore = _trackFacts;
+    await openToResume(_player, info.url, _resume.open(_player.state.position.inSeconds), play: play);
+  }
+
+  /// The player gives up on a file nobody has the beginning of, after some minutes. Opens it
+  /// again when there is something to read: the user may have chosen to keep waiting.
+  Future<void> _openGivenUp(StreamInfo info, int downloaded) async {
+    final mpv = _player.platform;
+    if (mpv is! NativePlayer) return;
+    final idle = await mpv.getProperty('idle-active') == 'yes';
+    if (_disposed || _closing || _castSession != null || !identical(info, _info)) return;
+    if (!_gaveUp.openAgain(idle: idle, downloaded: downloaded)) return;
+    await openToResume(_player, info.url, _resume.open(_resume.openedAt.inSeconds), play: _player.state.playing);
   }
 
   /// Looks up the episode after [req] (show's episode list + that episode's addon
@@ -2149,9 +2220,16 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (next != null && !listEquals(next, _piecesNotifier.value)) _piecesNotifier.value = next;
   }
 
+  Future<void> _checkWaiting() async {
+    if (_disposed) return;
+    final waiting = await waitsForData(_player);
+    if (!_disposed) _waiting.value = waiting;
+  }
+
   void _refresh() {
     final id = _info?.id;
     if (id == null || _disposed || _closing) return;
+    unawaited(_checkWaiting());
     final cast = _castSession;
     // The decoder may still have been opening at track-selection time.
     if (cast == null && _boost != DialogueBoost.off) unawaited(_dialogue?.refresh(_boost));
@@ -2208,7 +2286,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         downloaded: progress.downloaded,
         size: progress.size,
         peersLive: progress.peersLive,
-        waiting: state.buffering || state.duration == Duration.zero,
+        waiting: _waiting.value || state.duration == Duration.zero,
         // Checking existing data, or paused on purpose, isn't a stall.
         blocked: _killSwitchTripped ||
             progress.state == 'initializing' ||
@@ -2218,10 +2296,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if ((reason != _stallReason || reason != null) && mounted) {
         setState(() => _stallReason = reason);
       }
-      _tendBackup(playing: state.playing && !state.buffering && state.duration > Duration.zero);
+      if (_mediaOpened && state.duration == Duration.zero) unawaited(_openGivenUp(_info!, progress.downloaded));
+      _tendBackup(playing: state.playing && !_waiting.value && state.duration > Duration.zero);
     }
     _tendPriority(
-      waiting: _player.state.buffering || _player.state.duration == Duration.zero,
+      waiting: _waiting.value || _player.state.duration == Duration.zero,
       allowed: _castSession == null,
     );
     final next = _nextRequest;
@@ -2266,7 +2345,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       final st = _player.state;
       _completion.onPositionSample(
         positionSecs: st.position.inSeconds,
-        playing: st.playing && !st.buffering && st.duration > Duration.zero,
+        playing: st.playing && !_waiting.value && st.duration > Duration.zero,
       );
     }
     if (_ticks % 5 == 0) {
@@ -2299,7 +2378,6 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       forceCompleted: forceCompleted,
     );
     if (snapshot == null) return;
-    final continueWatching = ref.read(continueWatchingProvider.notifier);
     try {
       final result = await persistPlaybackProgress(
         snapshot: snapshot,
@@ -2312,9 +2390,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   durationSecs: BigInt.from(durationSecs),
                 )
             : null,
-        saveProgress: continueWatching.save,
+        saveProgress: _progressSaves.save,
       );
-      if (!result.saved || _disposed || !mounted) return;
+      if (!result.saved) return;
       if (snapshot.request == _active) _lastSavedProgress = snapshot.signature;
       final item = snapshot.item;
       // Past 90 % the store marks the title / episode watched: reload the
@@ -2322,7 +2400,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if ((item.positionSecs / item.durationSecs >= 0.90 && _libraryReloadedFor != item.key) ||
           result.recordedCompletion) {
         _libraryReloadedFor = item.key;
-        final library = ref.read(libraryProvider.notifier)..reload();
+        final library = _library..reload();
         // An episode played to the end may finish the whole show.
         if (snapshot.request.season != null) unawaited(library.syncShowWatched(item.media.imdbId));
       }
@@ -2335,6 +2413,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   /// exits fullscreen, and closes the player.
   Future<void> _closePlayer() async {
     if (_closing) return;
+    _canvasTap.cancel();
     _mini.leave(closing: true);
     if (_lastPlaybackWasExternal) {
       try {
@@ -2378,33 +2457,30 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     if (mounted) {
       ref.invalidate(cachedTorrentHashesProvider);
       ref.invalidate(cacheStatsProvider);
-      Navigator.of(context).pop();
+      closeOwnRoute(context);
     }
   }
 
   void _handleCanvasTap() {
     if (_drawerOpen) {
+      _canvasTap.cancel();
       setState(() => _drawerOpen = false);
       _scheduleHideControls();
       _focusNode.requestFocus();
       return;
     }
-    if (_singleTapTimer != null) {
-      // Second tap within 240ms -> double-click fullscreen without pausing!
-      _singleTapTimer!.cancel();
-      _singleTapTimer = null;
-      _toggleFullScreen();
-      _focusNode.requestFocus();
-      return;
-    }
-    _singleTapTimer = Timer(const Duration(milliseconds: 240), () {
-      _singleTapTimer = null;
-      if (!_disposed && !_closing) {
+    _canvasTap.handleTap(
+      canCommit: () => mounted && !_disposed && !_closing && !_drawerOpen && (ModalRoute.isCurrentOf(context) ?? true),
+      onSingleTap: () {
         unawaited(_player.playOrPause());
         _showControls();
         _focusNode.requestFocus();
-      }
-    });
+      },
+      onDoubleTap: () {
+        _toggleFullScreen();
+        _focusNode.requestFocus();
+      },
+    );
   }
 
   /// Phones: a tap shows / hides the controls (there is no hover), it never
@@ -2799,10 +2875,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       }
     }
     if (seekSecs != null) {
+      _canvasTap.cancel();
       _seekRelative(seekSecs);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.space) {
+      _canvasTap.cancel();
       unawaited(_player.playOrPause());
       _showOsd(_player.state.playing ? currentL10n.osdPaused : currentL10n.osdPlaying);
       _showControls();
@@ -2871,6 +2949,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         return KeyEventResult.handled;
       }
       if (_drawerOpen) {
+        _canvasTap.cancel();
         setState(() => _drawerOpen = false);
         _scheduleHideControls();
         return KeyEventResult.handled;
@@ -2903,11 +2982,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _mini.leave(closing: true);
     SmoothWheel.resume();
     _openPlayers.remove(this);
+    pauseTitleList(_openPlayers.isNotEmpty);
+    _saveOnLeave.dispose();
     _keepAwake.set(false);
     if (identical(activePlayerSubtitleDropHandler, _subtitleDropCallback)) {
       activePlayerSubtitleDropHandler = null;
     }
-    // Save progress BEFORE setting _disposed (never read Riverpod ref after super/unmount).
+    // Save progress BEFORE setting _disposed. `ref` is of no use here any more: it throws.
     if (!_closing) {
       _leaveScrobble();
       unawaited(_persistProgress());
@@ -2928,10 +3009,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _tvTracksNode.dispose();
     _hideControlsTimer?.cancel();
     _osdTimer?.cancel();
-    _singleTapTimer?.cancel();
+    _canvasTap.dispose();
     _durationSub?.cancel();
     _completedSub?.cancel();
     _playingSub?.cancel();
+    _bufferingSub?.cancel();
     _logSub?.cancel();
     _tracksSub?.cancel();
     _trackSub?.cancel();
@@ -2971,6 +3053,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _progressNotifier.dispose();
     _statsNotifier.dispose();
     _piecesNotifier.dispose();
+    _waiting.dispose();
     super.dispose();
   }
 
@@ -3057,11 +3140,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
               // Buffering spinner when stream is active and mpv is waiting on pieces
               if (_info != null && _error == null)
-                StreamBuilder<bool>(
-                  stream: _player.stream.buffering,
-                  initialData: _player.state.buffering,
-                  builder: (_, snap) {
-                    if (snap.data != true) return const SizedBox.shrink();
+                ValueListenableBuilder<bool>(
+                  valueListenable: _waiting,
+                  builder: (_, waiting, _) {
+                    if (!waiting) return const SizedBox.shrink();
                     return const Center(
                       child: SizedBox(
                         width: 40,
@@ -3097,10 +3179,9 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
               // Stalled stream: offer the next-best torrent for the same title/episode
               if (_stallReason != null && !_killSwitchTripped && _castSession == null)
-                Positioned(
-                  left: 24 + MediaQuery.viewPaddingOf(context).left,
-                  bottom: (showChrome ? _chromeHeight : 28) + MediaQuery.viewPaddingOf(context).bottom,
-                  child: _StallCard(
+                PlayerCorner(
+                  bottom: showChrome ? _chromeHeight : 28,
+                  child: StallCard(
                     reason: _stallReason!,
                     opening: _info == null,
                     failed: _error != null,
@@ -3408,6 +3489,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                           unawaited(_player.setVolume(v));
                         },
                         onToggleSubtitlesDrawer: () {
+                          _canvasTap.cancel();
                           setState(() => _drawerOpen = !_drawerOpen);
                           if (_drawerOpen) {
                             _hideControlsTimer?.cancel();
@@ -3433,10 +3515,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   hasNext &&
                   !_drawerOpen &&
                   _castSession == null)
-                Positioned(
-                  right: 24 + MediaQuery.viewPaddingOf(context).right,
-                  bottom: (showChrome ? _chromeHeight : 28) + MediaQuery.viewPaddingOf(context).bottom,
-                  child: _UpNextCard(
+                PlayerCorner(
+                  right: true,
+                  bottom: showChrome ? _chromeHeight : 28,
+                  child: UpNextCard(
                     title: nextReq.title,
                     downloadedPct: _preloadedNextInfo == null ? null : _nextDownloadedPct,
                     onPlayNow: () => unawaited(_playNextEpisode()),
@@ -3485,6 +3567,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                     onChangeSubScale: _setSubScale,
                     onChangeVolume: (v) => _setVolume(v, showControls: false),
                     onClose: () {
+                      _canvasTap.cancel();
                       setState(() => _drawerOpen = false);
                       _scheduleHideControls();
                       _focusNode.requestFocus();
@@ -4111,22 +4194,7 @@ class _AudioSubtitlePanelState extends State<_AudioSubtitlePanel> {
           // Header + tabs
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 8, 8),
-            child: Row(
-              children: [
-                _PanelTab(label: context.l10n.settingsSubtitles, active: _tab == 0, onTap: () => setState(() => _tab = 0)),
-                const SizedBox(width: 6),
-                _PanelTab(label: context.l10n.audio, active: _tab == 1, onTap: () => setState(() => _tab = 1)),
-                const SizedBox(width: 6),
-                _PanelTab(label: context.l10n.sync, active: _tab == 2, onTap: () => setState(() => _tab = 2)),
-                const Spacer(),
-                PhoenixIconButton(
-                  size: 34,
-                  icon: Icons.close_rounded,
-                  tooltip: context.l10n.close,
-                  onTap: widget.onClose,
-                ),
-              ],
-            ),
+            child: PanelTabs(selected: _tab, onSelect: (i) => setState(() => _tab = i), onClose: widget.onClose),
           ),
           const Divider(height: 1, color: PhoenixColors.borderSubtle),
           Expanded(
@@ -4696,6 +4764,36 @@ class _SmallActionChip extends StatelessWidget {
   }
 }
 
+/// The tabs of the Audio & subtitles panel and its Close button (public for its layout test).
+@visibleForTesting
+class PanelTabs extends StatelessWidget {
+  const PanelTabs({super.key, required this.selected, required this.onSelect, required this.onClose});
+
+  final int selected;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return Row(
+      children: [
+        Expanded(
+          child: Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            children: [
+              for (final (i, label) in [l.settingsSubtitles, l.audio, l.sync].indexed)
+                _PanelTab(label: label, active: i == selected, onTap: () => onSelect(i)),
+            ],
+          ),
+        ),
+        PhoenixIconButton(size: 34, icon: Icons.close_rounded, tooltip: l.close, onTap: onClose),
+      ],
+    );
+  }
+}
+
 class _PanelTab extends StatelessWidget {
   const _PanelTab({required this.label, required this.active, required this.onTap});
 
@@ -4804,7 +4902,7 @@ class _TrackOptionRow extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: selected ? Colors.white : PhoenixColors.textPrimary,
@@ -4910,9 +5008,36 @@ class _PlayerNotice extends StatelessWidget {
   }
 }
 
-/// "This torrent is stuck" card with the next-best source.
-class _StallCard extends StatelessWidget {
-  const _StallCard({
+/// Puts a card into a lower corner of the player's stage (public for the cards' layout test).
+@visibleForTesting
+class PlayerCorner extends StatelessWidget {
+  const PlayerCorner({super.key, this.right = false, required this.bottom, required this.child});
+
+  /// The right corner instead of the left one.
+  final bool right;
+
+  /// Room below the card.
+  final double bottom;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final view = MediaQuery.viewPaddingOf(context);
+    return Positioned(
+      left: 24 + view.left,
+      right: 24 + view.right,
+      bottom: bottom + view.bottom,
+      // A screen narrower than the card makes the card narrower.
+      child: Align(alignment: right ? Alignment.bottomRight : Alignment.bottomLeft, child: child),
+    );
+  }
+}
+
+/// "This torrent is stuck" card with the next-best source (public for its layout test).
+@visibleForTesting
+class StallCard extends StatelessWidget {
+  const StallCard({
+    super.key,
     required this.reason,
     required this.opening,
     required this.failed,
@@ -5000,14 +5125,17 @@ class _StallCard extends StatelessWidget {
                     BackupState.opening || BackupState.warming => l.backupPreparing(altLabel),
                     BackupState.idle => l.tryAnotherSource(altLabel),
                   },
-            maxLines: 2,
+            maxLines: 6,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(color: Colors.white, fontSize: PhoenixType.body, height: 1.35),
           ),
           const SizedBox(height: 12),
-          Row(
+          // Two buttons that don't fit side by side go below each other.
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              if (alt != null) ...[
+              if (alt != null)
                 FilledButton.icon(
                   onPressed: switching ? null : () => onSwitch(alt),
                   icon: switching
@@ -5019,8 +5147,6 @@ class _StallCard extends StatelessWidget {
                   label: Text(switching ? l.switchingWhenReady : l.switchSource),
                   style: phoenixAccentButtonStyle(height: 34),
                 ),
-                const SizedBox(width: 8),
-              ],
               TextButton(
                 onPressed: onDismiss,
                 style: phoenixTextButtonStyle(height: 34),
@@ -5034,8 +5160,11 @@ class _StallCard extends StatelessWidget {
   }
 }
 
-class _UpNextCard extends StatelessWidget {
-  const _UpNextCard({
+/// The next episode at the end of one (public for its layout test).
+@visibleForTesting
+class UpNextCard extends StatelessWidget {
+  const UpNextCard({
+    super.key,
     required this.title,
     required this.downloadedPct,
     required this.onPlayNow,
@@ -5104,7 +5233,9 @@ class _UpNextCard extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 12),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
             children: [
               FilledButton.icon(
                 onPressed: onPlayNow,
@@ -5112,7 +5243,6 @@ class _UpNextCard extends StatelessWidget {
                 label: Text(context.l10n.playNext),
                 style: phoenixAccentButtonStyle(height: 34),
               ),
-              const SizedBox(width: 8),
               TextButton(
                 onPressed: onDismiss,
                 style: phoenixTextButtonStyle(height: 34),
@@ -5380,29 +5510,14 @@ class CastRemoteOverlay extends StatelessWidget {
               style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small, height: 1.4),
             ),
           ],
-          // Short screens: the position and the download side by side.
-          Padding(
-            padding: EdgeInsets.only(top: compact ? 10 : 12),
-            child: Wrap(
-              direction: compact ? Axis.horizontal : Axis.vertical,
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: compact ? 8 : 12,
-              runSpacing: 8,
-              children: [
-                ?_syncedPill(context, isExternal),
-                ValueListenableBuilder<StreamProgress?>(
-                  valueListenable: progressListenable,
-                  builder: (_, progress, _) =>
-                      progress == null ? const SizedBox.shrink() : _ProgressBadge(progress: progress, margin: false),
-                ),
-              ],
-            ),
-          ),
+          Padding(padding: EdgeInsets.only(top: compact ? 10 : 12), child: _pills(context, isExternal, compact: compact)),
           SizedBox(height: compact ? 14 : 22),
           if (!isExternal)
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 14,
+              runSpacing: 10,
               children: [
                 PhoenixIconButton(
                   icon: Icons.replay_30_rounded,
@@ -5410,20 +5525,17 @@ class CastRemoteOverlay extends StatelessWidget {
                   tooltip: context.l10n.back30s,
                   onTap: () => onSeekRelative(-30),
                 ),
-                const SizedBox(width: 14),
                 PhoenixGoldButton(
                   label: session.playing ? context.l10n.pause : context.l10n.resume,
                   icon: session.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
                   onPressed: onTogglePlayPause,
                 ),
-                const SizedBox(width: 14),
                 PhoenixIconButton(
                   icon: Icons.forward_30_rounded,
                   iconSize: 24,
                   tooltip: context.l10n.forward30s,
                   onTap: () => onSeekRelative(30),
                 ),
-                const SizedBox(width: 14),
                 PhoenixIconButton(
                   icon: Icons.subtitles_outlined,
                   iconSize: 22,
@@ -5442,6 +5554,27 @@ class CastRemoteOverlay extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// The position and the download: below each other, side by side on short screens.
+  Widget _pills(BuildContext context, bool isExternal, {required bool compact}) {
+    final pills = [
+      ?_syncedPill(context, isExternal),
+      ValueListenableBuilder<StreamProgress?>(
+        valueListenable: progressListenable,
+        builder: (_, progress, _) =>
+            progress == null ? const SizedBox.shrink() : _ProgressBadge(progress: progress, margin: false),
+      ),
+    ];
+    return compact
+        ? Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: pills,
+          )
+        : Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: pills);
   }
 
   /// Where the TV has got to, once it reports the film's length (or an external
@@ -5474,8 +5607,6 @@ class CastRemoteOverlay extends StatelessWidget {
                       ? '${formatTimestamp(session.positionSecs ?? 0)} / '
                           '${formatTimestamp(session.durationSecs!)}  ·  ${context.l10n.continueWatchingSynced}'
                       : '${formatTimestamp(session.positionSecs!)}  ·  ${context.l10n.continueWatchingSynced}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: PhoenixColors.textPrimary,
                     fontSize: PhoenixType.caption,

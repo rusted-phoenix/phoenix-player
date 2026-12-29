@@ -9,6 +9,9 @@ import android.media.AudioManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.net.wifi.WifiManager
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLExt
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
@@ -125,6 +128,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "isEmulator" -> result.success(isEmulator())
                     "isTv" -> result.success(isTv())
+                    "smoothsScreen" -> result.success(smoothsScreen())
                     "isKeyboardShown" -> result.success(isKeyboardShown())
                     "videoDecoders" -> result.success(videoDecoders())
                     else -> result.notImplemented()
@@ -260,6 +264,36 @@ class MainActivity : FlutterActivity() {
         } catch (_: RuntimeException) {
         }
         super.onPause()
+    }
+
+    /**
+     * Whether OpenGL can draw straight onto the screen with smooth edges (four samples a
+     * pixel), asked for the way Impeller asks. Where it can't, as in the emulator, Impeller
+     * takes a screen without. True when the device gives no answer.
+     */
+    private fun smoothsScreen(): Boolean {
+        val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+        val version = IntArray(2)
+        // Impeller (and Android itself) has this display open already: opening it again
+        // changes nothing, and closing it would take it from them.
+        if (!EGL14.eglInitialize(display, version, 0, version, 1)) return true
+        return intArrayOf(EGLExt.EGL_OPENGL_ES3_BIT_KHR, EGL14.EGL_OPENGL_ES2_BIT).any { api ->
+            val wanted = intArrayOf(
+                EGL14.EGL_RENDERABLE_TYPE, api,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL14.EGL_RED_SIZE, 8,
+                EGL14.EGL_GREEN_SIZE, 8,
+                EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_ALPHA_SIZE, 8,
+                EGL14.EGL_DEPTH_SIZE, 24,
+                EGL14.EGL_STENCIL_SIZE, 8,
+                EGL14.EGL_SAMPLE_BUFFERS, 1,
+                EGL14.EGL_SAMPLES, 4,
+                EGL14.EGL_NONE,
+            )
+            val found = IntArray(1)
+            EGL14.eglChooseConfig(display, wanted, 0, arrayOfNulls<EGLConfig>(1), 0, 1, found, 0) && found[0] > 0
+        }
     }
 
     /** Android TV / Google TV (leanback) box, stick or TV set: drives the remote-control UI. */

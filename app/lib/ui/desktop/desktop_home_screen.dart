@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/details/application/show_route.dart';
@@ -170,9 +172,9 @@ void resumeWatchProgress(
         ? ' · S${p.season!.toString().padLeft(2, '0')}E${p.episode!.toString().padLeft(2, '0')}'
         : '';
     final quality = (p.sourceLabel ?? '').split(' · ').first;
-    context.push(
-      '/player',
-      extra: PlayRequest(
+    openPlayer(
+      GoRouter.of(context),
+      PlayRequest(
         title: '${p.media.title}$epCode',
         source: SourceItem(
           magnet: magnet,
@@ -230,7 +232,7 @@ class _HomeForYouMoviesSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final hasHistory = ref.watch(hasTasteHistoryProvider);
     if (!hasHistory) return const SizedBox.shrink();
-    final forYouMovies = ref.watch(recommendedMoviesProvider);
+    final forYouMovies = ref.watch(shownMoviePicksProvider);
     final library = ref.watch(libraryProvider);
     return _asyncRailSlot(
       value: forYouMovies,
@@ -301,7 +303,7 @@ class _HomeForYouShowsSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final hasHistory = ref.watch(hasTasteHistoryProvider);
     if (!hasHistory) return const SizedBox.shrink();
-    final forYouShows = ref.watch(recommendedShowsProvider);
+    final forYouShows = ref.watch(shownShowPicksProvider);
     final library = ref.watch(libraryProvider);
     return _asyncRailSlot(
       value: forYouShows,
@@ -347,7 +349,7 @@ class _HomeHiddenGemsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!ref.watch(usesTmdbProvider)) return const SizedBox.shrink();
-    final d = ref.watch(hiddenGemsProvider).value;
+    final d = ref.watch(shownHiddenGemsProvider).value;
     if (d == null || d.isEmpty) return const SizedBox.shrink();
     final l = context.l10n;
     final hasPersonal = d.any((g) => g.reasonKind != null);
@@ -395,6 +397,7 @@ class _HomeRediscoverSection extends ConsumerWidget {
         itemBuilder: (context, i) {
           final e = entries[i];
           return DesktopMediaCard(
+            id: (e.isMovie ? 'movie' : 'show', e.id),
             title: e.title,
             subtitle: rediscoverSavedLabel(context.l10n, e.stored.addedAt),
             poster: e.poster,
@@ -419,7 +422,7 @@ class _HomeNewEpisodesSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final items = ref.watch(newEpisodesProvider).value ?? const [];
+    final items = ref.watch(shownNewEpisodesProvider).value ?? const [];
     if (items.isEmpty) return const SizedBox.shrink();
     final library = ref.watch(libraryProvider);
     final notifier = ref.read(libraryProvider.notifier);
@@ -433,6 +436,7 @@ class _HomeNewEpisodesSection extends ConsumerWidget {
           final item = items[i];
           final show = item.show_;
           return DesktopMediaCard(
+            id: ('new-episode', show.imdbId, item.season, item.episode),
             title: show.title,
             subtitle: newEpisodeLabel(context.l10n, item),
             subtitleTooltip: item.premiere ? null : item.episodeTitle,
@@ -1057,6 +1061,7 @@ class _HorizontalMovieRowState extends State<_HorizontalMovieRow> {
               final card = SizedBox(
                 width: 166,
                 child: DesktopMediaCard(
+                  id: ('movie', m.imdbId),
                   title: m.title,
                   subtitle: custom != null && i < custom.length
                       ? custom[i]
@@ -1230,6 +1235,7 @@ class _TopTenRowState extends State<_TopTenRow> {
               return _RankedPoster(
                 rank: i + 1,
                 child: DesktopMediaCard(
+                  id: ('movie', m.imdbId),
                   title: m.title,
                   subtitle: m.year?.toString() ?? '',
                   poster: m.poster,
@@ -1519,11 +1525,12 @@ class _HorizontalShowRowState extends State<_HorizontalShowRow> {
                   ? custom[i]
                   : [
                       if (s.year != null) '${s.year}',
-                      context.l10n.seasonCount(s.numSeasons),
+                      if (s.numSeasons > 0) context.l10n.seasonCount(s.numSeasons),
                     ].join(' · ');
               final card = SizedBox(
                 width: 166,
                 child: DesktopMediaCard(
+                  id: ('show', s.imdbId),
                   title: s.title,
                   subtitle: sub,
                   subtitleTooltip: widget.subtitleTooltips?.elementAtOrNull(i),
@@ -1618,11 +1625,14 @@ class _ContinueWatchingRow extends StatelessWidget {
             separatorBuilder: (_, _) => const SizedBox(width: 16),
             itemBuilder: (_, i) {
               final p = items[i];
-              return _ContinueWatchingCard(
-                item: p,
-                onTap: () => onResume(p),
-                onOpenDetails: () => onOpenDetails(p),
-                onDismiss: () => onDismiss(p),
+              return ClickTarget(
+                p.key,
+                child: _ContinueWatchingCard(
+                  item: p,
+                  onTap: () => onResume(p),
+                  onOpenDetails: () => onOpenDetails(p),
+                  onDismiss: () => onDismiss(p),
+                ),
               );
             },
           ),

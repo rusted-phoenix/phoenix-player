@@ -1,7 +1,7 @@
 //! Local persistent storage (settings, favorites, watched, resume progress)
 //! and torrent cache inspection/cleanup exposed to Flutter.
 
-use super::accounts::{push_episodes_in_background, push_toggle_in_background, TraktList};
+use super::accounts::{push_episodes_in_background, push_toggle_in_background, Telling, TraktList};
 use super::app::{apply_sources_settings, compute_rate_limits, run, sharing_on, state};
 use super::discover::now_unix;
 use super::types::{CacheStatsItem, StoredMediaItem, StoredSettingsItem, WatchProgressItem};
@@ -130,15 +130,18 @@ pub fn list_favorites() -> Result<Vec<StoredMediaItem>> {
     Ok(stored_items(favorites, &st.catalog.releases()))
 }
 
-/// Toggles a favorite entry; returns `true` if now favorited.
+/// Makes a title a favorite or takes it off the list, and tells Trakt when that
+/// changed anything: a sync may have done the same a moment before.
 #[flutter_rust_bridge::frb(sync)]
-pub fn toggle_favorite(item: StoredMediaItem) -> Result<bool> {
+pub fn set_favorite(item: StoredMediaItem, favorite: bool) -> Result<()> {
     let st = state()?;
     let mut media: StoredMedia = item.into();
     settle(&mut media, &st.catalog.releases());
-    let added = st.store.toggle_favorite(media.clone())?;
-    push_toggle_in_background(media, TraktList::Watchlist, added);
-    Ok(added)
+    let telling = Telling::of_title(&media.imdb_id, TraktList::Watchlist);
+    if st.store.set_favorite(media.clone(), favorite)? {
+        push_toggle_in_background(telling, media, TraktList::Watchlist, favorite);
+    }
+    Ok(())
 }
 
 /// Returns all watched movies & shows, newest first.
@@ -149,15 +152,18 @@ pub fn list_watched() -> Result<Vec<StoredMediaItem>> {
     Ok(stored_items(watched, &st.catalog.releases()))
 }
 
-/// Toggles a watched entry; returns `true` if now watched.
+/// Marks a title watched or un-marks it, and tells Trakt when that changed
+/// anything: a sync may have done the same a moment before.
 #[flutter_rust_bridge::frb(sync)]
-pub fn toggle_watched(item: StoredMediaItem) -> Result<bool> {
+pub fn set_watched(item: StoredMediaItem, watched: bool) -> Result<()> {
     let st = state()?;
     let mut media: StoredMedia = item.into();
     settle(&mut media, &st.catalog.releases());
-    let added = st.store.toggle_watched(media.clone())?;
-    push_toggle_in_background(media, TraktList::History, added);
-    Ok(added)
+    let telling = Telling::of_title(&media.imdb_id, TraktList::History);
+    if st.store.set_watched(media.clone(), watched)? {
+        push_toggle_in_background(telling, media, TraktList::History, watched);
+    }
+    Ok(())
 }
 
 /// Returns sorted watched-episode keys (`"tt12345:S01E02"`), optionally filtered
@@ -169,17 +175,7 @@ pub fn list_watched_episodes(show_imdb_id: Option<String>) -> Result<Vec<String>
         .list_watched_episodes(show_imdb_id.as_deref()))
 }
 
-/// Toggles watched status for a single episode; returns `true` if now watched.
-#[flutter_rust_bridge::frb(sync)]
-pub fn toggle_episode_watched(show_imdb_id: String, season: u32, episode: u32) -> Result<bool> {
-    let watched = state()?
-        .store
-        .toggle_episode_watched(&show_imdb_id, season, episode)?;
-    push_episodes_in_background(show_imdb_id, vec![(season, episode)], watched);
-    Ok(watched)
-}
-
-/// Marks or unmarks all listed episodes in a season as watched.
+/// Marks or unmarks the listed episodes of a season as watched.
 #[flutter_rust_bridge::frb(sync)]
 pub fn set_season_watched(
     show_imdb_id: String,
@@ -204,8 +200,9 @@ pub fn set_season_watched(
     } else {
         pairs.clone()
     };
+    let telling = Telling::of_episodes(&show_imdb_id, &to_send);
     store.set_episodes_watched(&show_imdb_id, &pairs, watched)?;
-    push_episodes_in_background(show_imdb_id, to_send, watched);
+    push_episodes_in_background(telling, show_imdb_id, to_send, watched);
     Ok(())
 }
 

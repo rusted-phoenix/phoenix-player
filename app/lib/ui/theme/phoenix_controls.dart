@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'phoenix_focus.dart';
 import 'phoenix_glass.dart';
+import 'phoenix_text_measure.dart';
 import 'phoenix_theme.dart';
 
 /// Gap between an island's rim and its 40 px controls (island = 52 px).
@@ -192,14 +193,18 @@ class _PhoenixTextButtonState extends State<PhoenixTextButton> {
                 Icon(widget.icon, size: 18, color: ink),
                 const SizedBox(width: 7),
               ],
-              Text(
-                widget.label,
-                style: TextStyle(
-                  color: ink,
-                  fontSize: PhoenixType.body,
-                  fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
-                  letterSpacing: -0.1,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              // The largest text of the system is a little higher than the button.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  widget.label,
+                  style: TextStyle(
+                    color: ink,
+                    fontSize: PhoenixType.body,
+                    fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
+                    letterSpacing: -0.1,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ],
@@ -258,9 +263,10 @@ class _PhoenixGlassButtonState extends State<PhoenixGlassButton> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 110),
-          height: widget.height,
+          height: label == null ? widget.height : null,
           width: label == null ? widget.height : null,
-          padding: label == null ? null : const EdgeInsets.symmetric(horizontal: 15),
+          constraints: label == null ? null : BoxConstraints(minHeight: widget.height),
+          padding: label == null ? null : const EdgeInsets.symmetric(horizontal: 15, vertical: 4),
           // Centre only the square icon-only button; with a label an alignment
           // would stretch it across a Wrap.
           alignment: label == null ? Alignment.center : null,
@@ -280,12 +286,14 @@ class _PhoenixGlassButtonState extends State<PhoenixGlassButton> {
                 ),
               if (widget.icon != null && label != null) const SizedBox(width: 7),
               if (label != null)
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.body,
-                    fontWeight: FontWeight.w500,
+                Flexible(
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.body,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
             ],
@@ -300,4 +308,34 @@ class _PhoenixGlassButtonState extends State<PhoenixGlassButton> {
       child: button,
     );
   }
+}
+
+/// A dot in [color] and what it stands for ("Connected"). The dot stays at the first line of a
+/// longer text.
+class PhoenixStatusLine extends StatelessWidget {
+  const PhoenixStatusLine({super.key, required this.text, required this.color});
+
+  final String text;
+  final Color color;
+
+  static const _style = TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small);
+
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SizedBox(
+        height: phoenixTextHeight(context, '0', _style, double.infinity),
+        child: Center(
+          child: Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+          ),
+        ),
+      ),
+      const SizedBox(width: 6),
+      Flexible(child: Text(text, style: _style)),
+    ],
+  );
 }

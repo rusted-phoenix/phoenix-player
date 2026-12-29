@@ -5,6 +5,88 @@ also its release notes on GitHub.
 
 ## [Unreleased]
 
+## [2.1.0] - Unreleased
+
+### Added
+
+- **Hide anime** in Settings → Recommendations (on by default). Hides likely anime series from Series browsing, Trending Series, personal series picks, and series More Like This, while keeping movies, search, details, New episodes, and your library intact. Turn it off and apply to bring them back.
+- A new search that works the same everywhere. It finds movies and series from the first letter and forgives typos, and it knows your own titles: what you're watching, your favorites and what you've watched come first. Before you type, it suggests what you're in the middle of and the themes you watch most.
+- Search for one of more than 200 themes, such as time travel, supernatural, true stories or sitcoms, for a genre or for a studio, and open Movies or Series with just that. The theme then stands next to the other filters, and one click removes it. Themes need TMDB.
+- Windows and macOS: press **Ctrl+S** (**⌘S** on a Mac) or click the search icon to open the search over any page. The arrow keys pick a result and Enter opens it; on a theme, Enter opens Movies and **Shift+Enter** opens Series. If you haven't picked one, Enter shows everything that was found.
+- iPhone and Android: the search has its own tab at the bottom.
+- Android TV: the search page shows suggestions while the field is empty, and results from the first letter.
+
+### Changed
+
+- **Era** at More or Most gives more weight to release years like the ones you watch. Higher Rating settings and your choice of popular or lesser-known titles also have more influence on personal picks.
+- **Cast**, **Directors and creators** and **Themes** at More or Most give familiar people and recurring subjects more influence on your picks and Hidden Gems.
+- **More Like This** focuses on the movie or series you open. Only genres, themes, directors or creators, cast and rating help sort close matches. Era, Familiarity, Recency and influence between movies and series no longer change this row.
+- **Familiarity** compares titles with the typical popularity of the available picks. Missing popularity data stays neutral. Higher **Themes** settings reward matches on two recurring subjects, and a favorite genre leaves room for cast and creators to break ties in More Like This.
+- The recommendation preview follows your Movies or Series settings, shows release years, and counts new and reordered picks across the whole row.
+- What you type is now searched on your device. It goes to TMDB (or Cinemeta) only when you press Enter, or when nothing on your device matches. For this, Phoenix loads a list of well-known titles in the background, about 4 MB the first time.
+- **Show all movies** and **Show all series** now open the rest on the search page itself. Movies and Series no longer have a search of their own.
+
+### Fixed
+
+- The recommendation preview switches to the row your change affects. All picks explains when movies or series have their own settings, and tapping the current level no longer creates separate settings by accident.
+- Windows and macOS: the buttons at the top of the window react at once. Every click used to wait a third of a second.
+- A favorite no longer disappears from Favorites after a Trakt sync just because you watched it. Trakt takes watched titles off your watchlist by itself, a series after a single episode, and Phoenix took that for a removal. This also happened when you marked a favorite as watched by mistake and undid it. Favorites that are already gone don't come back by themselves.
+- A title you remove on one device and add again on another stays. The next Trakt sync of the first device used to remove it everywhere, and sometimes the two devices went on adding and removing it at every sync.
+- Phoenix starts again after its library file was damaged in a way that used to keep it from opening at all. A copy of the damaged file is kept.
+- Windows: the library is written out to the disk before it takes the place of the old one, so a power cut just after a change can't damage it.
+- A film or episode whose stream breaks off midway, because nobody had the rest for minutes, is no longer marked watched and started over. Phoenix keeps your place, waits there and goes on when the rest arrives.
+- When your internet connection was gone for a few minutes, the film goes on within seconds of it being back. It could take several more minutes before.
+- Continue Watching no longer shows a black screen without any sign of life while the spot where you stopped is still being downloaded. The loading ring is there again, and so is the offer to switch to another source when nothing arrives.
+- A film nobody had any data of for a long time starts once there is some, instead of loading forever.
+- The last seconds are also saved when you leave the player by picking another title on the TV's home screen.
+- Closing Phoenix during a film saves your place to the second, and so does leaving the app on a phone. It could be up to five seconds back.
+- Trakt takes only one change per second. When Phoenix sent several at once, Trakt could refuse some until the next sync, or lose that you finished a movie. Phoenix now sends them one after another in the order you made them, and again if Trakt asks to wait.
+- With Trakt, your last tap counts. A favorite you took off again right away, or a series you marked and unmarked as watched, could come back, and what you changed while a sync was running, or without a connection, could be undone by it.
+- Trakt no longer counts a movie or episode twice because a sync ran while you were watching its last minutes, or because you restarted Phoenix shortly after.
+- Top picks, Hidden gems and New episodes no longer disappear from Home when your PC, phone or TV wakes up on a new day before its network is back. They stay, and Phoenix asks for the new ones again shortly after.
+- Home shows the new day's Spotlight, Top 10, New Releases and Top rated when Phoenix stays open overnight or your phone was asleep at midnight. They used to change only after a restart.
+- New episodes no longer leaves out a series for the rest of the day because its episode list didn't load once. Phoenix asks for it again shortly after.
+- Without a network, pages say to check your internet connection. They used to show a technical message with a web address, which for an addon could include your personal key.
+- Keyboards no longer change what you type into Settings (addon addresses, keys and names), or into the search on Android TV with the TV's own keyboard, where "severa" became "several".
+- Series that came from Trakt no longer say "0 seasons" in Favorites and Watched on Windows and macOS.
+- A double-click or double tap on a poster no longer presses a button of the page it opens. It could mark a movie as watched or add it to Favorites without you noticing. The same goes for menus and for the search window, which closed again at once.
+- Double-clicking a heart or eye button in Favorites, Watched or Rediscover no longer removes or marks a second title that shares the same name and missing or identical artwork.
+- Quickly switching between episodes or sources and returning to the first one no longer starts playback as if you had double-clicked it.
+- Double-clicking buttons that shrink or close a sheet, dialog or filter chip no longer presses the button that slides underneath, opens the player twice, closes the page behind it or stacks confirmation dialogs.
+- Removing or pausing a download now updates the Downloads list right away and ignores repeat clicks or older list refreshes until the updated list arrives.
+- Windows and macOS: a double-click on something that goes away no longer takes the next one with it. On the trash can of a download it deleted two downloads with their files. The heart in Favorites, the eye in Watched and Rediscover, the **✕** in Continue Watching and the one of an addon did the same.
+- Windows and macOS: Phoenix follows the double-click speed you set in the system, also for playing an episode or a source with a double-click.
+- An episode whose sources take a while no longer starts by itself over what you opened meanwhile, such as the search, or when you come back later. A movie from Favorites, Watched or Continue Watching no longer opens over what you did meanwhile, or twice.
+- Favorites and watched titles from Trakt show up even if you leave Settings while the sync runs, for example right after you connected your account. The same goes for an account you signed out of and an emptied cache.
+- Addons imported from a link are no longer lost when you close the import window before it is done.
+- The heart and the eye do what they show, also while Phoenix syncs with Trakt. A title the sync had just brought looked unmarked until the sync was through, and pressing its heart then took it off your Favorites, here and on Trakt. What a sync brought now also shows up when the sync breaks off.
+- Windows and macOS: **Cancel** in the window that waits for your Trakt sign-in closes only that window. It closed Settings too.
+- A window that gets its answer while you close it, such as the one that adds an addon on Android TV, no longer closes the page behind it.
+- Windows and macOS: when you quit VLC or mpv while Phoenix shows Downloads, that page stays open. It closed, and left a black player that nothing closed.
+- Windows and macOS: a download no longer reports an error when you leave the page before its torrent has answered.
+- Windows and macOS: on the Downloads page, the files of a torrent that answers late no longer appear under the one you opened after it.
+- Windows and macOS: every season of a long series can be picked. The season buttons ran out of the window when there were many, so the later ones were out of reach.
+- Android TV: the eye and heart no longer cover the name of a title that has no picture.
+- Android TV: the remote reaches every source that plays, also when a dozen above it don't play on this TV or don't fit. The list opens on the source that Play would use, however far down it is.
+- iPhone and Android: scrolling is less work for the phone. For every piece of glass, such as the header, its buttons and the bar at the bottom, it copied and blurred the whole screen in every frame. Now it only draws and blurs what is behind the glass.
+- iPhone and Android: the top of a page is clear again when its list gets short or empty, for example after switching from a long Favorites to an empty Watched. It used to stay frosted.
+- macOS: scrolling is less work for the Mac, for the same reason: each glass bar at the top used to blur the whole screen in every frame.
+- iPhone and Android with large text: the names of buttons, tabs, filters and pages are no longer cut off or written over what is next to them.
+- iPhone and Android: when a page is empty or can't load, such as Home without a network, all of its text and buttons can be reached, also with large text or with the phone on its side. **Retry** could lie behind the bar at the bottom.
+- iPhone and Android with large text: the names **Movies** and **Series** no longer shrink to nothing beside the sort button.
+- iPhone and Android: themes, genres and studios in the search always show their whole name. On small phones and with larger text, long ones ended in "…" or broke in the middle of a word. Where there isn't enough room, **Movies** and **Series** now stand below the name.
+- All platforms: the card that appears when a stream is stuck fits its buttons in every language. In Spanish, French and Italian one of them stuck out of the card.
+- Every text of the app can now be read whole, in every language and also with large text: headings, the descriptions and buttons in Settings, the facts of a source, the episode list, the questions Phoenix asks and the controls while casting. Some were cut off or ended in "…", on small phones and in **Settings** on a TV even at normal size.
+- Windows: starting Phoenix while it's already open brings its window to the front, and a `.torrent` file you double-click opens there. A second copy used to open and could undo what the first one saved, such as favorites or your place in a film. If the open one doesn't answer, Phoenix says so instead of opening another.
+- Windows: when the graphics driver hangs, Phoenix now always offers to restart. When it happened right after a click on a quiet page, the window just stayed frozen. Closing the frozen window while Phoenix asks no longer starts Phoenix again.
+- Windows: closing Phoenix with the **✕** in its window no longer ends in a crash that Windows records. Closing it with Alt+F4 or from the taskbar was fine.
+- Windows and macOS with large text: the buttons of a movie or series no longer cover what is below them, and menus and buttons stay in the window. So does everything on the Downloads page.
+- Legacy mode: the year menu of Movies and Series is back once your network is. When Phoenix had started without one, it stayed away until a restart.
+- A title whose sources couldn't be looked up, for example without a network, looks for them again when you open it again. It used to say for three minutes that there were none.
+- Movies and Series no longer end early, or say that nothing was found, when TMDB doesn't answer for a moment. Scrolling on loads the rest.
+- A series whose episodes can't be loaded, for example without a network, no longer says "Finding streams…" on its button. On a TV the page now also says in plain words what is wrong, and the remote starts on **Retry**.
+- Windows and macOS: the blurred background of a page, and the one under the text of Home's big card, no longer stays missing when the graphics card was too busy for a moment. A new title's background also shows when the window changes its size just then.
+
 ## [2.0.1] - 2026-12-26
 
 ### Changed

@@ -155,8 +155,12 @@ pub enum HistoryAction {
     Ignore,
 }
 
+fn default_hide_anime() -> bool {
+    true
+}
+
 /// The saved recommendation preferences.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RecommendationPreferences {
     /// Bumped by every successful apply (0 = never applied).
@@ -171,6 +175,23 @@ pub struct RecommendationPreferences {
     pub cross_kind: CrossKind,
     /// Pin / Ignore by IMDb id.
     pub actions: BTreeMap<String, HistoryAction>,
+    /// Hide likely anime series from series browsing and recommendations.
+    #[serde(default = "default_hide_anime")]
+    pub hide_anime: bool,
+}
+
+impl Default for RecommendationPreferences {
+    fn default() -> Self {
+        Self {
+            revision: 0,
+            shared: Weights::default(),
+            movies: None,
+            shows: None,
+            cross_kind: CrossKind::default(),
+            actions: BTreeMap::new(),
+            hide_anime: default_hide_anime(),
+        }
+    }
 }
 
 impl RecommendationPreferences {
@@ -375,6 +396,31 @@ mod tests {
         assert_eq!(p.revision, 2);
         assert_eq!(p.shared.genres.step(), 4);
         assert_eq!(p.shared.cast, Level::STANDARD);
+        assert!(
+            p.hide_anime,
+            "upgraded libraries default hide_anime to true"
+        );
+    }
+
+    #[test]
+    fn hide_anime_defaults_true_and_preserves_explicit_false() {
+        assert!(RecommendationPreferences::default().hide_anime);
+        assert!(Block::default().is_default());
+
+        let off = RecommendationPreferences {
+            hide_anime: false,
+            ..Default::default()
+        };
+        let block = Block::Known(off.clone());
+        assert!(!block.is_default(), "explicit false must persist to disk");
+        let json = serde_json::to_string(&block).unwrap();
+        assert!(json.contains("\"hide_anime\":false"), "{json}");
+        assert_eq!(parse(&json), block);
+        assert!(!parse(&json).effective().hide_anime);
+
+        // Missing field in an upgraded v1 block defaults to true.
+        let upgraded = parse(r#"{"schema":1,"revision":5,"shared":{"themes":3}}"#);
+        assert!(upgraded.effective().hide_anime);
     }
 
     #[test]

@@ -8,9 +8,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/browse/application/title_details.dart';
+import '../../features/search/application/search_session.dart' show SearchRow;
+import '../../features/search/presentation/search_row_view.dart';
 import '../../l10n/l10n.dart';
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart' show BrowseEndListener;
+import '../theme/phoenix_fade.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
@@ -46,7 +49,8 @@ const _restDelay = Duration(milliseconds: 220);
 class TvTitleSection {
   const TvTitleSection({required this.items, this.heading, this.tile});
 
-  /// [MovieItem]s, [ShowItem]s or [LibraryEntry]s.
+  /// [MovieItem]s, [ShowItem]s, [LibraryEntry]s, title rows of the search
+  /// ([SearchRow]) or [TvTitleTile]s.
   final List<Object> items;
   final String? heading;
 
@@ -54,7 +58,8 @@ class TvTitleSection {
   final TvTitleTile? tile;
 }
 
-/// A card that does something else than open a title ("Show all movies").
+/// A card that does something else than open a title ("Show all movies", a
+/// theme).
 class TvTitleTile {
   const TvTitleTile({required this.icon, required this.label, required this.onPressed});
 
@@ -81,6 +86,7 @@ class TvTitlePage extends StatefulWidget {
     required this.onActions,
     this.emptyFocus,
     this.onNearEnd,
+    this.paginationKey,
     this.startsOnHeader = false,
     this.coveredHeight = 0,
   });
@@ -102,6 +108,10 @@ class TvTitlePage extends StatefulWidget {
 
   /// The end of the titles is near: load more.
   final VoidCallback? onNearEnd;
+
+  /// Changes when the underlying paged state transitions so short grids whose
+  /// scroll extent did not change still re-check [onNearEnd].
+  final Object? paginationKey;
 
   /// The page starts on [headerNode] instead of the first title.
   final bool startsOnHeader;
@@ -132,6 +142,7 @@ class _Cell {
     MovieItem m => m.imdbId,
     ShowItem s => s.imdbId,
     LibraryEntry e => e.id,
+    SearchRow r => r.id,
     _ => 'tile:${tile?.label}',
   };
 }
@@ -289,13 +300,13 @@ class _TvTitlePageState extends State<TvTitlePage> {
           ),
         );
         for (var i = first; i < math.min(count, first + kTvTitleColumns); i++) {
-          final isTitle = i < section.items.length;
+          final item = i < section.items.length ? section.items[i] : section.tile;
           cells.add(
             _Cell(
               row: rows.length - 1,
               column: i - first,
-              item: isTitle ? section.items[i] : null,
-              tile: isTitle ? null : section.tile,
+              item: item is TvTitleTile ? null : item,
+              tile: item is TvTitleTile ? item : null,
             ),
           );
         }
@@ -465,6 +476,7 @@ class _TvTitlePageState extends State<TvTitlePage> {
         child: BrowseEndListener(
           // Two screens ahead: a held Down key moves several rows a second.
           ahead: (m) => m.viewportDimension + 4 * _rowExtent,
+          recheckKey: widget.paginationKey,
           onNearEnd: () => widget.onNearEnd?.call(),
           child: ListView.builder(
             controller: _scroll,
@@ -546,6 +558,10 @@ TitleKey? _missingOf(Object? item) => switch (item) {
   LibraryEntry e when e.movie != null => _missingOf(e.movie),
   LibraryEntry e when e.show != null => _missingOf(e.show),
   LibraryEntry e => (id: e.id, isMovie: e.isMovie),
+  SearchRow r => switch (searchRowImdbId(r)) {
+    final id? => (id: id, isMovie: searchRowIsMovie(r)),
+    null => null,
+  },
   _ => null,
 };
 
@@ -603,6 +619,15 @@ class _TitleInfo {
       poster: e.poster,
       fanart: e.fanart,
       release: e.stored.comesOut,
+    ),
+    SearchRow r => _TitleInfo(
+      id: searchRowImdbId(r) ?? r.id,
+      title: searchRowTitle(l, r),
+      meta: [
+        if (searchRowArt(r).year case final year?) '$year',
+        ?searchRowNote(l, r),
+      ],
+      poster: searchRowArt(r).poster,
     ),
     _ => throw ArgumentError.value(item),
   };
@@ -666,7 +691,7 @@ class _Details extends StatelessWidget {
   Widget _block(_TitleInfo info) => ClipRect(
     child: AnimatedSwitcher(
       duration: const Duration(milliseconds: 160),
-      layoutBuilder: (current, previous) => Stack(children: [...previous, ?current]),
+      layoutBuilder: (current, previous) => fadingLayers(current, previous, alignment: Alignment.topLeft),
       child: OverflowBox(
         key: ValueKey(info.id),
         alignment: Alignment.topLeft,
@@ -743,7 +768,7 @@ class _CardState extends State<_Card> {
                 : Stack(
                     fit: StackFit.expand,
                     children: [
-                      TvPosterArt(title: info.title, urls: [?info.poster, ?info.fanart]),
+                      TvPosterArt(id: info.id, title: info.title, urls: [?info.poster, ?info.fanart]),
                       TvPosterMarks(
                         id: info.id,
                         release: info.release,

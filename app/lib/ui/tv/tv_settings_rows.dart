@@ -150,7 +150,7 @@ class TvActionRow extends StatelessWidget {
     title: title,
     icon: icon,
     iconColor: destructive ? PhoenixColors.badRed : TvColors.railLabel,
-    subtitle: subtitle == null ? null : Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis),
+    subtitle: subtitle == null ? null : Text(subtitle!),
     focusNode: focusNode,
     onPressed: onPressed,
   );
@@ -173,8 +173,6 @@ class _Value extends StatelessWidget {
           Flexible(
             child: Text(
               text,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(color: color, fontSize: PhoenixType.body, fontWeight: FontWeight.w500),
             ),
           ),

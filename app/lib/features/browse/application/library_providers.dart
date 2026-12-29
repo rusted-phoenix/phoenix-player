@@ -22,7 +22,8 @@ import 'metadata_source.dart';
 import 'release.dart';
 import 'title_details.dart';
 import '../../../l10n/l10n.dart';
-import '../../recommendations/application/recommendation_editor.dart' show recommendationPreferencesRevisionProvider;
+import '../../recommendations/application/recommendation_editor.dart'
+    show recommendationPreferencesRevisionProvider, seriesFilterRevisionProvider;
 
 /// Platform UI mode: widescreen desktop UX (also on Android TV) vs Liquid Glass mobile UX.
 enum UiMode {
@@ -56,14 +57,13 @@ final uiModeProvider = Provider<UiMode>((ref) {
 /// instead of a genre, and the others take no year.
 class BrowseFilterState {
   const BrowseFilterState({
-    this.keywords = '',
     this.sort = SortBy.popular,
     this.genre,
     this.year,
     this.studio,
+    this.theme,
   });
 
-  final String keywords;
   final SortBy sort;
 
   /// Genre (`null` = all).
@@ -75,6 +75,9 @@ class BrowseFilterState {
 
   /// Studio key from [studiosProvider] (`null` = all studios). TMDB only.
   final String? studio;
+
+  /// Theme key, picked in the search (`null` = none). TMDB only.
+  final String? theme;
 
   /// The sort this mode offers: Oldest is TMDB's.
   SortBy sortFor({required bool tmdb}) => !tmdb && sort == SortBy.oldest ? SortBy.popular : sort;
@@ -94,28 +97,29 @@ class BrowseFilterState {
   }
 
   BrowseFilterState copyWith({
-    String? keywords,
     SortBy? sort,
     String? Function()? genre,
     String? Function()? year,
     String? Function()? studio,
+    String? Function()? theme,
   }) {
     return BrowseFilterState(
-      keywords: keywords ?? this.keywords,
       sort: sort ?? this.sort,
       genre: genre != null ? genre() : this.genre,
       year: year != null ? year() : this.year,
       studio: studio != null ? studio() : this.studio,
+      theme: theme != null ? theme() : this.theme,
     );
   }
 
   BrowseQuery toQuery(BrowseKind kind, {required bool tmdb}) => (
         kind: kind,
-        keywords: keywords,
+        keywords: '',
         sort: sortFor(tmdb: tmdb),
         genre: showsGenres(tmdb: tmdb) ? genre : null,
         year: yearFor(tmdb: tmdb),
         studio: tmdb ? studio : null,
+        theme: tmdb ? theme : null,
       );
 }
 
@@ -137,18 +141,22 @@ class BrowseFilterNotifier extends Notifier<BrowseFilterState> {
   @override
   BrowseFilterState build() {
     // TMDB and Cinemeta offer different genres; one the new source doesn't
-    // know would name a list it doesn't filter.
-    ref.listen(usesTmdbProvider, (_, _) => setGenre(null));
+    // know would name a list it doesn't filter. Only TMDB has themes.
+    ref.listen(usesTmdbProvider, (_, _) => state = state.copyWith(genre: () => null, theme: () => null));
     return const BrowseFilterState();
   }
 
-  void setKeywords(String v) => state = state.copyWith(keywords: v);
   void setSort(SortBy v) => state = state.copyWith(sort: v);
   void setGenre(String? v) => state = state.copyWith(genre: () => v);
   void setYear(String? v) => state = state.copyWith(year: () => v);
   void setStudio(String? v) => state = state.copyWith(studio: () => v);
 
-  void clearSearch() => state = state.copyWith(keywords: '');
+  void setTheme(String? v) => state = state.copyWith(theme: () => v);
+
+  /// Shows everything of this one theme, genre or studio, whatever the page
+  /// was filtered by before.
+  void showOnly({String? genre, String? studio, String? theme}) =>
+      state = BrowseFilterState(genre: genre, studio: studio, theme: theme);
 
   /// Back to how the page first opens.
   void reset() => state = const BrowseFilterState();
@@ -178,7 +186,34 @@ class HomeFeed {
 /// kept a spinner up for a minute before Home said the source was down.
 Duration? homeFeedRetry(int retryCount, Object error) => retryCount < 1 ? const Duration(seconds: 1) : null;
 
-final homeFeedProvider = FutureProvider<HomeFeed>(retry: homeFeedRetry, (ref) async {
+final homeFeedProvider = FutureProvider<HomeFeed>(retry: homeFeedRetry, (ref) {
+  final policyRev = ref.watch(seriesFilterRevisionProvider);
+  // On a new day the lists load beside the ones on screen, which stay for good if nobody
+  // answers: a PC that slept has no network yet. The reload then finds them cached.
+  Timer? again;
+  ref.onDispose(() => again?.cancel());
+  Future<void> renew(int tries) async {
+    try {
+      await _loadHomeFeed();
+      if (ref.mounted && ref.read(seriesFilterRevisionProvider) == policyRev) {
+        ref.invalidateSelf();
+      }
+    } catch (e) {
+      final wait = homeRowRetry(tries, e);
+      if (ref.mounted && wait != null && ref.read(seriesFilterRevisionProvider) == policyRev) {
+        again = Timer(wait, () => unawaited(renew(tries + 1)));
+      }
+    }
+  }
+
+  ref.listen(todayProvider, (_, _) {
+    again?.cancel();
+    unawaited(renew(0));
+  });
+  return _loadHomeFeed();
+});
+
+Future<HomeFeed> _loadHomeFeed() async {
   final results = await Future.wait([
     catalog.listMovies(page: 1, sort: SortBy.popular),
     catalog.listShows(page: 1, sort: SortBy.popular),
@@ -192,7 +227,7 @@ final homeFeedProvider = FutureProvider<HomeFeed>(retry: homeFeedRetry, (ref) as
     topTenMovies: trending.take(10).toList(),
     trendingShows: shows.take(16).toList(),
   );
-});
+}
 
 /// [movies] after starting a background theme lookup for them.
 List<MovieItem> _withThemes(List<MovieItem> movies) {
@@ -200,14 +235,20 @@ List<MovieItem> _withThemes(List<MovieItem> movies) {
   return movies;
 }
 
+/// Home's other rows try again for about a minute after a failure. They load on every
+/// new day, for a PC that slept right as it wakes up and has no network yet. A row that
+/// was there stays meanwhile, and afterwards if nothing answers.
+Duration? homeRowRetry(int retryCount, Object error) =>
+    retryCount < 4 ? Duration(seconds: const [2, 5, 10, 30][retryCount]) : null;
+
 /// Home "New Releases": popular movies released in the last ~5 months.
-final newReleasesProvider = FutureProvider<List<MovieItem>>((ref) async {
-  try {
+final newReleasesProvider = FutureProvider<List<MovieItem>>(
+  retry: homeRowRetry,
+  (ref) async {
+    ref.watch(todayProvider);
     return _withThemes(await discover.newReleaseMovies());
-  } catch (_) {
-    return const [];
-  }
-});
+  },
+);
 
 /// Reloads every list that comes from the metadata source (after the user
 /// changes the catalog addon, or the source switches by itself).
@@ -232,13 +273,13 @@ void invalidateCatalogQueries(Ref ref) {
 
 /// Home "Top rated": well-voted classics by their rating (IMDb's with the
 /// Stremio catalog, TMDB's with TMDB).
-final topRatedMoviesProvider = FutureProvider<List<MovieItem>>((ref) async {
-  try {
+final topRatedMoviesProvider = FutureProvider<List<MovieItem>>(
+  retry: homeRowRetry,
+  (ref) async {
+    ref.watch(todayProvider);
     return _withThemes(await discover.topRatedMovies());
-  } catch (_) {
-    return const [];
-  }
-});
+  },
+);
 
 /// Local feedback is independent of library sync. Serialize rapid toggles and
 /// update the rails only after the write succeeds.
@@ -275,15 +316,6 @@ class RecommendationFeedback extends Notifier<Set<String>> {
 
 final recommendationFeedbackProvider =
     NotifierProvider<RecommendationFeedback, Set<String>>(RecommendationFeedback.new);
-
-/// Rotate discovery slots once a day, even if Home stays open overnight.
-final _discoveryDayProvider = Provider<DateTime>((ref) {
-  final now = DateTime.now().toUtc();
-  final next = DateTime.utc(now.year, now.month, now.day + 1);
-  final timer = Timer(next.difference(now) + const Duration(seconds: 1), ref.invalidateSelf);
-  ref.onDispose(timer.cancel);
-  return next;
-});
 
 /// Changes whenever the user's in-app history changes (favorites, watched
 /// titles & episodes, or Continue Watching), so the personal rails re-learn.
@@ -392,48 +424,57 @@ final libraryProgressProvider =
     NotifierProvider<LibraryProgressNotifier, discover.LibraryProgress?>(LibraryProgressNotifier.new);
 
 /// Personal movie picks learned on-device from this user's own activity only.
-final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>>((ref) async {
+final recommendedMoviesProvider = FutureProvider<List<discover.RecommendedMovie>>(retry: homeRowRetry, (ref) async {
   ref.watch(tasteSignatureProvider);
-  ref.watch(_discoveryDayProvider);
+  ref.watch(discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(libraryLearnedProvider);
   ref.watch(todayProvider); // A movie joins on its release day.
-  try {
-    return await loadReleased(ref, discover.recommendedMovies, (p) => p.movie);
-  } catch (_) {
-    return const [];
-  }
+  return loadReleased(ref, discover.recommendedMovies, (p) => p.movie);
 });
 
 /// Personal series picks (same learned taste).
-final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>((ref) async {
+final recommendedShowsProvider = FutureProvider<List<discover.RecommendedShow>>(retry: homeRowRetry, (ref) async {
   ref.watch(tasteSignatureProvider);
-  ref.watch(_discoveryDayProvider);
+  ref.watch(discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(libraryLearnedProvider);
-  try {
-    return await discover.recommendedShows();
-  } catch (_) {
-    return const [];
-  }
+  return discover.recommendedShows();
 });
 
 /// TMDB Home "Hidden gems": a different set each day (empty in Legacy mode),
 /// carrying optional truthful personal reasons when scored against taste.
-final hiddenGemsProvider = FutureProvider<List<discover.HiddenGemItem>>((ref) async {
+final hiddenGemsProvider = FutureProvider<List<discover.HiddenGemItem>>(retry: homeRowRetry, (ref) async {
   ref.watch(tasteSignatureProvider);
-  ref.watch(_discoveryDayProvider);
+  ref.watch(discoveryDayProvider);
   ref.watch(recommendationFeedbackProvider);
   ref.watch(recommendationPreferencesRevisionProvider);
   ref.watch(todayProvider);
-  try {
-    return await loadReleased(ref, discover.hiddenGemMovies, (g) => g.movie);
-  } catch (_) {
-    return const [];
-  }
+  return loadReleased(ref, discover.hiddenGemMovies, (g) => g.movie);
 });
+
+/// The personal rows as Home shows them: without what the user hid. A new row leaves that
+/// out by itself, but the old one stays while the source doesn't answer.
+final shownMoviePicksProvider = Provider<AsyncValue<List<discover.RecommendedMovie>>>(
+  (ref) => _without(ref.watch(recommendedMoviesProvider), ref.watch(recommendationFeedbackProvider), (p) => p.movie.imdbId),
+);
+final shownShowPicksProvider = Provider<AsyncValue<List<discover.RecommendedShow>>>(
+  (ref) => _without(ref.watch(recommendedShowsProvider), ref.watch(recommendationFeedbackProvider), (p) => p.show_.imdbId),
+);
+final shownHiddenGemsProvider = Provider<AsyncValue<List<discover.HiddenGemItem>>>(
+  (ref) => _without(ref.watch(hiddenGemsProvider), ref.watch(recommendationFeedbackProvider), (g) => g.movie.imdbId),
+);
+final shownNewEpisodesProvider = Provider<AsyncValue<List<discover.NewEpisodeItem>>>(
+  (ref) => _without(ref.watch(newEpisodesProvider), ref.watch(newEpisodesHiddenProvider), (e) => e.show_.imdbId),
+);
+
+AsyncValue<List<T>> _without<T>(AsyncValue<List<T>> row, Set<String> hidden, String Function(T) id) {
+  final items = row.value;
+  if (items == null || !items.any((i) => hidden.contains(id(i)))) return row;
+  return AsyncData([for (final i in items) if (!hidden.contains(id(i))) i]);
+}
 
 /// Asks at launch, and on every new day, whether saved movies that aren't out
 /// yet have a new release date (Rust asks for few, see `refresh_saved_releases`).
@@ -472,7 +513,6 @@ final similarMoviesProvider = FutureProvider.autoDispose.family<List<MovieItem>,
     ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
-    ref.watch(recommendationPreferencesRevisionProvider);
     ref.watch(todayProvider);
     final movies = await loadReleased(ref, () => catalog.similarMovies(imdbId: imdbId), (m) => m);
     if (ref.mounted) ref.cacheFor(const Duration(seconds: 10));
@@ -514,7 +554,6 @@ final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, S
     ref.watch(tasteSignatureProvider);
     ref.watch(_watchedSignatureProvider);
     ref.watch(recommendationFeedbackProvider);
-    ref.watch(recommendationPreferencesRevisionProvider);
     final shows = await catalog.similarShows(imdbId: imdbId);
     if (ref.mounted) ref.cacheFor(const Duration(seconds: 10));
     return shows;
@@ -525,32 +564,29 @@ final similarShowsProvider = FutureProvider.autoDispose.family<List<ShowItem>, S
 const emptySourceResults = SourceResultsItem(sources: [], coolingDownHosts: [], webOnlyAddons: []);
 
 final movieSourcesProvider = FutureProvider.autoDispose.family<SourceResultsItem, String>(
-  (ref, imdbId) async {
-    ref.cacheFor(perTitleCacheDuration);
-    try {
-      return await catalog.fetchMovieSources(imdbId: imdbId);
-    } catch (_) {
-      return emptySourceResults;
-    }
-  },
+  (ref, imdbId) => _foundSources(ref, () => catalog.fetchMovieSources(imdbId: imdbId)),
 );
+
+/// What [look] finds, kept for a while. Nothing found isn't kept: the network may just
+/// have been away, and opening the page again looks again.
+Future<SourceResultsItem> _foundSources(Ref ref, Future<SourceResultsItem> Function() look) async {
+  try {
+    final found = await look();
+    if (ref.mounted && found.sources.isNotEmpty) ref.cacheFor(perTitleCacheDuration);
+    return found;
+  } catch (_) {
+    return emptySourceResults;
+  }
+}
 
 /// Query key for live multi-provider episode torrent lookup.
 typedef EpisodeSourcesQuery = ({String imdbId, int season, int episode});
 
 final episodeSourcesProvider = FutureProvider.autoDispose.family<SourceResultsItem, EpisodeSourcesQuery>(
-  (ref, q) async {
-    ref.cacheFor(perTitleCacheDuration);
-    try {
-      return await catalog.fetchEpisodeSources(
-        imdbId: q.imdbId,
-        season: q.season,
-        episode: q.episode,
-      );
-    } catch (_) {
-      return emptySourceResults;
-    }
-  },
+  (ref, q) => _foundSources(
+    ref,
+    () => catalog.fetchEpisodeSources(imdbId: q.imdbId, season: q.season, episode: q.episode),
+  ),
 );
 
 /// Locally installed external players (VLC, mpv) — strictly separate from network Cast.
@@ -796,7 +832,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
     } else {
       next[entry.id] = _stamped(entry);
     }
-    if (!_persist(ref, () => store.toggleFavorite(item: entry.stored))) return;
+    if (!_persist(ref, () => store.setFavorite(item: entry.stored, favorite: next.containsKey(entry.id)))) return;
     state = LibraryState(
       favorites: next,
       watched: state.watched,
@@ -819,7 +855,7 @@ class LibraryNotifier extends Notifier<LibraryState> {
           if (!k.startsWith(prefix)) k,
       };
     }
-    if (!_persist(ref, () => store.toggleWatched(item: entry.stored))) return;
+    if (!_persist(ref, () => store.setWatched(item: entry.stored, watched: removed == null))) return;
     state = LibraryState(
       favorites: state.favorites,
       watched: next,
@@ -847,22 +883,8 @@ class LibraryNotifier extends Notifier<LibraryState> {
     } catch (_) {}
   }
 
-  void toggleEpisodeWatched(String showImdbId, int season, int episode) {
-    final key = episodeWatchedKey(showImdbId, season, episode);
-    final next = Set<String>.from(state.watchedEpisodes);
-    if (next.contains(key)) {
-      next.remove(key);
-    } else {
-      next.add(key);
-    }
-    if (!_persist(ref, () => store.toggleEpisodeWatched(showImdbId: showImdbId, season: season, episode: episode))) return;
-    state = LibraryState(
-      favorites: state.favorites,
-      watched: state.watched,
-      watchedEpisodes: next,
-    );
-    unawaited(syncShowWatched(showImdbId));
-  }
+  void toggleEpisodeWatched(String showImdbId, int season, int episode) =>
+      setSeasonWatched(showImdbId, season, [episode], !state.isEpisodeWatched(showImdbId, season, episode));
 
   void setSeasonWatched(String showImdbId, int season, List<int> episodes, bool watched) {
     final next = Set<String>.from(state.watchedEpisodes);
@@ -1166,25 +1188,48 @@ final _newEpisodesSignatureProvider = Provider<String>((ref) {
   return '${shows.join(',')}|${episodes.join(',')}|${started.join(',')}';
 });
 
-/// Home "New episodes" (built in Rust, `new_episodes`); empty on error or while
-/// loading, which hides the row.
-final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>((ref) async {
-  ref.watch(_discoveryDayProvider);
+/// How often in a row "New episodes" was asked again for series that got no answer.
+final _newEpisodesTriesProvider = Provider<_Tries>((_) => _Tries());
+
+class _Tries {
+  var count = 0;
+  var again = false;
+}
+
+/// Home "New episodes" (built in Rust, `new_episodes`). Without cards the row is hidden.
+/// While series are missing in it because nobody answered for them, it shows the others
+/// and asks again as often as after a failure ([homeRowRetry]).
+final newEpisodesProvider = FutureProvider<List<discover.NewEpisodeItem>>(retry: homeRowRetry, (ref) async {
+  ref.watch(discoveryDayProvider);
   ref.watch(newEpisodesHiddenProvider);
   ref.watch(_newEpisodesSignatureProvider);
   if (!RustLib.instance.initialized) return const [];
   try {
-    return await discover.newEpisodes();
+    final tries = ref.read(_newEpisodesTriesProvider);
+    if (!tries.again) tries.count = 0;
+    tries.again = false;
+    final row = await discover.newEpisodes();
+    final wait = row.complete ? null : homeRowRetry(tries.count, 'series without an answer');
+    if (wait != null && ref.mounted) {
+      final timer = Timer(wait, () {
+        tries
+          ..count += 1
+          ..again = true;
+        ref.invalidateSelf();
+      });
+      ref.onDispose(timer.cancel);
+    }
+    return row.items;
   } catch (e) {
-    // The row just stays hidden, but the error log records why.
+    // The row just stays as it is, but the error log records why.
     logError('home', e);
-    return const [];
+    rethrow;
   }
 });
 
 /// The Home "Rediscover" row ([rediscoverEntries]); empty hides it.
 final rediscoverProvider = Provider<List<LibraryEntry>>((ref) {
-  ref.watch(_discoveryDayProvider);
+  ref.watch(discoveryDayProvider);
   final started = ref.watch(_startedIdsProvider);
   return rediscoverEntries(
     ref.watch(libraryProvider),
@@ -1200,7 +1245,7 @@ final rediscoverProvider = Provider<List<LibraryEntry>>((ref) {
 final cachedTorrentHashesProvider = FutureProvider<Set<String>>((ref) async {
   try {
     final managed = await stream_api.listActiveTorrents();
-    if (managed.any((t) => t.state == 'initializing')) {
+    if (ref.mounted && managed.any((t) => t.state == 'initializing')) {
       final timer = Timer(const Duration(seconds: 2), ref.invalidateSelf);
       ref.onDispose(timer.cancel);
     }
@@ -1597,8 +1642,8 @@ String sortLabel(AppLocalizations l, SortBy s, {bool tmdb = false}) => switch (s
       SortBy.oldest => l.sortOldest,
     };
 
-/// What a browse list shows, in words: the search, else its filters
-/// ("Pixar · Comedy · Popular · 2010s"; all years are not named).
+/// What a browse list shows, in words
+/// ("Time travel · Pixar · Comedy · Popular · 2010s"; all years are not named).
 String browseHeading(
   AppLocalizations l,
   BrowseFilterState filter, {
@@ -1606,9 +1651,10 @@ String browseHeading(
   required String? year,
   required String? studioName,
 }) {
-  if (filter.keywords.isNotEmpty) return l.searchHeading(filter.keywords);
+  final theme = tmdb ? filter.theme : null;
   final genre = filter.showsGenres(tmdb: tmdb) ? filter.genre : null;
   return [
+    if (theme != null) ?themeLabel(l, theme),
     ?studioName,
     if (genre != null) genreLabel(l, genre),
     sortLabel(l, filter.sortFor(tmdb: tmdb), tmdb: tmdb),

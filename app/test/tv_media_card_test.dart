@@ -27,6 +27,7 @@ void main() {
               width: 180,
               height: 330,
               child: DesktopMediaCard(
+                id: ('movie', 'tt0000001'),
                 title: 'Sintel',
                 subtitle: '2010',
                 poster: null,

@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/top_route.dart';
+import 'package:phoenix/l10n/l10n.dart';
 import 'package:phoenix/ui/desktop/desktop_drop_host.dart';
+import 'package:phoenix/ui/desktop/desktop_search_window.dart';
 
 /// What the macOS window sends when a menu bar item is clicked.
 Future<void> _menu(WidgetTester tester, String method) async {
@@ -19,7 +21,7 @@ Future<void> _menu(WidgetTester tester, String method) async {
 }
 
 void main() {
-  testWidgets('menu bar Settings… opens Settings, Find… goes to the searchable catalog', (tester) async {
+  testWidgets('menu bar Settings… opens Settings, Find… opens the search', (tester) async {
     Widget page(String name) => Scaffold(body: Text(name));
     final router = GoRouter(
       initialLocation: '/home',
@@ -35,6 +37,8 @@ void main() {
       ProviderScope(
         child: MaterialApp.router(
           routerConfig: router,
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
           builder: (context, child) => DesktopDropHost(router: router, enabled: true, child: child!),
         ),
       ),
@@ -62,9 +66,18 @@ void main() {
     router.pop();
     await tester.pumpAndSettle();
 
-    router.go('/home');
+    // Find… opens the search over the page, again closes it.
+    await _menu(tester, 'focusSearch');
+    expect(isDesktopSearchOpen, isTrue);
+    expect(find.text('home'), findsOneWidget);
+    await _menu(tester, 'focusSearch');
+    expect(isDesktopSearchOpen, isFalse);
+    expect(topRoutePath(router), '/home');
+
+    // Not over the player.
+    unawaited(router.push('/player'));
     await tester.pumpAndSettle();
     await _menu(tester, 'focusSearch');
-    expect(router.routerDelegate.currentConfiguration.uri.path, '/movies');
+    expect(isDesktopSearchOpen, isFalse);
   });
 }

@@ -2,9 +2,14 @@
 
 #include <dwmapi.h>
 
+#include <flutter/standard_method_codec.h>
+
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "one_copy.h"
+#include "utils.h"
 
 namespace {
 
@@ -16,6 +21,29 @@ constexpr int kDwmCornerDoNotRound = 1;           // DWMWCP_DONOTROUND
 constexpr int kDwmCornerRound = 2;                // DWMWCP_ROUND
 constexpr COLORREF kDwmColorNone = 0xFFFFFFFE;    // DWMWA_COLOR_NONE
 constexpr COLORREF kDwmColorDefault = 0xFFFFFFFF; // DWMWA_COLOR_DEFAULT
+
+// Closes the window of an app that doesn't close itself in time.
+constexpr UINT_PTR kCloseTimer = 0x5043;
+constexpr UINT kCloseTimeoutMs = 2000;
+
+// Ends the process unless it has ended by itself by then. A graphics driver that
+// hangs would otherwise keep it without a window, and with it the library: no
+// other copy could open. All there was to save is saved before the window goes.
+constexpr DWORD kEndTimeoutMs = 5000;
+
+void EndSoon() {
+  HANDLE thread = ::CreateThread(
+      nullptr, 0,
+      [](LPVOID) -> DWORD {
+        ::Sleep(kEndTimeoutMs);
+        ::TerminateProcess(::GetCurrentProcess(), EXIT_SUCCESS);
+        return 0;
+      },
+      nullptr, 0, nullptr);
+  if (thread != nullptr) {
+    ::CloseHandle(thread);
+  }
+}
 
 // Whether |hwnd| is in full screen: its window rect is exactly its monitor's
 // rect. Not IsZoomed: a window made full screen while maximized keeps
@@ -41,7 +69,12 @@ bool CoversItsMonitor(HWND hwnd) {
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
-FlutterWindow::~FlutterWindow() {}
+// Leaving through Flutter ends the message loop with the window still open. It
+// has to go before the members do: their destructors destroy the engine without
+// clearing flutter_controller_, and the window's last messages would reach it.
+FlutterWindow::~FlutterWindow() {
+  Destroy();
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -59,6 +92,18 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
   RegisterPlugins(flutter_controller_->engine());
+  open_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "phoenix/open",
+          &flutter::StandardMethodCodec::GetInstance());
+  open_channel_->SetMethodCallHandler([this](const auto& call, auto result) {
+    if (call.method_name() == "closing") {
+      leaving_ = true;
+      result->Success();
+    } else {
+      result->NotImplemented();
+    }
+  });
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -74,7 +119,9 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  open_channel_ = nullptr;
   if (flutter_controller_) {
+    EndSoon();
     flutter_controller_ = nullptr;
   }
 
@@ -99,6 +146,38 @@ void FlutterWindow::UpdateFullScreenFrame(HWND hwnd) {
   DwmSetWindowAttribute(hwnd, kDwmBorderColor, &border, sizeof(border));
 }
 
+// Flutter asks the app too, but only while this is the last window of the
+// process. Windows puts invisible ones of its own next to it.
+bool FlutterWindow::AskToClose(HWND hwnd) {
+  if (closing_ || !open_channel_ ||
+      !SetTimer(hwnd, kCloseTimer, kCloseTimeoutMs, nullptr)) {
+    return false;
+  }
+  closing_ = leaving_ = true;
+  open_channel_->InvokeMethod("close", nullptr);
+  return true;
+}
+
+bool FlutterWindow::TakeStart(const COPYDATASTRUCT& data) {
+  if (leaving_ || !open_channel_) {
+    return false;
+  }
+  if (::IsIconic(GetHandle())) {
+    ::ShowWindow(GetHandle(), SW_RESTORE);
+  }
+  const StartRequest start = ReadStartRequest(data);
+  if (start.arguments.empty() || !starts_.insert(start.id).second) {
+    return true;
+  }
+  flutter::EncodableList arguments;
+  for (const std::wstring& argument : start.arguments) {
+    arguments.emplace_back(Utf8FromUtf16(argument.c_str()));
+  }
+  open_channel_->InvokeMethod(
+      "open", std::make_unique<flutter::EncodableValue>(std::move(arguments)));
+  return true;
+}
+
 LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
@@ -107,6 +186,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // ends the dispatch below.
   if (message == WM_WINDOWPOSCHANGED || message == WM_SIZE) {
     UpdateFullScreenFrame(hwnd);
+  }
+  if (message == WM_CLOSE && AskToClose(hwnd)) {
+    return 0;
+  }
+  if (message == WM_TIMER && wparam == kCloseTimer) {
+    DestroyWindow(hwnd);
+    return 0;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.
@@ -123,6 +209,13 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;
+    case WM_COPYDATA: {
+      const auto* data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+      if (data->dwData != kStartMessage) {
+        break;
+      }
+      return TakeStart(*data) ? TRUE : FALSE;
+    }
   }
 
   return Win32Window::MessageHandler(hwnd, message, wparam, lparam);

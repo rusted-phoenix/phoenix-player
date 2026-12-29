@@ -1,14 +1,16 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:phoenix/app/app.dart' show phoenixTheme;
+import 'package:phoenix/app/double_click.dart' show debugDoubleClickTime;
 import 'package:phoenix/features/browse/application/library_providers.dart'
-    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider, recommendedMoviesProvider, recommendedShowsProvider;
+    show AppSettings, SettingsNotifier, settingsProvider, cacheStatsProvider, RecommendationFeedback, recommendationFeedbackProvider, LibraryLearnedNotifier, libraryLearnedProvider, LibraryProgressNotifier, libraryProgressProvider, recommendedMoviesProvider, recommendedShowsProvider, hasTasteHistoryProvider, similarMoviesProvider, similarShowsProvider;
 import 'package:phoenix/features/browse/application/pick_activity.dart';
 import 'package:phoenix/features/browse/application/release.dart';
 import 'package:phoenix/features/recommendations/application/recommendation_editor.dart';
@@ -28,19 +30,24 @@ import 'package:phoenix/ui/mobile/mobile_settings_sections.dart';
 import 'package:phoenix/ui/mobile/mobile_widgets.dart' show kMobilePagePadding;
 import 'package:phoenix/ui/tv/tv_recommendations_section.dart';
 
+import 'support/clicks.dart';
 import 'support/focused_row.dart';
+import 'support/text_check.dart';
+import 'support/title_app.dart' show loadRealFont;
 
 const _std = RecWeights(themes: 2, genres: 2, makers: 2, cast: 2, era: 2, rating: 2, familiarity: 0, recency: 0);
 
-RecPreferences _prefs({int revision = 0, RecWeights shared = _std, RecWeights? movies}) => RecPreferences(
-  revision: revision,
-  shared: shared,
-  movies: movies,
-  intoMovies: 2,
-  intoShows: 2,
-  pinned: const [],
-  ignored: const [],
-);
+RecPreferences _prefs({int revision = 0, RecWeights shared = _std, RecWeights? movies, bool hideAnime = true}) =>
+    RecPreferences(
+      revision: revision,
+      shared: shared,
+      movies: movies,
+      intoMovies: 2,
+      intoShows: 2,
+      pinned: const [],
+      ignored: const [],
+      hideAnime: hideAnime,
+    );
 
 /// Records calls; preview answers can be held back to test ordering.
 class _Learned extends LibraryLearnedNotifier {
@@ -119,6 +126,7 @@ class _FakeApi implements RecommendationApi {
         movie: MovieItem(
           imdbId: 'tt9000001',
           title: 'Alpha $id',
+          year: 2018,
           poster: poster,
           synopsis: '',
           genres: const ['Sci-Fi'],
@@ -139,6 +147,8 @@ class _FakeApi implements RecommendationApi {
     candidates: cold || nothingWatched ? 0 : 10,
   );
 
+  bool writable = true;
+
   @override
   RecSettingsInfo settings() => RecSettingsInfo(
     schema: 1,
@@ -147,7 +157,7 @@ class _FakeApi implements RecommendationApi {
     maxLevel: 4,
     maxShift: 2,
     maxPinsPerKind: 8,
-    writable: true,
+    writable: writable,
   );
 
   @override
@@ -169,6 +179,7 @@ class _FakeApi implements RecommendationApi {
       intoShows: draft.intoShows,
       pinned: draft.pinned,
       ignored: draft.ignored,
+      hideAnime: draft.hideAnime,
     );
     return RecApplyOutcome(status: 'saved', current: saved);
   }
@@ -429,6 +440,49 @@ void main() {
     expect(c.read(recommendationPreferencesRevisionProvider), before + 1);
   });
 
+  test('Apply refreshes only More Like This rows with changed tie-breaks or filters', () async {
+    var movies = 0, shows = 0;
+    final c = ProviderContainer(overrides: [
+      recommendationApiProvider.overrideWithValue(_FakeApi()),
+      similarMoviesProvider.overrideWith((ref, id) async {
+        movies++;
+        return const [];
+      }),
+      similarShowsProvider.overrideWith((ref, id) async {
+        shows++;
+        return const [];
+      }),
+    ]);
+    addTearDown(c.dispose);
+    c.listen(recommendationEditorProvider, (_, _) {});
+    c.listen(similarMoviesProvider('tt0000001'), (_, _) {});
+    c.listen(similarShowsProvider('tt0000002'), (_, _) {});
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    Future<void> applyAndCheck(int expectedMovies, int expectedShows) async {
+      await editor.apply();
+      await c.pump();
+      expect((movies, shows), (expectedMovies, expectedShows));
+    }
+
+    editor.setLevel(RecSignal.era, 4);
+    editor.setFamiliarity(2);
+    editor.setRecency(-2);
+    editor.setIntoShows(4);
+    editor.setIntoMovies(0);
+    await applyAndCheck(1, 1);
+    editor.setScope(RecScope.movies);
+    editor.setLevel(RecSignal.cast, 4);
+    await applyAndCheck(2, 1);
+    editor.setScope(RecScope.shared);
+    editor.setLevel(RecSignal.rating, 4);
+    await applyAndCheck(2, 2);
+    editor.setHideAnime(false);
+    await applyAndCheck(2, 3);
+    editor.setTitleAction('tt0000003', 'ignore');
+    await applyAndCheck(3, 4);
+  });
+
   test('a conflict keeps the draft and takes the newer revision', () async {
     final api = _FakeApi()..applyStatus = 'conflict';
     final (c, _) = _container(api);
@@ -485,6 +539,119 @@ void main() {
     await editor.refreshPreview();
     await _settle();
     expect(c.read(recommendationEditorProvider).preview?.handle, 3);
+  });
+
+  test('preview counts changes below the first six and distinguishes moves from new picks', () {
+    final api = _FakeApi();
+    final preview = api._preview(1, 1, 'draft');
+    final state = RecEditorState(
+      info: api.settings(),
+      draft: _prefs(shared: withSignal(_std, RecSignal.era, 4)),
+      preview: preview,
+      baselineIds: [for (var i = 1; i <= 9; i++) 'tt900000$i'],
+    );
+    final picks = [
+      for (final n in [1, 2, 3, 4, 5, 6, 9, 8, 0])
+        RecPreviewPick(
+          movie: MovieItem(
+            imdbId: 'tt900000$n',
+            title: 'Film $n',
+            synopsis: '',
+            genres: const [],
+            directors: const [],
+            cast: const [],
+            sources: const [],
+          ),
+          reasonKind: 'genres',
+          reasonValues: const [],
+        ),
+    ];
+    expect(state.previewChanges(picks), (added: 1, moved: 1));
+    expect(state.rankDelta('tt9000009', 0), 8);
+    expect(state.rankDelta('tt9000000', 0), 0);
+    expect(state.copyWith(previewBusy: true).previewChanges(picks), isNull);
+    expect(state.copyWith(draft: _prefs()).previewChanges(picks), isNull);
+  });
+
+  test('changing the edit scope previews the corresponding picks from cache', () async {
+    final (c, api) = _container();
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    editor.setScope(RecScope.shows);
+    editor.setLevel(RecSignal.era, 4);
+    await _settle();
+    expect(c.read(recommendationEditorProvider).previewShows, isTrue);
+    expect(api.previews.last.$2.shows?.era, 4);
+    editor.setScope(RecScope.shared);
+    expect(c.read(recommendationEditorProvider).previewShows, isTrue);
+    editor.setScope(RecScope.movies);
+    await _settle();
+    expect(c.read(recommendationEditorProvider).previewShows, isFalse);
+    expect(api.begins, [(false, false), (true, false), (false, false)]);
+  });
+
+  test('one-way influences and series filtering preview the affected row from cache', () async {
+    final (c, api) = _container();
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    editor.setIntoShows(4);
+    await _settle();
+    expect(c.read(recommendationEditorProvider).previewShows, isTrue);
+    expect(api.previews.last.$2.intoShows, 4);
+    editor.setIntoMovies(0);
+    await _settle();
+    expect(c.read(recommendationEditorProvider).previewShows, isFalse);
+    expect(api.previews.last.$2.intoMovies, 0);
+    editor.setHideAnime(false);
+    await _settle();
+    expect(api.begins, [(false, false), (true, false), (false, false), (true, false)]);
+    expect(api.previews.last.$2.hideAnime, isFalse);
+  });
+
+  test('All picks explains which rows still follow the shared settings', () {
+    final (c, _) = _container();
+    addTearDown(c.dispose);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    final l = AppLocalizationsEn();
+    String? hint() => recScopeHint(l, c.read(recommendationEditorProvider).draft!, RecScope.shared);
+    expect(hint(), isNull);
+    editor.setScope(RecScope.shows);
+    editor.setLevel(RecSignal.rating, 3);
+    expect(hint(), l.recSharedMoviesOnly);
+    editor.setScope(RecScope.movies);
+    editor.setLevel(RecSignal.era, 4);
+    expect(hint(), l.recSharedNeither);
+    editor.setScope(RecScope.shows);
+    editor.followShared();
+    expect(hint(), l.recSharedSeriesOnly);
+  });
+
+  test('a shared change previews the row still following shared settings', () async {
+    final (c, _) = _container();
+    addTearDown(c.dispose);
+    await Future<void>.delayed(Duration.zero);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    editor.setScope(RecScope.movies);
+    editor.setLevel(RecSignal.cast, 4);
+    editor.setScope(RecScope.shared);
+    editor.setRecency(1);
+    expect(c.read(recommendationEditorProvider).previewShows, isTrue);
+    editor.setScope(RecScope.movies);
+    await editor.setPreviewShows(true);
+    editor.setFamiliarity(1);
+    expect(c.read(recommendationEditorProvider).previewShows, isFalse);
+  });
+
+  test('selecting the current level leaves the row following shared settings', () {
+    final (c, _) = _container();
+    addTearDown(c.dispose);
+    final editor = c.read(recommendationEditorProvider.notifier);
+    editor.setScope(RecScope.movies);
+    editor.setLevel(RecSignal.cast, _std.cast);
+    expect(c.read(recommendationEditorProvider).draft!.movies, isNull);
+    expect(c.read(recommendationEditorProvider).dirty, isFalse);
   });
 
   test('a movies edit starts an override that can follow shared again', () async {
@@ -847,6 +1014,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.byType(PhoenixCachedPoster), findsOneWidget);
+      expect(find.text('2018'), findsOneWidget);
       expect(find.byType(PhoenixNetworkImage), findsNothing);
       expect(api.begins, [(false, false)]);
     });
@@ -878,6 +1046,45 @@ void main() {
         expect(find.text(l.recPreviewEmpty), watched ? findsNothing : findsOneWidget);
       });
     }
+  }
+
+  for (final locale in AppLocalizations.supportedLocales) {
+    testWidgets('$locale: every text of the recommendation settings on a phone can be read whole', (tester) async {
+      await tester.runAsync(loadRealFont);
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAllTestValues);
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 5000);
+      tester.platformDispatcher.localesTestValue = [locale];
+      final l = lookupAppLocalizations(locale);
+      bool isTitle(String text) => ['Alpha', 'Starlight', 'Orbit'].any(text.startsWith);
+      final problems = <String>[];
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(_FakeApi()),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: phoenixTheme(),
+          home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+        ),
+      ));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      problems.addAll(await textProblemsOnPhones(tester, 'settings', height: 5000, byDesign: isTitle));
+      await tester.tap(find.text(l.recHistoryManage));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      problems.addAll(await textProblemsOnPhones(tester, 'history', byDesign: isTitle));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+      debugDefaultTargetPlatformOverride = null;
+      expect(problems.join('\n'), isEmpty);
+    });
   }
 
   testWidgets('preview posters are decoded at twice the width they are drawn at', (tester) async {
@@ -1175,6 +1382,46 @@ void main() {
     expect(find.text(l.recHistoryLoadMore), findsNothing);
   });
 
+  testWidgets('desktop history: a double-click takes one title off the ignored ones, not two', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    debugDoubleClickTime = const Duration(milliseconds: 500);
+    addTearDown(() => debugDoubleClickTime = null);
+    final l = AppLocalizationsEn();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(_FakeApi()..historyItems = _library(9)),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+        ],
+        child: MaterialApp(
+          theme: phoenixTheme(),
+          localizationsDelegates: phoenixLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(l.recHistoryManage));
+    await tester.tap(find.text(l.recHistoryManage));
+    await tester.pumpAndSettle();
+    final app = ProviderScope.containerOf(tester.element(find.byType(RecommendationsSettingsSection)));
+    List<String> ignored() => app.read(recommendationEditorProvider).draft!.ignored;
+    for (var i = 1; i <= 4; i++) {
+      app.read(recommendationEditorProvider.notifier).setTitleAction('tt000000$i', 'ignore');
+    }
+    await tester.tap(find.text(l.recHistoryFilterIgnored).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Title 1'), findsOneWidget);
+    expect(find.text('Title 9'), findsNothing);
+    // The row goes away and the next one comes up to the pointer.
+    await clicksAt(tester, tester.getCenter(find.text(l.recHistoryActionNormal).first), gap: 400);
+    await tester.pumpAndSettle();
+    expect(ignored(), ['tt0000002', 'tt0000003', 'tt0000004']);
+  });
+
   testWidgets('R4: folding the phone recommendations category preserves unsaved edits', (tester) async {
     final api = _FakeApi();
     await tester.pumpWidget(
@@ -1364,6 +1611,264 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(tester.getRect(inSheet(find.byType(ListView))).bottom, lessThanOrEqualTo(932 - 336));
       expect(find.text('Title 1').hitTestable(), findsOneWidget);
+    });
+  });
+
+  group('Hide anime switch', () {
+    testWidgets('desktop and phone Settings show default-on switch without history and follow draft/Apply/Cancel/Restore/read-only', (tester) async {
+      final api = _FakeApi();
+      final container = ProviderContainer(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          settingsProvider.overrideWith(_MemorySettings.new),
+          hasTasteHistoryProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      // Start on narrow phone width (320 px) with large text scale (1.6x).
+      tester.view.physicalSize = const Size(320, 840);
+      tester.view.devicePixelRatio = 1.0;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.platformDispatcher.clearAllTestValues();
+      });
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final l = AppLocalizationsEn();
+      expect(find.text(l.recHideAnime), findsOneWidget);
+      expect(find.text(l.recHideAnimeDesc), findsOneWidget);
+      final swFinder = find.byKey(const ValueKey('rec-hide-anime-switch'));
+      expect(tester.widget<Switch>(swFinder).value, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
+
+      // Toggling stages a draft without changing saved state or seriesFilterRevisionProvider.
+      final revBefore = container.read(seriesFilterRevisionProvider);
+      await tester.tap(swFinder);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(swFinder).value, isFalse);
+      expect(container.read(recommendationEditorProvider).dirty, isTrue);
+      expect(container.read(seriesFilterRevisionProvider), revBefore);
+
+      // Cancel drops the draft and flips the switch back ON.
+      await tester.ensureVisible(find.text(l.cancel));
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(swFinder).value, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
+
+      // Toggle OFF -> Apply saves and bumps seriesFilterRevisionProvider.
+      await tester.ensureVisible(swFinder);
+      await tester.tap(swFinder);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(l.recApply));
+      await tester.tap(find.text(l.recApply));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).info!.saved.hideAnime, isFalse);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
+      expect(container.read(seriesFilterRevisionProvider), revBefore + 1);
+
+      // Applying an unrelated weight change must NOT bump seriesFilterRevisionProvider.
+      final revAfterHide = container.read(seriesFilterRevisionProvider);
+      container.read(recommendationEditorProvider.notifier).setLevel(RecSignal.genres, 3);
+      await container.read(recommendationEditorProvider.notifier).apply();
+      await tester.pumpAndSettle();
+      expect(container.read(seriesFilterRevisionProvider), revAfterHide);
+
+      // Restore defaults stages hideAnime = true without saving until Apply.
+      container.read(recommendationEditorProvider.notifier).restoreDefaults();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Switch>(swFinder).value, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isTrue);
+    });
+
+    testWidgets('read-only recommendations disable the Hide anime switch on desktop and TV', (tester) async {
+      final api = _FakeApi()..writable = false;
+      final container = ProviderContainer(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          settingsProvider.overrideWith(_MemorySettings.new),
+          hasTasteHistoryProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final sw = tester.widget<Switch>(find.byKey(const ValueKey('rec-hide-anime-switch')));
+      expect(sw.onChanged, isNull);
+
+      // TV read-only row ignores activation without crashing or marking dirty.
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: TvRecommendationsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('tv-rec-hide-anime-toggle')));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).draft!.hideAnime, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
+    });
+
+    testWidgets('TV Settings shows Hide anime toggle without history and supports draft/Apply', (tester) async {
+      final api = _FakeApi();
+      final container = ProviderContainer(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          settingsProvider.overrideWith(_MemorySettings.new),
+          hasTasteHistoryProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: TvRecommendationsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final l = AppLocalizationsEn();
+      final toggle = find.byKey(const ValueKey('tv-rec-hide-anime-toggle'));
+      expect(toggle, findsOneWidget);
+      expect(find.text(l.recHideAnime), findsOneWidget);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).draft!.hideAnime, isFalse);
+      expect(find.text(l.recApply), findsOneWidget);
+
+      await tester.tap(find.text(l.recApply));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).info!.saved.hideAnime, isFalse);
+      expect(container.read(recommendationEditorProvider).dirty, isFalse);
+    });
+
+    test('restoreDefaultsSummary does not count Hide anime as a weight override', () {
+      final defaults = _prefs();
+      final onlyHideAnime = _prefs(hideAnime: false);
+      final summary = restoreDefaultsSummary(onlyHideAnime, defaults);
+      expect(summary.weightOverrides, 0);
+      expect(summary.pins, 0);
+      expect(summary.ignores, 0);
+      expect(summary.hideAnimeChanged, isTrue);
+
+      final withWeight = _prefs(hideAnime: false, movies: _std);
+      final combined = restoreDefaultsSummary(withWeight, defaults);
+      expect(combined.weightOverrides, 1);
+      expect(combined.hideAnimeChanged, isTrue);
+
+      final unchanged = restoreDefaultsSummary(defaults, defaults);
+      expect(unchanged.weightOverrides, 0);
+      expect(unchanged.hideAnimeChanged, isFalse);
+    });
+
+    testWidgets('Restore defaults confirmation describes Hide anime accurately on desktop and TV', (tester) async {
+      final api = _FakeApi()..saved = _prefs(hideAnime: false);
+      final container = ProviderContainer(
+        overrides: [
+          recommendationApiProvider.overrideWithValue(api),
+          recommendationFeedbackProvider.overrideWith(_EmptyFeedback.new),
+          settingsProvider.overrideWith(_MemorySettings.new),
+          hasTasteHistoryProvider.overrideWithValue(false),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: RecommendationsSettingsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final l = AppLocalizationsEn();
+      await tester.ensureVisible(find.text(l.recRestoreDefaults));
+      await tester.tap(find.text(l.recRestoreDefaults));
+      await tester.pumpAndSettle();
+      expect(find.text(l.recRestoreConfirmHideAnimeOnly), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, l.cancel));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).draft!.hideAnime, isFalse);
+
+      // Add a weight override too: dialog mentions both Hide anime and 1 weight override.
+      container.read(recommendationEditorProvider.notifier).setIntoMovies(3);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(l.recRestoreDefaults));
+      await tester.tap(find.text(l.recRestoreDefaults));
+      await tester.pumpAndSettle();
+      expect(find.text(l.recRestoreConfirmBodyWithHideAnime(1, 0, 0)), findsOneWidget);
+      // Confirm stages defaults without writing until Apply.
+      await tester.tap(find.widgetWithText(FilledButton, l.recRestoreDefaults));
+      await tester.pumpAndSettle();
+      expect(container.read(recommendationEditorProvider).draft!.hideAnime, isTrue);
+      expect(container.read(recommendationEditorProvider).dirty, isTrue);
+      expect(container.read(recommendationEditorProvider).info!.saved.hideAnime, isFalse);
+
+      // TV side panel also uses the Hide-anime-only message when only Hide anime differs.
+      container.read(recommendationEditorProvider.notifier).cancel();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: ThemeData.dark(),
+            home: const Scaffold(body: SingleChildScrollView(child: TvRecommendationsSection())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text(l.recRestoreDefaults));
+      await tester.tap(find.text(l.recRestoreDefaults));
+      await tester.pumpAndSettle();
+      expect(find.text(l.recRestoreConfirmHideAnimeOnly), findsOneWidget);
     });
   });
 }

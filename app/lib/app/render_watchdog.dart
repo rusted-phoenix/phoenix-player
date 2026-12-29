@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:ui' as ui;
 
 import 'package:ffi/ffi.dart';
@@ -19,7 +20,7 @@ const String waitForPidFlag = '--wait-for-pid';
 /// (`EGL Error: Context Lost`). The engine never recreates it: the app keeps
 /// running and builds frames, but nothing reaches the screen until a restart.
 /// Frame timings still arrive for those failed frames, so they can't tell.
-/// Instead, while frames are being produced, [tick] asks [probe] to rasterize
+/// Instead, while the app builds frames, [tick] asks [probe] to rasterize
 /// a tiny picture on the GPU. That fails when the render context can't be
 /// made current, and times out when the raster thread is stuck.
 /// [failuresToTrip] failed probes in a row call [onDead] once.
@@ -44,10 +45,15 @@ class RenderWatchdog {
   /// Whether [onDead] has been called.
   bool get tripped => _tripped;
 
-  /// Records [count] frames that went through the rasterizer.
+  /// Counts the app's frames from now on, when they are built. The engine
+  /// reports drawn ones up to a second later, and from the very thread that may
+  /// be stuck: a page opened after a quiet moment would never be reported.
+  void watchFrames() => SchedulerBinding.instance.addPersistentFrameCallback((_) => onFrames(1));
+
+  /// Records [count] frames that the app built.
   void onFrames(int count) => _framesSinceCheck += count;
 
-  /// Probes the GPU if frames were produced since the last check (or the last
+  /// Probes the GPU if frames were built since the last check (or the last
   /// probe failed). Idle apps are never probed.
   Future<void> tick() async {
     if (_tripped || _checking) return;
@@ -80,7 +86,7 @@ class RenderWatchdog {
       probe: simulate ? () async => false : probeGpu,
       onDead: () => _offerRestart(args),
     );
-    SchedulerBinding.instance.addTimingsCallback((t) => watchdog.onFrames(t.length));
+    watchdog.watchFrames();
     Timer.periodic(_interval, (timer) {
       if (watchdog.tripped) {
         timer.cancel();
@@ -115,8 +121,7 @@ Future<bool> probeGpu({Duration timeout = const Duration(seconds: 5)}) async {
 /// restart; on yes starts a new instance and ends this one at once.
 Future<void> _offerRestart(List<String> args) async {
   final l10n = currentL10n;
-  final answer = _messageBox(l10n.renderLostTitle, l10n.renderLostBody);
-  if (answer != _idYes) return;
+  if (!await askRestart(l10n.renderLostTitle, l10n.renderLostBody)) return;
   try {
     await Process.start(
       Platform.resolvedExecutable,
@@ -131,6 +136,18 @@ Future<void> _offerRestart(List<String> args) async {
   // hang a normal shutdown. Store writes are atomic, so nothing is torn.
   _terminateProcess(_getCurrentProcess(), 0);
 }
+
+/// Whether the answer to the native question is Yes.
+///
+/// It waits on a thread of its own, not on the one that runs the app and its
+/// window: that thread ends when the window is closed, and Windows then ends the
+/// question with a Yes nobody gave. The app that was closed started again.
+@visibleForTesting
+Future<bool> askRestart(
+  String title,
+  String body, {
+  int Function(String title, String body) show = _messageBox,
+}) => Isolate.run(() => show(title, body) == _idYes);
 
 const int _idYes = 6;
 // MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST

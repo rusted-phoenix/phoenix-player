@@ -39,7 +39,7 @@ class PhoenixBakedBlur extends StatefulWidget {
   /// the blur.
   final List<double>? colorMatrix;
 
-  /// Shown when the image can't be loaded.
+  /// Shown when the image can't be loaded or read.
   final Widget? fallback;
 
   @override
@@ -59,6 +59,9 @@ class _PhoenixBakedBlurState extends State<PhoenixBakedBlur> {
   ({double sigma, int scale})? _bakedFor;
   Size _size = Size.zero;
   int _generation = 0;
+
+  /// Counts the pictures: only the newest is read to the end.
+  int _picture = 0;
   bool _failed = false;
 
   /// A bake is running; [_again] asks for one more when it ends (window
@@ -102,18 +105,39 @@ class _PhoenixBakedBlurState extends State<PhoenixBakedBlur> {
 
   Future<void> _onImage(ImageInfo info) async {
     final image = info.image;
-    final gen = ++_generation;
-    final data = await image.toByteData();
+    // Not [_generation]: a change of size blurs the picture before once more,
+    // which must not throw the new one away.
+    final gen = ++_picture;
     final w = image.width;
     final h = image.height;
+    final data = await _read(image, () => mounted && gen == _picture);
     info.dispose();
-    if (!mounted || gen != _generation || data == null) return;
+    if (!mounted || gen != _picture) return;
+    if (data == null) {
+      setState(() => _failed = true);
+      return;
+    }
+    _generation++; // A blur of the picture before that still runs is stale.
     _pixels = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     _w = w;
     _h = h;
     _failed = false;
     _bakedFor = null;
     unawaited(_bake());
+  }
+
+  /// The pixels of [image], as long as they are [wanted]. A graphics card that
+  /// is very busy now and then fails to hand them back.
+  static Future<ByteData?> _read(ui.Image image, bool Function() wanted) async {
+    for (var left = 2; wanted(); left--) {
+      try {
+        return await image.toByteData();
+      } catch (_) {
+        if (left == 0) return null;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    }
+    return null;
   }
 
   void _stopListening() {

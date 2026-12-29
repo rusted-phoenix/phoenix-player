@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/details/presentation/source_picker.dart' show emptySourceHint, formatBytes;
@@ -14,6 +15,7 @@ import '../../src/rust/api/catalog.dart' as catalog;
 import '../../src/rust/api/stream.dart' as stream_api;
 import '../../src/rust/api/types.dart';
 import '../mobile/mobile_platform.dart' show openExternalLink;
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
@@ -26,14 +28,15 @@ import '../../features/diagnostics/application/error_report.dart';
 /// Queues a torrent source in Downloads for background download without
 /// opening the player, and displays a sleek Cinema Noir status toast.
 Future<void> queueTorrentDownload(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   required SourceItem source,
   String? fallbackTitle,
   int? season,
   int? episode,
 }) async {
   final l = context.l10n;
+  // Not the page's `ref`: it fails when the page is left before the torrent answers.
+  final app = ProviderScope.containerOf(context, listen: false);
   final messenger = ScaffoldMessenger.maybeOf(context);
   messenger?.hideCurrentSnackBar();
   messenger?.showSnackBar(
@@ -66,8 +69,8 @@ Future<void> queueTorrentDownload(
       if (index == null) return;
       name = await queue(index);
     }
-    ref.invalidate(cachedTorrentHashesProvider);
-    ref.invalidate(cacheStatsProvider);
+    app.invalidate(cachedTorrentHashesProvider);
+    app.invalidate(cacheStatsProvider);
     if (!context.mounted) return;
     final display = name.trim().isNotEmpty
         ? name.trim()
@@ -309,7 +312,7 @@ const detailsEyebrowStyle = TextStyle(
   letterSpacing: 1.4,
 );
 
-/// Full-bleed 430px hero shared by Movie and Show details: crisp fanart with
+/// Full-bleed hero shared by Movie and Show details: crisp fanart with
 /// readability gradients, 192x288 poster on the 36px rail, gold eyebrow,
 /// 42px title, meta line, 3-line synopsis, and an action row.
 class DetailsHeroStage extends StatelessWidget {
@@ -338,47 +341,50 @@ class DetailsHeroStage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: credits != null ? 492 : 470,
+    // Higher only when the text and buttons need it: large text, small window.
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: credits != null ? 492 : 470),
       child: Stack(
-        fit: StackFit.expand,
+        fit: StackFit.passthrough,
         children: [
           // The art and its text shade fade out over the lower part (mask), so
           // the hero melts into the screen's blurred wallpaper with no edge.
-          RepaintBoundary(
-            child: ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (rect) => const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: [0.0, 0.5, 0.78, 1.0],
-                colors: [Color(0xFF000000), Color(0xFF000000), Color(0x8C000000), Color(0x00000000)],
-              ).createShader(rect),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (heroArt != null)
-                    PhoenixNetworkImage(
-                      imageUrl: heroArt!,
-                      alignment: const Alignment(0.2, -0.25),
-                      memCacheWidth: 1600,
-                      errorWidget: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                  // Left-to-right shade so the title stays readable.
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        stops: [0.0, 0.45, 0.80, 1.0],
-                        colors: [
-                          Color(0xE6070709),
-                          Color(0x99070709),
-                          Color(0x1F070709),
-                          Color(0x00070709),
-                        ],
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.0, 0.5, 0.78, 1.0],
+                  colors: [Color(0xFF000000), Color(0xFF000000), Color(0x8C000000), Color(0x00000000)],
+                ).createShader(rect),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (heroArt != null)
+                      PhoenixNetworkImage(
+                        imageUrl: heroArt!,
+                        alignment: const Alignment(0.2, -0.25),
+                        memCacheWidth: 1600,
+                        errorWidget: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    // Left-to-right shade so the title stays readable.
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          stops: [0.0, 0.45, 0.80, 1.0],
+                          colors: [
+                            Color(0xE6070709),
+                            Color(0x99070709),
+                            Color(0x1F070709),
+                            Color(0x00070709),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -705,49 +711,62 @@ class DetailsSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(eyebrow, style: detailsEyebrowStyle),
-            const SizedBox(height: 3),
-            Row(
-              children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.title,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                if (titleAction != null) ...[
-                  const SizedBox(width: 14),
-                  titleAction!,
-                ],
-                if (loadingText != null) ...[
-                  const SizedBox(width: 12),
-                  const SizedBox(
-                    width: 13,
-                    height: 13,
-                    child: CircularProgressIndicator(strokeWidth: 1.8, color: PhoenixColors.accent),
-                  ),
-                  const SizedBox(width: 7),
+    // Controls that don't fit beside the title (a series with many seasons) go
+    // below it, over the whole width.
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.end,
+        spacing: 24,
+        runSpacing: 12,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(eyebrow, style: detailsEyebrowStyle),
+              const SizedBox(height: 3),
+              // What has no room beside the title goes below it.
+              Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: titleAction != null ? 14 : 12,
+                runSpacing: 6,
+                children: [
                   Text(
-                    loadingText!,
-                    style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                    title,
+                    style: const TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.title,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.3,
+                    ),
                   ),
+                  ?titleAction,
+                  if (loadingText != null)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(strokeWidth: 1.8, color: PhoenixColors.accent),
+                        ),
+                        const SizedBox(width: 7),
+                        Flexible(
+                          child: Text(
+                            loadingText!,
+                            style: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
-              ],
-            ),
-          ],
-        ),
-        const Spacer(),
-        ?trailing,
-      ],
+              ),
+            ],
+          ),
+          ?trailing,
+        ],
+      ),
     );
   }
 }
@@ -887,8 +906,8 @@ class FilterPill extends StatelessWidget {
         onTap: onTap,
         // No alignment: an aligned Container grows to fill a Wrap row.
         child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          constraints: const BoxConstraints(minHeight: 34),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
           decoration: BoxDecoration(
             color: active ? color.withValues(alpha: 0.24) : PhoenixColors.glassIsland,
             borderRadius: BorderRadius.circular(PhoenixRadius.pill),
@@ -899,13 +918,15 @@ class FilterPill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                label,
-                style: TextStyle(
-                  color: active ? Colors.white : PhoenixColors.textSecondary,
-                  fontSize: PhoenixType.small,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+              Flexible(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    color: active ? Colors.white : PhoenixColors.textSecondary,
+                    fontSize: PhoenixType.small,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
               if (trailingIcon != null) ...[
@@ -1206,7 +1227,17 @@ class _TorrentRowState extends State<_TorrentRow> {
   bool _hovered = false;
   bool _copied = false;
   Timer? _copiedTimer;
-  DateTime? _lastTap;
+  final _clicks = DoubleClicks();
+
+  @override
+  void didUpdateWidget(covariant _TorrentRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.source.magnet != widget.source.magnet ||
+        oldWidget.source.fileIndex != widget.source.fileIndex) {
+      _copiedTimer?.cancel();
+      _copied = false;
+    }
+  }
 
   @override
   void dispose() {
@@ -1225,14 +1256,11 @@ class _TorrentRowState extends State<_TorrentRow> {
 
   void _handleTap() {
     if (widget.tooBig) return;
-    final now = DateTime.now();
-    if (_lastTap != null && now.difference(_lastTap!) < const Duration(milliseconds: 350)) {
-      _lastTap = null;
+    if (_clicks.isSecondOn(('source', widget.source.magnet, widget.source.fileIndex))) {
       widget.onDoubleTap();
-      return;
+    } else {
+      widget.onTap();
     }
-    _lastTap = now;
-    widget.onTap();
   }
 
   @override
@@ -1258,6 +1286,8 @@ class _TorrentRowState extends State<_TorrentRow> {
   }
 
   Widget _buildRow(BuildContext context, SourceItem s, String label, Color health, String providerLabel) {
+    final textSize = MediaQuery.textScalerOf(context);
+    double column(double width) => math.max(width, textSize.scale(width));
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _hovered = true),
@@ -1267,8 +1297,9 @@ class _TorrentRowState extends State<_TorrentRow> {
         onTap: _handleTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 100),
-          height: 42,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          constraints: const BoxConstraints(minHeight: 42),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           decoration: BoxDecoration(
             color: widget.active
                 ? const Color(0x1AEF4A3C)
@@ -1279,185 +1310,192 @@ class _TorrentRowState extends State<_TorrentRow> {
                 ? const Border(left: BorderSide(color: PhoenixColors.accent, width: 2.5))
                 : null,
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 6.5,
-                height: 6.5,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: health),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: widget.active ? Colors.white : PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.small,
-                    fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
+          // Large text puts the facts under the name.
+          child: PhoenixBesideOrBelow(
+            nameWidth: textSize.scale(160),
+            gap: 10,
+            belowAtEnd: true,
+            name: Row(
+              children: [
+                Container(
+                  width: 6.5,
+                  height: 6.5,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: health),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: widget.active ? Colors.white : PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.small,
+                      fontWeight: widget.active ? FontWeight.w500 : FontWeight.w400,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              if (widget.resumeSecs != null) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: PhoenixColors.accentTint,
-                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                    border: Border.all(color: PhoenixColors.accentDisabled),
+              ],
+            ),
+            actions: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (widget.resumeSecs != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: PhoenixColors.accentTint,
+                      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                      border: Border.all(color: PhoenixColors.accentDisabled),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.history_rounded, size: 11, color: PhoenixColors.accent),
+                        const SizedBox(width: 3),
+                        Text(
+                          formatTimestamp(widget.resumeSecs!),
+                          style: const TextStyle(
+                            color: PhoenixColors.accent,
+                            fontSize: PhoenixType.micro,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.history_rounded, size: 11, color: PhoenixColors.accent),
-                      const SizedBox(width: 3),
-                      Text(
-                        formatTimestamp(widget.resumeSecs!),
+                if (widget.tooBig) PhoenixTag(label: context.l10n.sourceTooBig),
+                if (widget.cached)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: const Color(0x2034C759),
+                      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                      border: Border.all(color: const Color(0x5034C759)),
+                    ),
+                    child: Text(
+                      context.l10n.cachedBadge,
+                      style: TextStyle(
+                        color: PhoenixColors.healthyGreen,
+                        fontSize: PhoenixType.micro,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                if (widget.active)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: PhoenixColors.accent,
+                      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_rounded, size: 11.5, color: PhoenixColors.accentOn),
+                        SizedBox(width: 3),
+                        Text(
+                          context.l10n.selectedBadge,
+                          style: TextStyle(
+                            color: PhoenixColors.accentOn,
+                            fontSize: PhoenixType.micro,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                // Neutral provider tag: red is reserved for selection/active state,
+                // so a list of red tags no longer reads as a list of warnings.
+                PhoenixTag(label: providerLabel),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: column(28),
+                      child: Text(
+                        (s.language ?? 'EN').toUpperCase(),
+                        textAlign: TextAlign.center,
                         style: const TextStyle(
-                          color: PhoenixColors.accent,
-                          fontSize: PhoenixType.micro,
-                          fontWeight: FontWeight.w600,
+                          color: PhoenixColors.textMuted,
+                          fontSize: PhoenixType.caption,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: column(84),
+                      child: Text(
+                        s.peers > 0 ? '${s.seeds} / ${s.peers}' : context.l10n.seedCount(s.seeds),
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          color: PhoenixColors.textSecondary,
+                          fontSize: PhoenixType.small,
                           fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (widget.tooBig) ...[
-                PhoenixTag(label: context.l10n.sourceTooBig),
-                const SizedBox(width: 6),
-              ],
-              if (widget.cached) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0x2034C759),
-                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                    border: Border.all(color: const Color(0x5034C759)),
-                  ),
-                  child: Text(
-                    context.l10n.cachedBadge,
-                    style: TextStyle(
-                      color: PhoenixColors.healthyGreen,
-                      fontSize: PhoenixType.micro,
-                      fontWeight: FontWeight.w600,
                     ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (widget.active)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: PhoenixColors.accent,
-                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.check_rounded, size: 11.5, color: PhoenixColors.accentOn),
-                      SizedBox(width: 3),
-                      Text(
-                        context.l10n.selectedBadge,
+                    const SizedBox(width: 14),
+                    SizedBox(
+                      width: column(48),
+                      child: Text(
+                        s.quality,
+                        textAlign: TextAlign.right,
                         style: TextStyle(
-                          color: PhoenixColors.accentOn,
-                          fontSize: PhoenixType.micro,
-                          fontWeight: FontWeight.w700,
+                          color: widget.active ? Colors.white : PhoenixColors.textPrimary,
+                          fontSize: PhoenixType.small,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              if (widget.active) const SizedBox(width: 6),
-              // Neutral provider tag: red is reserved for selection/active state,
-              // so a list of red tags no longer reads as a list of warnings.
-              PhoenixTag(label: providerLabel),
-              const SizedBox(width: 16),
-              SizedBox(
-                width: 28,
-                child: Text(
-                  (s.language ?? 'EN').toUpperCase(),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: PhoenixColors.textMuted,
-                    fontSize: PhoenixType.caption,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 84,
-                child: Text(
-                  s.peers > 0 ? '${s.seeds} / ${s.peers}' : context.l10n.seedCount(s.seeds),
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: PhoenixColors.textSecondary,
-                    fontSize: PhoenixType.small,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              SizedBox(
-                width: 48,
-                child: Text(
-                  s.quality,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    color: widget.active ? Colors.white : PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.small,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              SizedBox(
-                width: 66,
-                child: Text(
-                  s.sizeBytes != null ? formatBytes(s.sizeBytes!.toDouble()) : '—',
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    color: PhoenixColors.textMuted,
-                    fontSize: PhoenixType.small,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              if (widget.onDownload != null)
-                Tooltip(
-                  message: context.l10n.download,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: widget.onDownload,
-                    child: Padding(
-                      padding: const EdgeInsets.all(5),
-                      child: Icon(
-                        Icons.download_rounded,
-                        size: 15,
-                        color: _hovered || widget.active
-                            ? PhoenixColors.textSecondary
-                            : PhoenixColors.textDim,
+                    ),
+                    const SizedBox(width: 14),
+                    SizedBox(
+                      width: column(66),
+                      child: Text(
+                        s.sizeBytes != null ? formatBytes(s.sizeBytes!.toDouble()) : '—',
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(
+                          color: PhoenixColors.textMuted,
+                          fontSize: PhoenixType.small,
+                          fontFeatures: [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              Tooltip(
-                message: _copied ? context.l10n.magnetCopied : context.l10n.copyMagnet,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _copyMagnet,
-                  child: Padding(
-                    padding: const EdgeInsets.all(5),
-                    child: Icon(
-                      _copied ? Icons.check_rounded : Icons.link_rounded,
+                    const SizedBox(width: 10),
+                    if (widget.onDownload != null)
+                      Tooltip(
+                        message: context.l10n.download,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: widget.onDownload,
+                          child: Padding(
+                            padding: const EdgeInsets.all(5),
+                            child: Icon(
+                              Icons.download_rounded,
+                              size: 15,
+                              color: _hovered || widget.active
+                                  ? PhoenixColors.textSecondary
+                                  : PhoenixColors.textDim,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Tooltip(
+                      message: _copied ? context.l10n.magnetCopied : context.l10n.copyMagnet,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _copyMagnet,
+                        child: Padding(
+                          padding: const EdgeInsets.all(5),
+                          child: Icon(
+                            _copied ? Icons.check_rounded : Icons.link_rounded,
                       size: 15,
                       color: _copied
                           ? PhoenixColors.healthyGreen
@@ -1468,7 +1506,10 @@ class _TorrentRowState extends State<_TorrentRow> {
                   ),
                 ),
               ),
-            ],
+                ],
+              ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1480,6 +1521,7 @@ class _TorrentRowState extends State<_TorrentRow> {
 class SimilarRailTitle {
   const SimilarRailTitle({
     required this.imdbId,
+    required this.isMovie,
     required this.title,
     required this.year,
     required this.poster,
@@ -1491,6 +1533,7 @@ class SimilarRailTitle {
   });
 
   final String imdbId;
+  final bool isMovie;
   final String title;
   final int? year;
   final String? poster;
@@ -1590,6 +1633,7 @@ class _SimilarTitlesRailState extends State<SimilarTitlesRail> {
                 return SizedBox(
                   width: 166,
                   child: DesktopMediaCard(
+                    id: (item.isMovie ? 'movie' : 'show', item.imdbId),
                     title: item.title,
                     subtitle: item.year?.toString() ?? '',
                     poster: item.poster,

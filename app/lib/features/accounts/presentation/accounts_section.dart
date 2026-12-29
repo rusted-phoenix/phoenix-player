@@ -6,8 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/close_own_route.dart';
 import '../../../src/rust/api/accounts.dart' as accounts;
+import '../../browse/application/library_providers.dart' show UiMode, uiModeProvider;
 import '../../../ui/mobile/mobile_platform.dart' show openExternalLink;
+import '../../../ui/theme/phoenix_controls.dart';
 import '../../../ui/theme/phoenix_focus.dart';
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_theme.dart';
@@ -110,23 +113,7 @@ class _AccountHeader extends StatelessWidget {
             children: [
               Text(title, style: _titleStyle),
               const SizedBox(height: 2),
-              Row(
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      status,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
-                    ),
-                  ),
-                ],
-              ),
+              PhoenixStatusLine(text: status, color: color),
             ],
           ),
         ),
@@ -198,12 +185,14 @@ class _HelperLink extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                label,
-                style: const TextStyle(
-                  color: PhoenixColors.accent,
-                  fontSize: PhoenixType.small,
-                  fontWeight: FontWeight.w500,
+              Flexible(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: PhoenixColors.accent,
+                    fontSize: PhoenixType.small,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
               if (icon != null) ...[
@@ -229,9 +218,17 @@ class _TraktCard extends ConsumerStatefulWidget {
 
 class _TraktCardState extends ConsumerState<_TraktCard> {
   final _clientId = TextEditingController();
+  /// For what goes on after this page is closed: `ref` fails then.
+  late final ProviderContainer _app;
   bool _editingKeys = false;
   bool _busy = false;
   String? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    _app = ProviderScope.containerOf(context, listen: false);
+  }
 
   @override
   void dispose() {
@@ -251,9 +248,9 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
     });
     try {
       await accounts.traktSaveClientId(clientId: id);
-      _clientId.clear();
-      ref.invalidate(traktStatusProvider);
+      _app.invalidate(traktStatusProvider);
       if (mounted) {
+        _clientId.clear();
         setState(() {
           _editingKeys = false;
           _notice = context.l10n.traktClientIdSaved(_secretStoreName(context.l10n));
@@ -282,7 +279,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
     });
     try {
       await accounts.traktClearClientId();
-      ref.invalidate(traktStatusProvider);
+      _app.invalidate(traktStatusProvider);
       if (mounted) {
         setState(() {
           _editingKeys = false;
@@ -302,7 +299,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
       barrierDismissible: false,
       builder: (_) => const _TraktConnectDialog(),
     );
-    ref.invalidate(traktStatusProvider);
+    _app.invalidate(traktStatusProvider);
     if (connected == true) await _sync();
   }
 
@@ -329,7 +326,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
     } catch (e) {
       if (mounted) setState(() => _notice = context.l10n.disconnectFailed(friendlyAccountError(e, operation: 'accounts.sign_out')));
     } finally {
-      ref.invalidate(traktStatusProvider);
+      _app.invalidate(traktStatusProvider);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -410,6 +407,7 @@ class _TraktCardState extends ConsumerState<_TraktCard> {
                     clientIdField: PhoenixTextField(
                       controller: _clientId,
                       hintText: l.clientId,
+                      wholeHint: ref.watch(uiModeProvider) == UiMode.mobile,
                       onSubmitted: (_) => _saveAndConnect(),
                     ),
                   ),
@@ -543,7 +541,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
     try {
       await accounts.traktFinishMobileAuth(callbackUrl: callbackUrl);
       _succeeded = true;
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) closeOwnRoute(context, true);
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -589,7 +587,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
 
       await accounts.traktWaitDesktopAuth();
       _succeeded = true;
-      if (mounted) Navigator.of(context).pop(true);
+      if (mounted) closeOwnRoute(context, true);
     } on PlatformException catch (e) {
       if (!mounted) return;
       if (e.code == 'CANCELLED') {
@@ -605,7 +603,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
       if (!mounted) return;
       final msg = friendlyAccountError(e, operation: 'accounts.sign_in');
       if (msg.contains('was cancelled')) {
-        Navigator.of(context).pop(false);
+        closeOwnRoute(context, false);
         return;
       }
       setState(() => _error = msg);
@@ -624,7 +622,7 @@ class _TraktConnectDialogState extends State<_TraktConnectDialog> with WidgetsBi
     try {
       accounts.traktCancelAuth();
     } catch (_) {}
-    if (mounted) Navigator.of(context).pop(false);
+    if (mounted) closeOwnRoute(context, false);
   }
 
   @override
@@ -707,6 +705,8 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
   final _user = TextEditingController();
   final _pass = TextEditingController();
   final _apiKey = TextEditingController();
+  /// For what goes on after this page is closed: `ref` fails then.
+  late final ProviderContainer _app;
   bool _showApiKey = false;
   bool _busy = false;
   String? _notice;
@@ -714,6 +714,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
   @override
   void initState() {
     super.initState();
+    _app = ProviderScope.containerOf(context, listen: false);
     // Always fetch the latest daily download quota when Settings → Accounts opens.
     Future.microtask(() {
       if (mounted) ref.invalidate(openSubtitlesStatusProvider);
@@ -742,9 +743,9 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     });
     try {
       await accounts.opensubtitlesSaveApiKey(apiKey: enteredKey);
-      _apiKey.clear();
-      ref.invalidate(openSubtitlesStatusProvider);
+      _app.invalidate(openSubtitlesStatusProvider);
       if (mounted) {
+        _apiKey.clear();
         setState(() => _notice = context.l10n.osApiKeySaved);
       }
     } catch (e) {
@@ -779,9 +780,11 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
         password: pass,
         apiKey: enteredKey.isEmpty ? null : enteredKey,
       );
-      _pass.clear();
-      _apiKey.clear();
-      ref.invalidate(openSubtitlesStatusProvider);
+      _app.invalidate(openSubtitlesStatusProvider);
+      if (mounted) {
+        _pass.clear();
+        _apiKey.clear();
+      }
     } catch (e) {
       if (mounted) setState(() => _notice = context.l10n.signInFailed(friendlyAccountError(e, operation: 'accounts.sign_in')));
     } finally {
@@ -796,7 +799,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     } catch (e) {
       if (mounted) setState(() => _notice = context.l10n.signOutFailed(friendlyAccountError(e, operation: 'accounts.sign_out')));
     } finally {
-      ref.invalidate(openSubtitlesStatusProvider);
+      _app.invalidate(openSubtitlesStatusProvider);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -812,7 +815,7 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
     } catch (e) {
       if (mounted) setState(() => _notice = context.l10n.couldNotClearKey(friendlyAccountError(e, operation: 'accounts.clear')));
     } finally {
-      ref.invalidate(openSubtitlesStatusProvider);
+      _app.invalidate(openSubtitlesStatusProvider);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -876,29 +879,20 @@ class _OpenSubtitlesCardState extends ConsumerState<_OpenSubtitlesCard> {
           if (!initialLoading) ...[
             const SizedBox(height: 14),
             if (!signedIn) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: PhoenixTextField(
-                      controller: _user,
-                      hintText: l.username,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: PhoenixTextField(
-                      controller: _pass,
-                      hintText: l.password,
-                      obscureText: true,
-                      onSubmitted: (_) => _login(s),
-                    ),
-                  ),
-                ],
+              PhoenixFieldPair(
+                PhoenixTextField(controller: _user, hintText: l.username),
+                PhoenixTextField(
+                  controller: _pass,
+                  hintText: l.password,
+                  obscureText: true,
+                  onSubmitted: (_) => _login(s),
+                ),
               ),
               const SizedBox(height: 8),
               PhoenixTextField(
                 controller: _apiKey,
                 hintText: apiKeyHint,
+                wholeHint: ref.watch(uiModeProvider) == UiMode.mobile,
                 obscureText: !_showApiKey,
                 onSubmitted: (_) => _login(s),
                 suffixIcon: _visibilityToggle(

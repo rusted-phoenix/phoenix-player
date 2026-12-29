@@ -12,7 +12,7 @@
 //! | Favourite actors | 1.2 |
 //! | Favourite writers (non-makers) | 0.6 |
 //! | Release era fit (Gaussian around the user's mean year) | 0.8 |
-//! | IMDb rating vs the user's own quality bar (unrated −0.8; < 5 never recommended) | 1.0 |
+//! | Rating vs the user's own quality bar (unrated neutral; < 5 never recommended) | 1.0 |
 //! | Popularity (log-normalised within the pool) | 0.6 |
 //! | Country fit | 0.4 |
 //!
@@ -96,10 +96,6 @@ fn saturate(x: f32, scale: f32) -> f32 {
 
 fn valid_rating(r: Option<f32>) -> Option<f32> {
     r.filter(|v| v.is_finite() && (0.0..=10.0).contains(v))
-}
-
-fn valid_year(y: Option<u16>) -> Option<u16> {
-    y.filter(|v| (1880..=2100).contains(v))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -748,8 +744,8 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
     plots: &PlotIndex,
     profile: P,
     item: T,
-    max_pop: f64,
     log_max_pop: f64,
+    log_median_pop: f64,
 ) -> Option<RankedCandidate<P, T>> {
     let p = profile.borrow();
     if taste.seen.contains(&p.imdb_id) || p.genres.is_empty() {
@@ -837,12 +833,20 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         .sum();
     let w = taste.weights;
     let theme_fit = w.themes * saturate(theme_sum, 0.35);
-    let repeated_fit = w.themes
-        * norm
-            .themes
-            .iter()
-            .filter_map(|k| repeated.get(k.as_str()))
-            .fold(0.0, |a: f32, b| a.max(*b));
+    // Keep the strongest subject for the ordinary score. When themes
+    // are emphasized, a second distinct recurring subject also matters.
+    let (strongest, second) = norm
+        .themes
+        .iter()
+        .filter_map(|k| repeated.get(k.as_str()).copied())
+        .fold((0.0_f32, 0.0_f32), |(first, next), value| {
+            if value > first {
+                (value, first)
+            } else {
+                (first, next.max(value))
+            }
+        });
+    let repeated_fit = w.themes * strongest;
     let maker_fit = w.makers * saturate(maker_sum, 2.0);
     let cast_fit = w.cast * saturate(cast_sum, 2.0);
     let writer_fit = w.makers * saturate(writer_sum, 2.0);
@@ -923,33 +927,16 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         3.0 * neighbor_fit
     };
 
-    let year = valid_year(p.year);
-    let era_fit = match (taste.year_mean, year) {
-        (Some(mean), Some(y)) => {
-            let z = (f32::from(y) - mean) / (1.5 * taste.year_std);
-            (-(z * z)).exp()
-        }
-        // Missing year is treated as unknown (neutral 0.0), never rewarded.
-        _ => 0.0,
-    };
-    let quality = match rating {
-        // Missing rating is treated as unknown (neutral 0.0): good rated titles
-        // still outrank it positively, known-poor titles score below it, and
-        // the structural < 5.0 floor remains enforced above.
-        None => 0.0,
-        Some(r) => match taste.quality_bar {
-            Some(bar) => ((r - (bar - 0.7)) / 1.5).clamp(-1.5, 1.0),
-            None => ((r - 6.5) / 2.0).clamp(-1.0, 1.0),
-        },
-    };
-    let pop_fit = match p.popularity {
-        Some(pop) if pop.is_finite() && pop > 0.0 && max_pop > 0.0 => {
-            #[allow(clippy::cast_possible_truncation)]
-            let v = ((1.0 + pop).ln() / log_max_pop) as f32;
-            v.clamp(0.0, 1.0)
-        }
-        _ => 0.0,
-    };
+    let era_fit = p.era_fit(taste.year_mean.map(|mean| (mean, taste.year_std)));
+    let quality = p.rating_fit(taste.quality_bar);
+    let log_pop = p
+        .popularity
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .map(f64::ln_1p);
+    #[allow(clippy::cast_possible_truncation)]
+    let pop_fit = log_pop
+        .filter(|_| log_max_pop > 0.0)
+        .map_or(0.0, |v| (v / log_max_pop).clamp(0.0, 1.0) as f32);
     let country_fit = p
         .countries
         .iter()
@@ -957,7 +944,7 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         .fold(0.0_f32, f32::max);
 
     let (interest, interest_fit) = best_interest(taste, &norm, w);
-    // Era, popularity and rating may break ties, never create a personal link.
+    // Era, popularity and rating may order matches, never create a personal link.
     if genre_fit <= 0.0
         && pair_fit <= 0.0
         && interest_fit <= 0.0
@@ -978,9 +965,9 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
         + 2.0 * maker_fit
         + 1.2 * cast_fit
         + 0.6 * writer_fit
-        + 0.8 * w.era * era_fit
+        + 0.8 * w.era * era_fit.unwrap_or_default()
         + 1.0 * w.rating * quality
-        + (0.6 + 0.9 * w.familiarity) * pop_fit
+        + 0.6 * pop_fit
         + 0.4 * country_fit;
 
     let mut factor = 1.0;
@@ -997,6 +984,47 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
     }
     if !score.is_finite() || score <= 1.0 {
         return None;
+    }
+
+    // Fixed points alone barely move strong matches, especially when genres
+    // and themes are both at Most. Scale qualified matches before exposure
+    // and variety penalties. Standard and lower levels keep the base score.
+    // Use each signal's unweighted affinity once. In a large library almost
+    // every title shares some subject, so prefer the recurring ones.
+    let emphasis = |weight: f32, weighted_fit: f32| {
+        (weight - 1.0).max(0.0) * (weighted_fit / weight.max(1.0)).clamp(0.0, 1.0)
+    };
+    let subject = if taste.theme_weights.is_empty() {
+        theme_fit
+    } else {
+        (w.themes * (2.0 * strongest + second) / 3.0).max(0.35 * theme_fit)
+    };
+    score *= 1.0
+        + 0.30
+            * (emphasis(w.cast, cast_fit)
+                + emphasis(w.makers, maker_fit.max(0.5 * writer_fit))
+                + emphasis(w.themes, subject));
+    if w.era > 1.0
+        && let Some(era_fit) = era_fit
+    {
+        // At Most a close match gains up to 16%, a distant one loses up to
+        // 64%. Use the viewer's own spread in both directions.
+        // More applies a quarter of that adjustment.
+        score *= 1.0 + (w.era - 1.0).powi(2) * 0.8 * (era_fit - 0.8);
+    }
+    if w.rating > 1.0 {
+        score *= 1.0 + (w.rating - 1.0) * 0.25 * quality;
+    }
+    if w.familiarity != 0.0
+        && let Some(log_pop) = log_pop
+    {
+        // Compare with the typical measured title in this pool. Unknown
+        // popularity and a pool of equal measurements are neutral. A tenfold
+        // difference earns the full adjustment in either direction.
+        #[allow(clippy::cast_possible_truncation)]
+        let relative =
+            ((log_pop - log_median_pop) / std::f64::consts::LN_10).clamp(-1.0, 1.0) as f32;
+        score *= 1.0 + w.familiarity * 0.4 * relative;
     }
 
     score += taste
@@ -1131,7 +1159,9 @@ fn score_one<'a, P: Borrow<TitleProfile>, T>(
                     .themes
                     .iter()
                     .any(|k| is_strong_subject(k) && !taste.themes.contains_key(k)))
-            || (w.era > 0.0 && year.is_some() && era_fit < 0.2));
+            // Don't promote a mismatch for novelty when the viewer explicitly
+            // asked for more picks from their usual era.
+            || (w.era > 0.0 && w.era <= 1.0 && p.valid_year().is_some() && era_fit.unwrap_or_default() < 0.2));
     let mut special = None;
     let special_rating_ok = w.rating <= 0.0 || rating.is_some_and(|r| r >= 7.0);
     if !is_same_franchise && w.genres > 0.0 && factor >= 1.0 && special_rating_ok {
@@ -1212,12 +1242,20 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
         taste.liked.iter().map(|l| &l.profile.plot),
         candidates.iter().map(|(p, _)| &p.borrow().plot),
     );
-    let max_pop = candidates
+    let mut popularity: Vec<_> = candidates
         .iter()
         .filter_map(|(p, _)| p.borrow().popularity)
         .filter(|p| p.is_finite() && *p > 0.0)
-        .fold(0.0_f64, f64::max);
-    let log_max_pop = (1.0 + max_pop).ln();
+        .map(f64::ln_1p)
+        .collect();
+    popularity.sort_unstable_by(f64::total_cmp);
+    let log_max_pop = popularity.last().copied().unwrap_or_default();
+    let n = popularity.len();
+    let log_median_pop = if n == 0 {
+        0.0
+    } else {
+        f64::midpoint(popularity[(n - 1) / 2], popularity[n / 2])
+    };
     let liked_norms: Vec<NormalizedTitle> = taste
         .liked
         .iter()
@@ -1257,8 +1295,8 @@ fn rank_internal<P: Borrow<TitleProfile>, T>(
                 &plots,
                 p,
                 item,
-                max_pop,
                 log_max_pop,
+                log_median_pop,
             )
         })
         .collect();
@@ -2175,6 +2213,146 @@ mod tests {
             .collect();
         let picks = rank(&t, pool, 30);
         assert!(picks.iter().take(12).all(|p| p.item < 40));
+    }
+
+    #[test]
+    fn most_makes_a_familiar_person_or_subject_count_even_in_a_strong_pool() {
+        let mut taste = sci_fi_fan();
+        taste.weights.genres = 2.0;
+        taste.makers.insert("maker".into(), 3.0);
+        taste.cast.insert("actor".into(), 3.0);
+        taste.themes.insert("heist".into(), 1.0);
+        let plain = prof("plain", &["Action", "Adventure", "Sci-Fi"], 8.0);
+        for signal in ["maker", "actor", "heist"] {
+            let mut matched = plain.clone();
+            matched.imdb_id = "matched".into();
+            let mut tuned = taste.clone();
+            match signal {
+                "maker" => {
+                    matched.directors.push(signal.into());
+                    tuned.weights.makers = 2.0;
+                }
+                "actor" => {
+                    matched.cast.push(signal.into());
+                    tuned.weights.cast = 2.0;
+                }
+                _ => {
+                    matched.themes.push(signal.into());
+                    tuned.weights.themes = 2.0;
+                }
+            }
+            let score =
+                |t: &TasteProfile, p: &TitleProfile| rank(t, vec![(p.clone(), ())], 1)[0].score;
+            assert_eq!(score(&taste, &plain), score(&tuned, &plain));
+            assert!(
+                score(&tuned, &matched) > 1.2 * score(&taste, &matched),
+                "{signal}"
+            );
+        }
+    }
+
+    #[test]
+    fn era_most_can_outweigh_a_shared_director_in_either_direction() {
+        for (usual, distant) in [(2018, 1986), (1986, 2018)] {
+            let mut seed = prof("seed", &["Crime", "Drama"], 7.5);
+            seed.year = Some(usual);
+            seed.directors.push("Director".into());
+            seed.cast.push("Actor".into());
+            let mut taste =
+                TasteProfile::learn(&[(watched("seed", "Seed"), seed)], ContentKind::Movie, NOW);
+            taste.weights.genres = 2.0;
+            let mut close = prof("close", &["Crime", "Drama"], 7.5);
+            close.year = Some(usual);
+            let mut far = prof("far", &["Crime", "Drama"], 7.5);
+            far.year = Some(distant);
+            far.directors.push("Director".into());
+            far.cast.push("Actor".into());
+            let pool = vec![(close, ()), (far, ())];
+            assert_eq!(ids(&rank(&taste, pool.clone(), 2)), ["far", "close"]);
+            taste.weights.era = 2.0;
+            // A preference, so the other film remains available in a small pool.
+            assert_eq!(ids(&rank(&taste, pool, 2)), ["close", "far"]);
+        }
+    }
+
+    #[test]
+    fn more_era_does_not_reserve_a_discovery_slot_for_a_distant_year() {
+        let mut taste = sci_fi_fan();
+        taste.weights.genres = 2.0;
+        let pool: Vec<_> = (0..12)
+            .map(|i| {
+                let mut p = prof(&format!("film{i}"), &["Adventure", "Sci-Fi"], 8.0);
+                if i >= 10 {
+                    p.year = Some(1986);
+                }
+                (p, i)
+            })
+            .collect();
+        assert!(rank(&taste, pool.clone(), 10)[6].item >= 10);
+        taste.weights.era = 1.5;
+        assert!(rank(&taste, pool, 10).iter().all(|p| p.item < 10));
+    }
+
+    #[test]
+    fn familiarity_does_not_favor_an_unknown_over_equally_popular_matches() {
+        let mut taste = sci_fi_fan();
+        let mut known = prof("known", &["Adventure", "Sci-Fi"], 7.5);
+        known.popularity = Some(5000.0);
+        let mut unknown = prof("unknown", &["Adventure", "Sci-Fi"], 7.5);
+        unknown.popularity = None;
+        let pool = vec![(known, ()), (unknown, ())];
+        let standard = rank(&taste, pool.clone(), 2);
+        assert_eq!(ids(&standard), ["known", "unknown"]);
+        for shift in [-1.0, 1.0] {
+            taste.weights.familiarity = shift;
+            let tuned = rank(&taste, pool.clone(), 2);
+            assert_eq!(ids(&tuned), ids(&standard));
+            assert_eq!(tuned[0].score, standard[0].score);
+        }
+    }
+
+    #[test]
+    fn most_themes_rewards_a_second_recurring_subject() {
+        let mut taste = sci_fi_fan();
+        for liked in &mut taste.liked {
+            liked.profile.themes = vec!["kw:1".into(), "kw:2".into()];
+        }
+        taste.theme_weights = HashMap::from([("kw:1".into(), 1.0), ("kw:2".into(), 1.0)]).into();
+        let boost = |themes: &[&str]| {
+            let mut p = prof("candidate", &["Adventure", "Sci-Fi"], 7.5);
+            p.themes = themes.iter().map(|s| (*s).to_owned()).collect();
+            let mut tuned = taste.clone();
+            tuned.weights.themes = 2.0;
+            let score = |t: &TasteProfile| rank(t, vec![(p.clone(), ())], 1)[0].score;
+            score(&tuned) / score(&taste)
+        };
+        assert!(boost(&["kw:1", "kw:2"]) > boost(&["kw:1"]) + 0.05);
+    }
+
+    #[test]
+    fn stronger_ordering_preferences_change_the_leader_of_a_strong_pool() {
+        let mut taste = sci_fi_fan();
+        taste.weights.genres = 2.0;
+        let mut favorite = prof("familiar", &["Adventure", "Sci-Fi"], 7.0);
+        favorite.directors.push("Denis Villeneuve".into());
+        let mut alternative = prof("alternative", &["Adventure", "Sci-Fi"], 8.5);
+        let leader = |taste: &TasteProfile, a: &TitleProfile, b: &TitleProfile| {
+            rank(taste, vec![(a.clone(), true), (b.clone(), false)], 1)[0].item
+        };
+        assert!(leader(&taste, &favorite, &alternative));
+        taste.weights.rating = 2.0;
+        assert!(!leader(&taste, &favorite, &alternative));
+
+        taste.weights.rating = 1.0;
+        alternative.rating = favorite.rating;
+        for shift in [-1.0, 1.0] {
+            favorite.popularity = Some(if shift < 0.0 { 100_000.0 } else { 10.0 });
+            alternative.popularity = Some(if shift < 0.0 { 10.0 } else { 100_000.0 });
+            taste.weights.familiarity = 0.0;
+            assert!(leader(&taste, &favorite, &alternative));
+            taste.weights.familiarity = shift;
+            assert!(!leader(&taste, &favorite, &alternative));
+        }
     }
 
     #[test]

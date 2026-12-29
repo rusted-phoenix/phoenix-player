@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
+import '../../app/stray_clicks.dart';
 import '../../features/browse/application/browse_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/metadata_source.dart';
@@ -12,7 +14,9 @@ import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart'
     show BrowseEndListener, browseFanartOf, browsePosterOf, openLibraryEntry;
 import '../desktop/desktop_wallpaper.dart' show SetShellWallpaper;
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_glass.dart';
+import '../theme/phoenix_text_measure.dart';
 import '../theme/phoenix_theme.dart';
 import 'mobile_glass_header.dart';
 import 'mobile_home_screen.dart';
@@ -20,8 +24,8 @@ import 'mobile_shell.dart' show mobileDockClearance;
 import 'mobile_widgets.dart';
 import '../../l10n/l10n.dart';
 
-/// iOS-first Liquid Glass browse screen (Movies / Series) with floating glass
-/// search pill, sort selector, scrollable genre capsules, and 3-column poster grid.
+/// iOS-first Liquid Glass browse screen (Movies / Series) with a sort selector,
+/// scrollable genre capsules, and 3-column poster grid.
 class MobileBrowseScreen extends ConsumerStatefulWidget {
   const MobileBrowseScreen({super.key, required this.kind});
 
@@ -32,19 +36,11 @@ class MobileBrowseScreen extends ConsumerStatefulWidget {
 }
 
 class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
-  final _searchCtrl = TextEditingController();
+  /// What the check mark of the chosen row takes from its text.
+  static const _checkRoom = 40.0;
 
-  @override
-  void initState() {
-    super.initState();
-    _searchCtrl.text = ref.read(browseFilterProvider(widget.kind)).keywords;
-  }
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
-  }
+  /// The least width for the page's title beside the sort button, at the normal text size.
+  static const _titleRoom = 48.0;
 
   /// A choice as a bottom sheet (thumb-reachable, matches the other sheets).
   /// Answers null when dismissed.
@@ -64,13 +60,22 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
       backgroundColor: Colors.transparent,
       elevation: 0,
       builder: (sheetContext) {
-        // Fixed heights, so a short list's sheet ends right under its last row.
+        // Heights known beforehand, so a short list's sheet ends right under its last row.
+        // A choice that doesn't fit on one line (large text) gets a higher row.
         final text = MediaQuery.textScalerOf(sheetContext);
         final titleHeight = 24 + text.scale(PhoenixType.title) * 1.2;
-        final rowHeight = math.max(56.0, 16 + text.scale(24));
+        final style = Theme.of(sheetContext).textTheme.bodyLarge!.copyWith(fontWeight: FontWeight.w700);
+        final room = MediaQuery.widthOf(sheetContext) - 2 * kMobilePagePadding - _checkRoom;
+        final heights = [
+          for (final o in options)
+            math.max(
+              math.max(56.0, 16 + text.scale(24)),
+              16 + phoenixTextHeight(sheetContext, label(o), style, room),
+            ),
+        ];
         const bottomGap = 8.0;
         return MobileListSheet(
-          contentHeight: titleHeight + rowHeight * options.length + bottomGap,
+          contentHeight: titleHeight + heights.fold(0.0, (a, b) => a + b) + bottomGap,
           builder: (context, controller) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -83,7 +88,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                 child: ListView.builder(
                   controller: controller,
                   padding: EdgeInsets.only(bottom: bottomGap + MediaQuery.paddingOf(context).bottom),
-                  itemExtent: rowHeight,
+                  itemExtentBuilder: (i, _) => i < heights.length ? heights[i] : null,
                   itemCount: options.length,
                   itemBuilder: (context, i) {
                     final o = options[i];
@@ -91,15 +96,13 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
                       contentPadding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
                       title: Text(
                         label(o),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: o == current ? PhoenixColors.accent : PhoenixColors.textPrimary,
                           fontWeight: o == current ? FontWeight.w700 : FontWeight.w500,
                         ),
                       ),
                       trailing: o == current ? const Icon(Icons.check_rounded, color: PhoenixColors.accent) : null,
-                      onTap: () => Navigator.of(sheetContext).pop(o),
+                      onTap: () => closeOwnRoute(sheetContext, o),
                     );
                   },
                 ),
@@ -160,7 +163,9 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     final tmdb = ref.watch(usesTmdbProvider);
     final query = filter.toQuery(widget.kind, tmdb: tmdb);
     final sort = filter.sortFor(tmdb: tmdb);
-    final page = ref.watch(browseProvider(query));
+    final config = watchBrowseConfig(ref, query);
+    final page = resolveBrowsePage(ref.watch(browseProvider(query)), config);
+    final activePage = page.whenOrNull(data: (p) => p);
     final genres = ref.watch(genresProvider(widget.kind)).value ?? const <GenreItem>[];
     final years = ref.watch(yearsProvider(widget.kind)).value ?? const <String>[];
     // TMDB: null is All years. Legacy's Newest shows one year: the picked
@@ -170,7 +175,7 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
     final studioName = studioNameOf(query.studio, studios);
     final l = context.l10n;
     final title = widget.kind == BrowseKind.movies ? l.navMovies : l.navSeries;
-    final first = page.value?.items.firstOrNull;
+    final first = activePage?.items.firstOrNull;
 
     // The grid scrolls under the header, which frosts over it.
     return MobileGlassHeaderPage(
@@ -185,39 +190,32 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 12),
-            child: Row(
-              children: [
-                Expanded(child: MobilePageTitle(title)),
-                const SizedBox(width: 12),
-                MobilePillButton(
-                  icon: Icons.sort_rounded,
-                  iconColor: PhoenixColors.accent,
-                  label: sortLabel(l, sort, tmdb: tmdb),
-                  onTap: () => _pickSort(sort, tmdb: tmdb),
-                ),
-                const SizedBox(width: 8),
-                const MobileSettingsButton(),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
-            child: _MobileSearchBar(
-              controller: _searchCtrl,
-              hintText: widget.kind == BrowseKind.movies ? l.searchMoviesHint : l.searchSeriesHint,
-              showClear: filter.keywords.isNotEmpty || _searchCtrl.text.isNotEmpty,
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (v) =>
-                  ref.read(browseFilterProvider(widget.kind).notifier).setKeywords(v.trim()),
-              onClear: () {
-                _searchCtrl.clear();
-                ref.read(browseFilterProvider(widget.kind).notifier).clearSearch();
-              },
+            // With large text the buttons go below the title, which would be tiny beside them.
+            child: PhoenixBesideOrBelow(
+              name: MobilePageTitle(title),
+              nameWidth: MediaQuery.textScalerOf(context).scale(_titleRoom),
+              gap: 12,
+              gapBelow: 8,
+              belowAtEnd: true,
+              actions: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: MobilePillButton(
+                      icon: Icons.sort_rounded,
+                      iconColor: PhoenixColors.accent,
+                      label: sortLabel(l, sort, tmdb: tmdb),
+                      onTap: () => _pickSort(sort, tmdb: tmdb),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const MobileSettingsButton(),
+                ],
+              ),
             ),
           ),
           // Legacy's Newest takes a year instead of a genre (a year is required: no "All").
           if (!tmdb && filter.showsYear(tmdb: false) && years.isNotEmpty) ...[
-            const SizedBox(height: 12),
             MobileChipStrip(
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
               children: [
@@ -230,10 +228,20 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
               ],
             ),
           ] else if (filter.showsGenres(tmdb: tmdb) && (genres.isNotEmpty || tmdb)) ...[
-            const SizedBox(height: 12),
             MobileChipStrip(
               padding: const EdgeInsets.symmetric(horizontal: kMobilePagePadding),
               children: [
+                // Picked in the search; a tap removes it.
+                if (query.theme case final theme?)
+                  ClickTarget(
+                    'browse-theme-chip',
+                    child: MobileChip(
+                      label: themeLabel(l, theme) ?? theme,
+                      active: true,
+                      trailingIcon: Icons.close_rounded,
+                      onTap: () => ref.read(browseFilterProvider(widget.kind).notifier).setTheme(null),
+                    ),
+                  ),
                 // TMDB: every sort takes a year or decade too, picked from a sheet.
                 if (tmdb)
                   MobileChip(
@@ -273,64 +281,88 @@ class _MobileBrowseScreenState extends ConsumerState<MobileBrowseScreen> {
           padding: EdgeInsets.only(top: headerHeight),
           child: const Center(child: CircularProgressIndicator(color: PhoenixColors.accent)),
         ),
-        error: (e, _) => Padding(
-          padding: EdgeInsets.only(top: headerHeight),
+        error: (e, _) => MobilePageMessage(
+          headerHeight: headerHeight,
           child: MobileLoadError(error: e, onRetry: () => ref.invalidate(browseProvider(query))),
         ),
         data: (p) => p.items.isEmpty
-            ? Padding(
-                padding: EdgeInsets.only(top: headerHeight),
+            ? MobilePageMessage(
+                headerHeight: headerHeight,
                 child: MobileStateMessage(
                   icon: Icons.search_off_rounded,
                   title: l.nothingFound,
                   message: l.nothingFoundHint,
+                  actionLabel: p.needsManualLoadMore ? (p.loadMoreFailed ? l.retry : l.browseLoadMore) : null,
+                  onAction: p.needsManualLoadMore
+                      ? () => ref.read(browseProvider(query).notifier).loadMoreManually()
+                      : null,
                 ),
               )
             : BrowseEndListener(
                 ahead: (_) => 700,
+                recheckKey: page,
                 onNearEnd: () => ref.read(browseProvider(query).notifier).loadMore(),
-                child: GridView.builder(
-                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-                  padding: EdgeInsets.fromLTRB(
-                    kMobilePagePadding,
-                    headerHeight,
-                    kMobilePagePadding,
-                    math.max(
-                      mobileDockClearance(context),
-                      MediaQuery.viewInsetsOf(context).bottom + 20,
+                child: CustomScrollView(
+                  slivers: [
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        kMobilePagePadding,
+                        headerHeight,
+                        kMobilePagePadding,
+                        p.needsManualLoadMore ? 16 : mobileDockClearance(context),
+                      ),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 3,
+                          childAspectRatio: 0.58,
+                          crossAxisSpacing: 12,
+                          mainAxisSpacing: 14,
+                        ),
+                        itemCount: p.items.length,
+                        itemBuilder: (context, i) => buildMobilePosterTile(context, p.items[i]),
+                      ),
                     ),
-                  ),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    childAspectRatio: 0.58,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 14,
-                  ),
-                  itemCount: p.items.length,
-                  itemBuilder: (context, i) => switch (p.items[i]) {
-                    MovieItem m => MobilePosterTile(
-                      title: m.title,
-                      poster: m.poster,
-                      rating: m.rating,
-                      release: m.comesOut,
-                      imdbId: m.imdbId,
-                      onTap: () => context.push('/movie', extra: m),
-                    ),
-                    ShowItem s => MobilePosterTile(
-                      title: s.title,
-                      poster: s.poster,
-                      rating: s.rating,
-                      imdbId: s.imdbId,
-                      onTap: () => context.push('/show', extra: s),
-                    ),
-                    _ => const SizedBox.shrink(),
-                  },
+                    if (p.needsManualLoadMore)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: mobileDockClearance(context)),
+                          child: Center(
+                            child: MobilePillButton(
+                              icon: p.loadMoreFailed ? Icons.refresh_rounded : Icons.expand_more_rounded,
+                              iconColor: PhoenixColors.accent,
+                              label: p.loadMoreFailed ? l.retry : l.browseLoadMore,
+                              onTap: () => ref.read(browseProvider(query).notifier).loadMoreManually(),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
       ),
     );
   }
 }
+
+/// Poster of a list item (`MovieItem` or `ShowItem`) that opens its page.
+Widget buildMobilePosterTile(BuildContext context, Object item) => switch (item) {
+  MovieItem m => MobilePosterTile(
+    title: m.title,
+    poster: m.poster,
+    rating: m.rating,
+    release: m.comesOut,
+    imdbId: m.imdbId,
+    onTap: () => context.push('/movie', extra: m),
+  ),
+  ShowItem s => MobilePosterTile(
+    title: s.title,
+    poster: s.poster,
+    rating: s.rating,
+    imdbId: s.imdbId,
+    onTap: () => context.push('/show', extra: s),
+  ),
+  _ => const SizedBox.shrink(),
+};
 
 /// iOS-first Liquid Glass Library screen with Favorites / Watched segmented control.
 class MobileLibraryScreen extends ConsumerStatefulWidget {
@@ -410,8 +442,8 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
         ],
       ),
       body: (context, headerHeight) => entries.isEmpty
-          ? Padding(
-              padding: EdgeInsets.only(top: headerHeight),
+          ? MobilePageMessage(
+              headerHeight: headerHeight,
               child: MobileStateMessage(
                 icon: _watched ? Icons.visibility_outlined : Icons.favorite_border_rounded,
                 title: _watched
@@ -448,106 +480,6 @@ class _MobileLibraryScreenState extends ConsumerState<MobileLibraryScreen> {
                 );
               },
             ),
-    );
-  }
-}
-
-class _MobileSearchBar extends StatefulWidget {
-  const _MobileSearchBar({
-    required this.controller,
-    required this.hintText,
-    required this.showClear,
-    required this.onChanged,
-    required this.onSubmitted,
-    required this.onClear,
-  });
-
-  final TextEditingController controller;
-  final String hintText;
-  final bool showClear;
-  final ValueChanged<String> onChanged;
-  final ValueChanged<String> onSubmitted;
-  final VoidCallback onClear;
-
-  @override
-  State<_MobileSearchBar> createState() => _MobileSearchBarState();
-}
-
-class _MobileSearchBarState extends State<_MobileSearchBar> {
-  final _focus = FocusNode();
-  bool _focused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focus.addListener(_onFocusChange);
-  }
-
-  void _onFocusChange() {
-    if (mounted) setState(() => _focused = _focus.hasFocus);
-  }
-
-  @override
-  void dispose() {
-    _focus.removeListener(_onFocusChange);
-    _focus.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _focus.requestFocus,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        height: 46,
-        padding: EdgeInsets.only(left: 14, right: widget.showClear ? 4 : 14),
-        decoration: BoxDecoration(
-          color: PhoenixColors.glassIsland,
-          borderRadius: BorderRadius.circular(PhoenixRadius.md),
-          border: Border.all(color: _focused ? PhoenixColors.borderStrong : PhoenixGlass.rim),
-        ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.search_rounded,
-              size: 20,
-              color: _focused ? PhoenixColors.textSecondary : PhoenixColors.textMuted,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: TextField(
-                focusNode: _focus,
-                controller: widget.controller,
-                style: const TextStyle(
-                  color: PhoenixColors.textPrimary,
-                  fontSize: PhoenixType.bodyLarge,
-                ),
-                textInputAction: TextInputAction.search,
-                onChanged: widget.onChanged,
-                onSubmitted: widget.onSubmitted,
-                decoration: InputDecoration(
-                  isCollapsed: true,
-                  hintText: widget.hintText,
-                  hintStyle: const TextStyle(
-                    color: PhoenixColors.textMuted,
-                    fontSize: PhoenixType.bodyLarge,
-                  ),
-                  border: InputBorder.none,
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            ),
-            if (widget.showClear)
-              IconButton(
-                tooltip: context.l10n.clearSearch,
-                icon: const Icon(Icons.close_rounded, size: 19, color: PhoenixColors.textMuted),
-                onPressed: widget.onClear,
-              ),
-          ],
-        ),
-      ),
     );
   }
 }

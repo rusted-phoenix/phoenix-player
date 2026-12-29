@@ -836,7 +836,7 @@ mod tests {
 
     #[test]
     #[allow(clippy::unwrap_used)]
-    fn the_app_has_a_caption_for_every_subject_a_pick_can_name() {
+    fn the_app_names_every_subject_a_pick_can_name_and_every_theme() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../app/lib/l10n/l10n.dart");
         let dart = std::fs::read_to_string(path).unwrap();
         let translated: Vec<&str> = dart
@@ -844,7 +844,14 @@ mod tests {
             .filter(|l| l.contains("=> l.pickTheme"))
             .filter_map(|l| l.split('\'').nth(1))
             .collect();
-        assert_eq!(translated, CAPTIONED);
+        assert!(translated.starts_with(CAPTIONED), "{translated:?}");
+        let mut others = translated[CAPTIONED.len()..].to_vec();
+        others.sort_unstable();
+        let themes = crate::tmdb::theme_list();
+        let mut searched: Vec<&str> = themes.iter().map(|t| t.key.as_str()).collect();
+        searched.retain(|key| !has_caption(key));
+        searched.sort_unstable();
+        assert_eq!(others, searched);
         for key in CAPTIONED {
             assert!(concept_of_key(key).is_some(), "{key}");
         }

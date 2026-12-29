@@ -309,8 +309,31 @@ pub(crate) fn plot(text: &str) -> Option<String> {
     (!text.is_empty()).then(|| text.to_owned())
 }
 
+/// Whether a Cinemeta/Stremio series entry has Animation in its effective
+/// genres (`genres`, falling back to `genre`) and Japan as its first
+/// comma-separated country. Missing or partial evidence stays visible.
+pub(crate) fn meta_is_likely_anime(m: &CinemetaMeta) -> bool {
+    let genres = if !m.genres.is_empty() {
+        &m.genres
+    } else {
+        &m.genre
+    };
+    let is_animation = genres
+        .iter()
+        .any(|g| g.trim().eq_ignore_ascii_case("animation"));
+    if !is_animation {
+        return false;
+    }
+    m.country
+        .as_deref()
+        .and_then(|c| c.split(',').next())
+        .map(str::trim)
+        .is_some_and(|first| first.eq_ignore_ascii_case("japan"))
+}
+
 pub(crate) fn meta_to_show_summary(m: CinemetaMeta) -> Option<ShowSummary> {
     let imdb_id = meta_imdb_id(&m)?;
+    let likely_anime = meta_is_likely_anime(&m);
     let year = parse_year(m.year.as_ref(), m.release_info.as_deref());
     let rating = parse_rating(m.imdb_rating.as_ref());
     let poster = upgrade_poster(m.poster, &imdb_id);
@@ -329,11 +352,13 @@ pub(crate) fn meta_to_show_summary(m: CinemetaMeta) -> Option<ShowSummary> {
         rating,
         synopsis: m.description.as_deref().and_then(plot),
         images: Images { poster, fanart },
+        likely_anime,
     })
 }
 
 fn meta_to_show(m: CinemetaMeta) -> Option<Show> {
     let imdb_id = meta_imdb_id(&m)?;
+    let likely_anime = meta_is_likely_anime(&m);
     let genres = if !m.genres.is_empty() {
         m.genres
     } else {
@@ -401,6 +426,7 @@ fn meta_to_show(m: CinemetaMeta) -> Option<Show> {
             rating,
             synopsis: m.description.as_deref().and_then(plot),
             images: Images { poster, fanart },
+            likely_anime,
         },
         synopsis: m.description.unwrap_or_default(),
         genres,
@@ -612,6 +638,19 @@ pub(crate) async fn request_bytes(
     timeout: Option<Duration>,
     make: impl Fn() -> reqwest::RequestBuilder,
 ) -> Result<Arc<[u8]>, CatalogError> {
+    let answer = request_bytes_uncounted(cooldown, url, timeout, make).await;
+    if answer.as_ref().is_err_and(CatalogError::is_no_answer) {
+        cooldown.note_unanswered();
+    }
+    answer
+}
+
+async fn request_bytes_uncounted(
+    cooldown: &HostCooldown,
+    url: &str,
+    timeout: Option<Duration>,
+    make: impl Fn() -> reqwest::RequestBuilder,
+) -> Result<Arc<[u8]>, CatalogError> {
     let host = HostCooldown::host_key(url);
     if let Some(ref h) = host
         && let Some(rem) = cooldown.remaining_secs(h)
@@ -662,6 +701,48 @@ async fn send_once(
     crate::read_bounded_bytes(resp, crate::MAX_HTTP_BODY_BYTES).await
 }
 
+/// A movie of the title list as a search shows it: Cinemeta's own answers have
+/// no more either.
+pub(crate) fn listed_movie(t: crate::ListedTitle) -> Option<Movie> {
+    Some(Movie {
+        imdb_id: t.imdb_id?,
+        tmdb_id: t.tmdb_id,
+        title: t.title,
+        year: t.year,
+        release: Release::default(),
+        synopsis: String::new(),
+        runtime_minutes: None,
+        genres: Vec::new(),
+        rating: None,
+        certification: None,
+        trailer: None,
+        directors: Vec::new(),
+        cast: Vec::new(),
+        images: Images {
+            poster: t.poster,
+            fanart: None,
+        },
+        torrents: Vec::new(),
+    })
+}
+
+/// The same for a series.
+pub(crate) fn listed_show(t: crate::ListedTitle) -> Option<ShowSummary> {
+    Some(ShowSummary {
+        imdb_id: t.imdb_id?,
+        title: t.title,
+        year: t.year,
+        num_seasons: 0,
+        rating: None,
+        synopsis: None,
+        images: Images {
+            poster: t.poster,
+            fanart: None,
+        },
+        likely_anime: false,
+    })
+}
+
 pub(crate) async fn fetch_movies(
     http: &reqwest::Client,
     cache: &Arc<ResponseCache>,
@@ -707,6 +788,9 @@ async fn fetch_list<T>(
             return Ok(Page {
                 items: Vec::new(),
                 next_page: None,
+                filtered_out: 0,
+                scanned_pages: 1,
+                raw_ids: Vec::new(),
             });
         };
         defaulted = ListQuery {
@@ -724,7 +808,13 @@ async fn fetch_list<T>(
     let next_page = (!metas.is_empty() && list_keywords(query).is_none()).then_some(page + 1);
     let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
     let items = metas.into_iter().filter_map(convert).take(limit).collect();
-    Ok(Page { items, next_page })
+    Ok(Page {
+        items,
+        next_page,
+        filtered_out: 0,
+        scanned_pages: 1,
+        raw_ids: Vec::new(),
+    })
 }
 
 pub(crate) async fn fetch_movie(
@@ -750,16 +840,110 @@ pub(crate) async fn fetch_shows(
     base: &str,
     query: &ListQuery,
 ) -> Result<Page<ShowSummary>, CatalogError> {
-    fetch_list(
-        http,
-        cache,
-        cooldown,
-        base,
-        "series",
-        query,
-        meta_to_show_summary,
-    )
-    .await
+    if list_keywords(query).is_some() || !query.hide_anime {
+        return fetch_list(
+            http,
+            cache,
+            cooldown,
+            base,
+            "series",
+            query,
+            meta_to_show_summary,
+        )
+        .await;
+    }
+    // Resolve Newest default year once before scanning pages.
+    let defaulted;
+    let query = if query.sort == Sort::Newest && newest_year(query).is_none() {
+        let Some(year) = fetch_years(http, cache, cooldown, base, "series")
+            .await?
+            .into_iter()
+            .next()
+        else {
+            return Ok(Page {
+                items: Vec::new(),
+                next_page: None,
+                filtered_out: 0,
+                scanned_pages: 1,
+                raw_ids: Vec::new(),
+            });
+        };
+        defaulted = ListQuery {
+            year: Some(year),
+            ..query.clone()
+        };
+        &defaulted
+    } else {
+        query
+    };
+
+    let limit = usize::try_from(query.limit).unwrap_or(usize::MAX);
+    let max_scan = query.scan_budget();
+    let mut cur_page = query.page.max(1);
+    let mut scanned = 0u32;
+    let mut filtered_out = 0u32;
+    let mut seen_raw = HashSet::<String>::new();
+    let mut raw_ids = Vec::<String>::new();
+    let mut next_page = None;
+    while scanned < max_scan {
+        let url = catalog_url(base, "series", query, cur_page);
+        let metas = fetch_catalog_metas(http, cache, cooldown, &url).await?;
+        scanned += 1;
+        let mut raw_next = (!metas.is_empty()).then_some(cur_page + 1);
+        if raw_next.is_some_and(|n| n <= cur_page) {
+            raw_next = None;
+        }
+        if !metas.is_empty() {
+            let mut any_new_raw = false;
+            for meta in &metas {
+                if let Some(id) = meta_imdb_id(meta)
+                    && seen_raw.insert(id.clone())
+                {
+                    any_new_raw = true;
+                    raw_ids.push(id);
+                }
+            }
+            if !any_new_raw && !seen_raw.is_empty() {
+                next_page = None;
+                break;
+            }
+        }
+        next_page = raw_next;
+
+        let mut eligible = Vec::new();
+        let mut page_filtered = 0u32;
+        for show in metas.into_iter().filter_map(meta_to_show_summary) {
+            if show.eligible_for_discovery(true) {
+                eligible.push(show);
+            } else {
+                page_filtered = page_filtered.saturating_add(1);
+            }
+        }
+        filtered_out = filtered_out.saturating_add(page_filtered);
+        eligible.truncate(limit);
+        if !eligible.is_empty() {
+            return Ok(Page {
+                items: eligible,
+                next_page,
+                filtered_out,
+                scanned_pages: scanned,
+                raw_ids,
+            });
+        }
+        match next_page {
+            Some(next) if page_filtered > 0 && scanned < max_scan => {
+                cur_page = next;
+            }
+            _ => break,
+        }
+    }
+    Ok(Page {
+        items: Vec::new(),
+        next_page,
+        filtered_out,
+        scanned_pages: scanned,
+        raw_ids,
+    })
 }
 
 pub(crate) async fn fetch_show(
@@ -1292,6 +1476,31 @@ impl<T> PoolCache<T> {
     }
 }
 
+/// Whether an item in a "More Like This" pool may appear when Hide anime is active.
+/// Movies always stay eligible; series check [`ShowSummary::eligible_for_discovery`].
+pub(crate) trait DiscoveryEligible {
+    fn eligible_for_discovery(&self, hide_anime: bool) -> bool;
+}
+
+impl DiscoveryEligible for Movie {
+    fn eligible_for_discovery(&self, _hide_anime: bool) -> bool {
+        true
+    }
+}
+
+impl DiscoveryEligible for ShowSummary {
+    fn eligible_for_discovery(&self, hide_anime: bool) -> bool {
+        ShowSummary::eligible_for_discovery(self, hide_anime)
+    }
+}
+
+#[cfg(test)]
+impl DiscoveryEligible for String {
+    fn eligible_for_discovery(&self, _hide_anime: bool) -> bool {
+        true
+    }
+}
+
 /// Shared state "More Like This" works with.
 pub(crate) struct SimilarCtx<'a, T> {
     pub http: &'a reqwest::Client,
@@ -1304,6 +1513,8 @@ pub(crate) struct SimilarCtx<'a, T> {
     /// Such pools are not cached, so opening the title later gets the full one.
     pub local_only: bool,
     pub preferences: Option<&'a similar::SimilarPreferences>,
+    /// Filter likely anime series before ranking/truncation (movies ignore it).
+    pub hide_anime: bool,
     /// Movies that come out later are left out.
     pub today: Day,
     /// What this catalog has said about that.
@@ -1327,7 +1538,7 @@ impl<T> SimilarCtx<'_, T> {
 /// The candidate pool is built once per seed (see [`build_pool`]) and kept for
 /// [`POOL_TTL`]; later calls only re-rank it, so reopening a title or marking
 /// something watched answers in milliseconds.
-pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
+pub(crate) async fn similar_titles<T: DiscoveryEligible + Clone + Send + Sync + 'static>(
     ctx: &SimilarCtx<'_, T>,
     base: &str,
     kind: &'static str,
@@ -1381,6 +1592,7 @@ pub(crate) async fn similar_titles<T: Clone + Send + Sync + 'static>(
         exclude,
         limit,
         ctx.preferences,
+        ctx.hide_anime,
         ctx.releases,
         ctx.today,
     );
@@ -1396,7 +1608,7 @@ const DAY_WAIT: Duration = Duration::from_millis(1500);
 /// year that came from a list without their day. The next ones take the place
 /// of a movie that isn't out, and are looked up in turn. `None` when nothing
 /// new was learned, as always once a row's days are known.
-async fn find_days<T: Clone>(
+async fn find_days<T: DiscoveryEligible + Clone>(
     ctx: &SimilarCtx<'_, T>,
     base: &str,
     kind: &'static str,
@@ -1417,6 +1629,7 @@ async fn find_days<T: Clone>(
             exclude,
             limit,
             ctx.preferences,
+            ctx.hide_anime,
             ctx.releases,
             ctx.today,
         );
@@ -1514,7 +1727,7 @@ async fn join_hydration(
 
 /// The titles of [`rank_entries`] when nothing else is known about releases.
 #[cfg(test)]
-fn rank_pool<T: Clone>(
+fn rank_pool<T: DiscoveryEligible + Clone>(
     pool: &SimilarPool<T>,
     exclude: &HashSet<String>,
     limit: usize,
@@ -1522,19 +1735,30 @@ fn rank_pool<T: Clone>(
     today: Day,
 ) -> Vec<T> {
     let releases = KnownReleases::default();
-    rank_entries(pool, exclude, limit, preferences, &releases, today)
-        .into_iter()
-        .map(|e| e.item.clone())
-        .collect()
+    let hide_anime = preferences.is_some_and(|p| p.hide_anime);
+    rank_entries(
+        pool,
+        exclude,
+        limit,
+        preferences,
+        hide_anime,
+        &releases,
+        today,
+    )
+    .into_iter()
+    .map(|e| e.item.clone())
+    .collect()
 }
 
-/// Ranks a pool without the excluded ids and what isn't out on `today`, by what
-/// is known about that now (pure, no network). The next ones take the places.
-pub(crate) fn rank_entries<'a, T>(
+/// Ranks a pool without the excluded ids, hidden anime series (when `hide_anime`
+/// is on), and what isn't out on `today`, by what is known about that now (pure,
+/// no network). The next ones take the places before final truncation.
+pub(crate) fn rank_entries<'a, T: DiscoveryEligible>(
     pool: &'a SimilarPool<T>,
     exclude: &HashSet<String>,
     limit: usize,
     preferences: Option<&similar::SimilarPreferences>,
+    hide_anime: bool,
     releases: &KnownReleases,
     today: Day,
 ) -> Vec<&'a PoolEntry<T>> {
@@ -1551,7 +1775,11 @@ pub(crate) fn rank_entries<'a, T>(
         .iter()
         .zip(facts::compare(pool.seed_facts.as_ref(), &facts))
         .enumerate()
-        .filter(|(_, (e, _))| !exclude.contains(&e.profile.imdb_id) && is_out(e))
+        .filter(|(_, (e, _))| {
+            !exclude.contains(&e.profile.imdb_id)
+                && e.item.eligible_for_discovery(hide_anime)
+                && is_out(e)
+        })
         .map(|(i, (e, facts))| Candidate {
             profile: e.profile.clone(),
             sources: e.sources,
@@ -2526,5 +2754,479 @@ mod tests {
                 assert!(!waiting.still(&releases, day(out)), "{own:?}, {news:?}");
             }
         }
+    }
+
+    #[test]
+    fn cinemeta_anime_classification_requires_animation_and_japan_first() {
+        let parse_summary = |json: &str| {
+            let meta: CinemetaMeta = serde_json::from_str(json).unwrap();
+            meta_to_show_summary(meta).unwrap()
+        };
+        // Exact match with genres + Japan first.
+        assert!(
+            parse_summary(
+                r#"{"id":"tt9000001","name":"Anime A","genres":["Animation","Action"],"country":"Japan, United States"}"#
+            )
+            .likely_anime
+        );
+        // Mixed case, surrounding whitespace, fallback `genre` field.
+        assert!(
+            parse_summary(
+                r#"{"id":"tt9000002","name":"Anime B","genre":["  aNiMaTiOn "],"country":"  jApAn , France"}"#
+            )
+            .likely_anime
+        );
+        // `genres` non-empty takes precedence over `genre` fallback.
+        assert!(
+            !parse_summary(
+                r#"{"id":"tt9000003","name":"Live Action","genres":["Drama"],"genre":["Animation"],"country":"Japan"}"#
+            )
+            .likely_anime
+        );
+        // Western animation with Japan second stays visible.
+        assert!(
+            !parse_summary(
+                r#"{"id":"tt9000004","name":"Co-prod","genres":["Animation","Action"],"country":"United States, Japan"}"#
+            )
+            .likely_anime
+        );
+        // Leading empty country segment before comma stays visible.
+        assert!(
+            !parse_summary(
+                r#"{"id":"tt9000005","name":"Leading comma","genres":["Animation"],"country":", Japan"}"#
+            )
+            .likely_anime
+        );
+        // Partial word match ("Japanese") does not count.
+        assert!(
+            !parse_summary(
+                r#"{"id":"tt9000006","name":"Partial","genres":["Animation"],"country":"Japanese"}"#
+            )
+            .likely_anime
+        );
+        // Japanese live-action stays visible.
+        assert!(
+            !parse_summary(
+                r#"{"id":"tt9000007","name":"J-Drama","genres":["Drama","Thriller"],"country":"Japan"}"#
+            )
+            .likely_anime
+        );
+        // Missing or empty country/genres stay visible.
+        assert!(
+            !parse_summary(r#"{"id":"tt9000008","name":"No Country","genres":["Animation"]}"#)
+                .likely_anime
+        );
+        assert!(
+            !parse_summary(
+                r#"{"id":"tt9000009","name":"Empty Country","genres":["Animation"],"country":"  "}"#
+            )
+            .likely_anime
+        );
+        assert!(
+            !parse_summary(r#"{"id":"tt9000010","name":"No Genres","country":"Japan"}"#)
+                .likely_anime
+        );
+        // Detail loader preserves the same fact on `Show::summary` without dropping the show.
+        let detail = parse_show_json(
+            r#"{"meta":{"id":"tt9000011","name":"Anime Detail","genres":["Animation"],"country":"Japan"}}"#,
+        )
+        .unwrap();
+        assert!(detail.summary.likely_anime);
+    }
+
+    #[tokio::test]
+    async fn cinemeta_fetch_shows_filters_before_limit_and_bridges_hidden_pages() {
+        let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
+        let cooldown = Arc::new(HostCooldown::default());
+        let http = reqwest::Client::new();
+
+        let top = |page: u32| catalog_url(BASE, "series", &query(Sort::Popular, None), page);
+        let page1 = r#"{"metas":[
+            {"id":"tt9100001","name":"Anime 1","genres":["Animation","Action"],"country":"Japan"},
+            {"id":"tt9100002","name":"Anime 2","genres":["Animation"],"country":"Japan, United States"},
+            {"id":"tt9100003","name":"Co-prod Cartoon","genres":["Animation"],"country":"United States, Japan"},
+            {"id":"tt9100004","name":"J-Drama","genres":["Drama"],"country":"Japan"}
+        ]}"#;
+        let page2 = r#"{"metas":[
+            {"id":"tt9100005","name":"Anime 3","genres":["Animation"],"country":"Japan"}
+        ]}"#;
+        let page3 = r#"{"metas":[
+            {"id":"tt9100006","name":"Visible 3","genres":["Drama"],"country":"United Kingdom"}
+        ]}"#;
+        let page4 = r#"{"metas":[]}"#;
+        seed(&cache, top(1), page1.to_owned()).await;
+        seed(&cache, top(2), page2.to_owned()).await;
+        seed(&cache, top(3), page3.to_owned()).await;
+        seed(&cache, top(4), page4.to_owned()).await;
+        let search_q = ListQuery {
+            keywords: Some("Anime 1".into()),
+            hide_anime: true,
+            ..ListQuery::default()
+        };
+        seed(
+            &cache,
+            catalog_url(BASE, "series", &search_q, 1),
+            page1.to_owned(),
+        )
+        .await;
+
+        // 2 hidden ahead of 2 eligible with limit 2.
+        let on = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                limit: 2,
+                hide_anime: true,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        let on_ids: Vec<&str> = on.items.iter().map(|s| s.imdb_id.as_str()).collect();
+        assert_eq!(on_ids, ["tt9100003", "tt9100004"]);
+        assert_eq!(on.filtered_out, 2);
+        assert_eq!(on.scanned_pages, 1);
+        assert_eq!(on.next_page, Some(2));
+
+        // Switching off restores the original top 2 anime.
+        let off = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                limit: 2,
+                hide_anime: false,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        let off_ids: Vec<&str> = off.items.iter().map(|s| s.imdb_id.as_str()).collect();
+        assert_eq!(off_ids, ["tt9100001", "tt9100002"]);
+
+        // Hidden-only page 2 bridges forward to visible page 3.
+        let bridged = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                page: 2,
+                hide_anime: true,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            bridged
+                .items
+                .iter()
+                .map(|s| s.imdb_id.as_str())
+                .collect::<Vec<_>>(),
+            ["tt9100006"]
+        );
+        assert_eq!(bridged.scanned_pages, 2);
+        assert_eq!(bridged.filtered_out, 1);
+        assert_eq!(bridged.next_page, Some(4));
+
+        // Direct search preserves the same anime ID even when hide_anime is on.
+        let searched = fetch_shows(&http, &cache, &cooldown, BASE, &search_q)
+            .await
+            .unwrap();
+        assert!(searched.items.iter().any(|s| s.imdb_id == "tt9100001"));
+
+        // Movies are never filtered even when Animation + Japan.
+        let movie_url = catalog_url(BASE, "movie", &query(Sort::Popular, None), 1);
+        seed(&cache, movie_url, page1.to_owned()).await;
+        let movies = fetch_movies(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                limit: 2,
+                hide_anime: true,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            movies
+                .items
+                .iter()
+                .map(|m| m.imdb_id.as_str())
+                .collect::<Vec<_>>(),
+            ["tt9100001", "tt9100002"]
+        );
+    }
+
+    #[tokio::test]
+    async fn cinemeta_fetch_shows_caps_hidden_scan_stops_on_repeat_and_surfaces_errors() {
+        let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
+        let cooldown = Arc::new(HostCooldown::default());
+        let http = reqwest::Client::new();
+        let feat = |page: u32| catalog_url(BASE, "series", &query(Sort::Featured, None), page);
+        for p in 1..=4u32 {
+            let body = format!(
+                r#"{{"metas":[{{"id":"tt920000{p}","name":"Anime {p}","genres":["Animation"],"country":"Japan"}}]}}"#
+            );
+            seed(&cache, feat(p), body).await;
+        }
+        // 4 hidden-only pages -> stops at MAX_BROWSE_SCAN_PAGES with next_page = Some(4).
+        let capped = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                sort: Sort::Featured,
+                page: 1,
+                hide_anime: true,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(capped.items.is_empty());
+        assert_eq!(capped.scanned_pages, crate::MAX_BROWSE_SCAN_PAGES);
+        assert_eq!(capped.filtered_out, 3);
+        assert_eq!(capped.next_page, Some(4));
+
+        // Repeated raw anime page stops with next_page = None.
+        let rep_q = query(Sort::Popular, Some("Animation"));
+        let rep_body = r#"{"metas":[{"id":"tt9300001","name":"Loop","genres":["Animation"],"country":"Japan"}]}"#;
+        seed(
+            &cache,
+            catalog_url(BASE, "series", &rep_q, 1),
+            rep_body.to_owned(),
+        )
+        .await;
+        seed(
+            &cache,
+            catalog_url(BASE, "series", &rep_q, 2),
+            rep_body.to_owned(),
+        )
+        .await;
+        let stopped = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                genre: Some("Animation".into()),
+                hide_anime: true,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(stopped.items.is_empty());
+        assert_eq!(stopped.next_page, None);
+
+        // True end: hidden page 1 followed by empty page 2 ends with next_page = None.
+        let end_q = query(Sort::Popular, Some("Crime"));
+        seed(
+            &cache,
+            catalog_url(BASE, "series", &end_q, 1),
+            r#"{"metas":[{"id":"tt9300002","name":"Only Anime","genres":["Animation"],"country":"Japan"}]}"#.to_owned(),
+        )
+        .await;
+        seed(
+            &cache,
+            catalog_url(BASE, "series", &end_q, 2),
+            r#"{"metas":[]}"#.to_owned(),
+        )
+        .await;
+        let ended = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                genre: Some("Crime".into()),
+                hide_anime: true,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(ended.items.is_empty());
+        assert_eq!(ended.filtered_out, 1);
+        assert_eq!(ended.next_page, None);
+
+        // Error on page 2 after hidden-only page 1 returns Err instead of silent empty.
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let resp = if req.contains("skip=50") {
+                    "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 4\r\nConnection: close\r\n\r\nboom".to_owned()
+                } else {
+                    let b = r#"{"metas":[{"id":"tt9400001","name":"Anime","genres":["Animation"],"country":"Japan"}]}"#;
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                        b.len()
+                    )
+                };
+                let _ = stream.write_all(resp.as_bytes()).await;
+            }
+        });
+        let err_base = format!("http://{addr}");
+        let err_cache = Arc::new(ResponseCache::new(Duration::from_secs(60), 16));
+        let err_cd = Arc::new(HostCooldown::default());
+        let res = fetch_shows(
+            &http,
+            &err_cache,
+            &err_cd,
+            &err_base,
+            &ListQuery {
+                hide_anime: true,
+                ..ListQuery::default()
+            },
+        )
+        .await;
+        server.abort();
+        assert!(
+            res.is_err(),
+            "page 2 failure after hidden page 1 must error"
+        );
+    }
+
+    #[test]
+    fn similar_show_pool_filters_anime_before_limit_and_restores_when_off() {
+        let entry = |id: &str, rating: f32, anime: bool| PoolEntry {
+            profile: TitleProfile {
+                imdb_id: id.into(),
+                title: format!("Show {id}"),
+                year: Some(2022),
+                genres: vec!["Animation".into(), "Action".into()],
+                rating: Some(rating),
+                ..TitleProfile::default()
+            },
+            sources: FROM_GENRE,
+            listed: Vec::new(),
+            base_themes: HashSet::new(),
+            themes: HashSet::new(),
+            facts: Facts::new(
+                Some(&wikidata::TitleFacts {
+                    editions: Some(5),
+                    ..wikidata::TitleFacts::default()
+                }),
+                &[],
+            ),
+            fit: None,
+            out_from: None,
+            undated: false,
+            item: ShowSummary {
+                imdb_id: id.into(),
+                title: format!("Show {id}"),
+                year: Some(2022),
+                num_seasons: 1,
+                rating: Some(rating),
+                images: phoenix_core::Images::default(),
+                synopsis: None,
+                likely_anime: anime,
+            },
+        };
+        let pool = SimilarPool {
+            seed: TitleProfile {
+                imdb_id: "tt0".into(),
+                title: "Seed Anime".into(),
+                genres: vec!["Animation".into(), "Action".into()],
+                ..TitleProfile::default()
+            },
+            seed_themes: Vec::new(),
+            seed_facts: None,
+            entries: vec![
+                entry("tt1", 9.5, true),
+                entry("tt2", 9.0, true),
+                entry("tt3", 8.0, false),
+                entry("tt4", 7.5, false),
+            ],
+            left_out: HashSet::new(),
+            opens: None,
+            pending: false,
+        };
+        let on_prefs = similar::SimilarPreferences {
+            hide_anime: true,
+            ..similar::SimilarPreferences::default()
+        };
+        let off_prefs = similar::SimilarPreferences {
+            hide_anime: false,
+            ..similar::SimilarPreferences::default()
+        };
+        let on: Vec<String> = rank_pool(&pool, &HashSet::new(), 2, Some(&on_prefs), TODAY)
+            .into_iter()
+            .map(|s| s.imdb_id)
+            .collect();
+        assert_eq!(on, ["tt3", "tt4"]);
+        let off: Vec<String> = rank_pool(&pool, &HashSet::new(), 2, Some(&off_prefs), TODAY)
+            .into_iter()
+            .map(|s| s.imdb_id)
+            .collect();
+        assert_eq!(off, ["tt1", "tt2"]);
+    }
+
+    #[tokio::test]
+    async fn cinemeta_fetch_shows_respects_caller_scan_budget_and_reports_raw_ids() {
+        let cache = Arc::new(ResponseCache::new(Duration::from_secs(3600), 64));
+        let cooldown = Arc::new(HostCooldown::default());
+        let http = reqwest::Client::new();
+        let top = |page: u32| catalog_url(BASE, "series", &query(Sort::Popular, None), page);
+        for p in 1..=3u32 {
+            let body = format!(
+                r#"{{"metas":[{{"id":"tt950000{p}","name":"Anime {p}","genres":["Animation"],"country":"Japan"}}]}}"#
+            );
+            seed(&cache, top(p), body).await;
+        }
+        let one = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                page: 1,
+                hide_anime: true,
+                max_scan_pages: 1,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(one.items.is_empty());
+        assert_eq!(one.scanned_pages, 1);
+        assert_eq!(one.next_page, Some(2));
+        assert_eq!(one.raw_ids, ["tt9500001"]);
+
+        let two = fetch_shows(
+            &http,
+            &cache,
+            &cooldown,
+            BASE,
+            &ListQuery {
+                page: 2,
+                hide_anime: true,
+                max_scan_pages: 2,
+                ..ListQuery::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(two.items.is_empty());
+        assert_eq!(two.scanned_pages, 2);
+        assert_eq!(two.next_page, Some(4));
+        assert_eq!(two.raw_ids, ["tt9500002", "tt9500003"]);
     }
 }

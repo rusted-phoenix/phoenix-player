@@ -308,6 +308,411 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pickThemeCollege => 'College life';
 
   @override
+  String get pickThemeAddiction => 'Addiction';
+
+  @override
+  String get pickThemeAdultAnimation => 'Adult animation';
+
+  @override
+  String get pickThemeAfterlife => 'Life after death';
+
+  @override
+  String get pickThemeAlternateHistory => 'Alternate history';
+
+  @override
+  String get pickThemeAmericanFootball => 'American football';
+
+  @override
+  String get pickThemeAngel => 'Angels';
+
+  @override
+  String get pickThemeAnimalAttack => 'Animal attacks';
+
+  @override
+  String get pickThemeAnimals => 'Animals';
+
+  @override
+  String get pickThemeAnthology => 'Anthologies';
+
+  @override
+  String get pickThemeAntiHero => 'Antiheroes';
+
+  @override
+  String get pickThemeArtist => 'Artists';
+
+  @override
+  String get pickThemeAutism => 'Autism';
+
+  @override
+  String get pickThemeAviation => 'Pilots and planes';
+
+  @override
+  String get pickThemeBabysitter => 'Babysitters and nannies';
+
+  @override
+  String get pickThemeBaseball => 'Baseball';
+
+  @override
+  String get pickThemeBasedOnBook => 'Based on a book';
+
+  @override
+  String get pickThemeBasedOnComic => 'Based on a comic';
+
+  @override
+  String get pickThemeBasedOnGame => 'Based on a video game';
+
+  @override
+  String get pickThemeBasketball => 'Basketball';
+
+  @override
+  String get pickThemeBiography => 'Biographies';
+
+  @override
+  String get pickThemeBodyHorror => 'Body horror';
+
+  @override
+  String get pickThemeBodyguard => 'Bodyguards';
+
+  @override
+  String get pickThemeBountyHunter => 'Bounty hunters';
+
+  @override
+  String get pickThemeBuddyCop => 'Buddy cops';
+
+  @override
+  String get pickThemeBusiness => 'Money and business';
+
+  @override
+  String get pickThemeCat => 'Cats';
+
+  @override
+  String get pickThemeChess => 'Chess';
+
+  @override
+  String get pickThemeChosenOne => 'Prophecies and chosen ones';
+
+  @override
+  String get pickThemeCloning => 'Clones';
+
+  @override
+  String get pickThemeCreature => 'Monsters';
+
+  @override
+  String get pickThemeCult => 'Cults';
+
+  @override
+  String get pickThemeCurse => 'Curses';
+
+  @override
+  String get pickThemeDarkComedy => 'Dark comedy';
+
+  @override
+  String get pickThemeDarkFantasy => 'Dark fantasy';
+
+  @override
+  String get pickThemeDetective => 'Detectives';
+
+  @override
+  String get pickThemeDivorce => 'Divorce';
+
+  @override
+  String get pickThemeDog => 'Dogs';
+
+  @override
+  String get pickThemeDragon => 'Dragons';
+
+  @override
+  String get pickThemeDysfunctionalFamily => 'Dysfunctional families';
+
+  @override
+  String get pickThemeEnemiesToLovers => 'Enemies to lovers';
+
+  @override
+  String get pickThemeEvilDoll => 'Killer dolls';
+
+  @override
+  String get pickThemeExperiment => 'Mad science';
+
+  @override
+  String get pickThemeFakeRelationship => 'Fake relationships';
+
+  @override
+  String get pickThemeFbi => 'FBI';
+
+  @override
+  String get pickThemeFemaleLead => 'Women in the lead';
+
+  @override
+  String get pickThemeFirefighter => 'Firefighters';
+
+  @override
+  String get pickThemeFirstLove => 'First love';
+
+  @override
+  String get pickThemeFolkHorror => 'Folk horror';
+
+  @override
+  String get pickThemeForbiddenLove => 'Forbidden love';
+
+  @override
+  String get pickThemeFriendship => 'Friendship';
+
+  @override
+  String get pickThemeFugitive => 'On the run';
+
+  @override
+  String get pickThemeGambling => 'Casinos and gambling';
+
+  @override
+  String get pickThemeGiantRobot => 'Giant robots';
+
+  @override
+  String get pickThemeGolf => 'Golf';
+
+  @override
+  String get pickThemeGothicHorror => 'Gothic horror';
+
+  @override
+  String get pickThemeHalloween => 'Halloween';
+
+  @override
+  String get pickThemeHighSchool => 'High school';
+
+  @override
+  String get pickThemeHipHop => 'Hip-hop';
+
+  @override
+  String get pickThemeHolocaust => 'The Holocaust';
+
+  @override
+  String get pickThemeHomeInvasion => 'Home invasions';
+
+  @override
+  String get pickThemeHospital => 'Doctors and hospitals';
+
+  @override
+  String get pickThemeIceHockey => 'Ice hockey';
+
+  @override
+  String get pickThemeIceSkating => 'Ice skating';
+
+  @override
+  String get pickThemeImmigrant => 'Immigration';
+
+  @override
+  String get pickThemeImmortality => 'Immortality';
+
+  @override
+  String get pickThemeInfidelity => 'Infidelity';
+
+  @override
+  String get pickThemeIsland => 'Islands';
+
+  @override
+  String get pickThemeJungle => 'Jungle adventures';
+
+  @override
+  String get pickThemeKidnapping => 'Kidnappings and hostages';
+
+  @override
+  String get pickThemeLgbt => 'LGBTQ+';
+
+  @override
+  String get pickThemeLoveTriangle => 'Love triangles';
+
+  @override
+  String get pickThemeMarriage => 'Marriage';
+
+  @override
+  String get pickThemeMemory => 'Memory loss';
+
+  @override
+  String get pickThemeMentalIllness => 'Mental illness';
+
+  @override
+  String get pickThemeMercenary => 'Mercenaries';
+
+  @override
+  String get pickThemeMermaid => 'Mermaids';
+
+  @override
+  String get pickThemeMiniseries => 'Miniseries';
+
+  @override
+  String get pickThemeMockumentary => 'Mockumentaries';
+
+  @override
+  String get pickThemeMountain => 'Mountain climbing';
+
+  @override
+  String get pickThemeMusical => 'Musicals';
+
+  @override
+  String get pickThemeMutation => 'Mutants';
+
+  @override
+  String get pickThemeNature => 'Nature documentaries';
+
+  @override
+  String get pickThemeNinja => 'Ninjas';
+
+  @override
+  String get pickThemeNuclear => 'Nuclear threat';
+
+  @override
+  String get pickThemeOlympics => 'Olympic Games';
+
+  @override
+  String get pickThemeOrphan => 'Orphans';
+
+  @override
+  String get pickThemeParody => 'Parodies';
+
+  @override
+  String get pickThemePolice => 'Police';
+
+  @override
+  String get pickThemePolitics => 'Politics';
+
+  @override
+  String get pickThemeRacism => 'Racism';
+
+  @override
+  String get pickThemeReligion => 'Faith and religion';
+
+  @override
+  String get pickThemeRevolution => 'Revolutions and uprisings';
+
+  @override
+  String get pickThemeRockBand => 'Rock bands';
+
+  @override
+  String get pickThemeRomcom => 'Romantic comedies';
+
+  @override
+  String get pickThemeRoyalty => 'Kings and queens';
+
+  @override
+  String get pickThemeSatire => 'Satire';
+
+  @override
+  String get pickThemeSea => 'At sea';
+
+  @override
+  String get pickThemeSecretSociety => 'Secret societies';
+
+  @override
+  String get pickThemeSilentFilm => 'Silent films';
+
+  @override
+  String get pickThemeSingleParent => 'Single parents';
+
+  @override
+  String get pickThemeSitcom => 'Sitcoms';
+
+  @override
+  String get pickThemeSketchComedy => 'Sketch comedy';
+
+  @override
+  String get pickThemeSlapstick => 'Slapstick';
+
+  @override
+  String get pickThemeSmallTown => 'Small towns';
+
+  @override
+  String get pickThemeSoccer => 'Soccer';
+
+  @override
+  String get pickThemeSocialMedia => 'Social media';
+
+  @override
+  String get pickThemeSoldier => 'Military';
+
+  @override
+  String get pickThemeSpaceOpera => 'Space opera';
+
+  @override
+  String get pickThemeStalker => 'Stalkers';
+
+  @override
+  String get pickThemeStandUp => 'Stand-up comedy';
+
+  @override
+  String get pickThemeSteampunk => 'Steampunk';
+
+  @override
+  String get pickThemeStopMotion => 'Stop motion';
+
+  @override
+  String get pickThemeSubmarine => 'Submarines';
+
+  @override
+  String get pickThemeSummer => 'Summer';
+
+  @override
+  String get pickThemeSupernatural => 'Supernatural';
+
+  @override
+  String get pickThemeSurfing => 'Surfing';
+
+  @override
+  String get pickThemeSurreal => 'Surreal stories';
+
+  @override
+  String get pickThemeSwordFight => 'Sword fights';
+
+  @override
+  String get pickThemeTeacher => 'Teachers';
+
+  @override
+  String get pickThemeTeenDrama => 'Teen drama';
+
+  @override
+  String get pickThemeTelenovela => 'Telenovelas';
+
+  @override
+  String get pickThemeTennis => 'Tennis';
+
+  @override
+  String get pickThemeTerrorism => 'Terrorism';
+
+  @override
+  String get pickThemeThanksgiving => 'Thanksgiving';
+
+  @override
+  String get pickThemeToys => 'Toys';
+
+  @override
+  String get pickThemeTrapped => 'Trapped';
+
+  @override
+  String get pickThemeTreasureHunt => 'Treasure hunts';
+
+  @override
+  String get pickThemeTrueCrime => 'True crime';
+
+  @override
+  String get pickThemeTrueStory => 'True stories';
+
+  @override
+  String get pickThemeTwins => 'Twins';
+
+  @override
+  String get pickThemeValentinesDay => 'Valentine’s Day';
+
+  @override
+  String get pickThemeWedding => 'Weddings';
+
+  @override
+  String get pickThemeWhodunit => 'Murder mysteries';
+
+  @override
+  String get pickThemeWorkplace => 'Workplace comedies';
+
+  @override
+  String get pickThemeWriter => 'Writers';
+
+  @override
   String get commandLineStream => 'Command-line stream';
 
   @override
@@ -1237,7 +1642,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutMouseBack => 'Navigate back to previous screen';
 
   @override
-  String get shortcutSearch => 'Search movies or series';
+  String get shortcutSearch => 'Search';
 
   @override
   String get shortcutSettings => 'Open Settings';
@@ -1461,6 +1866,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get errorNoManifest =>
       'HTTP 404 Not Found — no Stremio /manifest.json at that URL';
+
+  @override
+  String get errorAddonNoAnswer =>
+      'Nothing answers at this address. Check the address and your internet connection.';
 
   @override
   String get operationFailed => 'Operation failed.';
@@ -1712,7 +2121,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get traktDescription =>
-      'Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. Titles you remove on one device or on Trakt are removed everywhere.';
+      'Tells Trakt what you watch, and keeps Favorites in sync with your Trakt watchlist and Watched with your Trakt history. Titles you remove on one device or on Trakt are removed everywhere. Trakt takes a favorite off your watchlist once you watch it. It stays in Favorites here, so remove it on each device if you no longer want it.';
 
   @override
   String get syncNow => 'Sync now';
@@ -3488,6 +3897,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get recScopeOwn => 'Own settings for this kind.';
 
   @override
+  String get recSharedMoviesOnly =>
+      'These weights apply only to movies. Series use their own settings.';
+
+  @override
+  String get recSharedSeriesOnly =>
+      'These weights apply only to series. Movies use their own settings.';
+
+  @override
+  String get recSharedNeither =>
+      'Movies and series both use their own settings. Select Movies or Series to change them.';
+
+  @override
   String get recFollowShared => 'Use the settings for all picks';
 
   @override
@@ -3765,6 +4186,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get recPreviewNew => 'New';
 
   @override
+  String recPreviewChanges(int total, int added, int moved) {
+    return 'Total $total · New $added · Moved $moved';
+  }
+
+  @override
   String recPreviewCoverage(int profiled, int eligible) {
     return 'Using $profiled of $eligible library titles.';
   }
@@ -3796,5 +4222,80 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String upcomingOn(String date) {
     return 'Upcoming · $date';
+  }
+
+  @override
+  String get searchFieldHint => 'Movies, series, themes…';
+
+  @override
+  String get searchYourTitles => 'Your titles';
+
+  @override
+  String get searchThemesYouWatch => 'Themes you watch';
+
+  @override
+  String get searchPopularThemes => 'Popular themes';
+
+  @override
+  String get searchBrowse => 'Browse';
+
+  @override
+  String get searchStudios => 'Studios';
+
+  @override
+  String get searchTrending => 'Trending';
+
+  @override
+  String get searchTypeMovie => 'Movie';
+
+  @override
+  String get searchTypeSeries => 'Series';
+
+  @override
+  String searchFor(String text) {
+    return 'Search for “$text”';
+  }
+
+  @override
+  String searchMinutesLeft(String minutes) {
+    return '$minutes min left';
+  }
+
+  @override
+  String get searchMoviesOrSeries => 'Movies or series?';
+
+  @override
+  String get searchSomeMissing =>
+      'Search didn\'t answer completely, so some titles may be missing.';
+
+  @override
+  String searchTooltip(String shortcut) {
+    return 'Search ($shortcut)';
+  }
+
+  @override
+  String get removeTheme => 'Remove theme';
+
+  @override
+  String get recHideAnime => 'Hide anime';
+
+  @override
+  String get recHideAnimeDesc =>
+      'Hides likely anime series from browsing and recommendations. You can still find them in search and your library.';
+
+  @override
+  String get browseLoadMore => 'Load more';
+
+  @override
+  String get recRestoreConfirmHideAnimeOnly =>
+      'Stages default recommendations and turns Hide anime back on. Apply to save.';
+
+  @override
+  String recRestoreConfirmBodyWithHideAnime(
+    int weightOverrides,
+    int pins,
+    int ignores,
+  ) {
+    return 'Stages defaults, turns Hide anime back on, and clears $weightOverrides weight override(s), $pins pinned, and $ignores ignored title(s). Apply to save.';
   }
 }

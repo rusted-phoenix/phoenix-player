@@ -65,6 +65,44 @@ void main() {
     });
   });
 
+  group('Theme', () {
+    test('goes with every sort on TMDB, never with Legacy', () {
+      const f = BrowseFilterState(theme: 'heist', genre: 'Drama');
+      for (final s in SortBy.values) {
+        expect(f.copyWith(sort: s).toQuery(BrowseKind.movies, tmdb: true).theme, 'heist');
+        expect(f.copyWith(sort: s).toQuery(BrowseKind.movies, tmdb: false).theme, isNull);
+      }
+    });
+
+    test('from the search it is the only filter; other filters can be added', () {
+      final container = ProviderContainer(overrides: [usesTmdbProvider.overrideWithValue(true)]);
+      addTearDown(container.dispose);
+      final filter = browseFilterProvider(BrowseKind.movies);
+      container.listen(filter, (_, _) {});
+      final notifier = container.read(filter.notifier)
+        ..setGenre('Horror')
+        ..setSort(SortBy.newest)
+        ..setYear('2024')
+        ..setStudio('hbo')
+        ..showOnly(theme: 'heist');
+      expect(container.read(filter).toQuery(BrowseKind.movies, tmdb: true), (
+        kind: BrowseKind.movies,
+        keywords: '',
+        sort: const BrowseFilterState().sort,
+        genre: null,
+        year: null,
+        studio: null,
+        theme: 'heist',
+      ));
+      expect(browseHeading(AppLocalizationsEn(), container.read(filter), tmdb: true, year: null, studioName: null), startsWith('Heist'));
+      notifier.setGenre('Comedy');
+      expect(container.read(filter).theme, 'heist');
+      notifier.setTheme(null);
+      expect(container.read(filter).theme, isNull);
+      expect(container.read(filter).genre, 'Comedy');
+    });
+  });
+
   test('a switch of the metadata source drops the genre, which the other may not have', () {
     final tmdb = NotifierProvider<_Flag, bool>(_Flag.new);
     final container = ProviderContainer(
@@ -75,6 +113,7 @@ void main() {
     container.listen(filter, (_, _) {});
     container.read(filter.notifier)
       ..setGenre('Biography')
+      ..setTheme('heist')
       ..setSort(SortBy.newest)
       ..setYear('2024');
     container.read(tmdb.notifier).set(true);

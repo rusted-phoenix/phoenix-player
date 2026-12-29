@@ -4,9 +4,11 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
 import '../theme/phoenix_frost_backdrop.dart';
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_image.dart';
+import '../theme/phoenix_melting_art.dart';
 import '../theme/phoenix_theme.dart';
 import '../../l10n/l10n.dart';
 import '../../features/diagnostics/application/error_report.dart';
@@ -17,13 +19,14 @@ import '../../features/diagnostics/application/error_report.dart';
 /// Horizontal page margin used by every phone screen.
 const double kMobilePagePadding = 20;
 
-/// Section title (rails, "Sources", "Episodes") on every phone screen.
+/// Section title (rails, "Sources", "Episodes") on every phone screen. With large text it takes
+/// a second line instead of being cut; [maxLines] is for a title with the user's own words.
 class MobileSectionTitle extends StatelessWidget {
-  const MobileSectionTitle(this.text, {super.key, this.trailing, this.maxLines = 1});
+  const MobileSectionTitle(this.text, {super.key, this.trailing, this.maxLines});
 
   final String text;
   final Widget? trailing;
-  final int maxLines;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +36,7 @@ class MobileSectionTitle extends StatelessWidget {
           child: Text(
             text,
             maxLines: maxLines,
-            overflow: TextOverflow.ellipsis,
+            overflow: maxLines == null ? null : TextOverflow.ellipsis,
             style: const TextStyle(
               color: PhoenixColors.textPrimary,
               fontSize: PhoenixType.title,
@@ -57,19 +60,23 @@ class MobilePageTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      text,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(
-        color: PhoenixColors.textPrimary,
-        fontSize: PhoenixType.display,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -0.6,
-        // A fixed line box (36), lower than the 42 px Settings button, so
-        // every tab's header row is the button's height and the button sits
-        // in the same spot on Home, Movies, Series and Library.
-        height: 1.2,
+    // With large text beside a button: smaller rather than cut to "Mov…".
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(
+        text,
+        maxLines: 1,
+        style: const TextStyle(
+          color: PhoenixColors.textPrimary,
+          fontSize: PhoenixType.display,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.6,
+          // A fixed line box (36), lower than the 42 px Settings button, so
+          // every tab's header row is the button's height and the button sits
+          // in the same spot on Home, Movies, Series and Library.
+          height: 1.2,
+        ),
       ),
     );
   }
@@ -143,7 +150,8 @@ class MobileChipStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 36,
+      // Higher for large text: a chip's line and its padding.
+      height: math.max(36, MediaQuery.textScalerOf(context).scale(PhoenixType.small) * 1.5 + 16),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: padding,
@@ -187,12 +195,19 @@ class MobilePillButton extends StatelessWidget {
               children: [
                 Icon(icon, size: 17, color: iconColor),
                 const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                    fontSize: PhoenixType.body,
+                Flexible(
+                  // Like the page's title beside it: smaller rather than cut.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontSize: PhoenixType.body,
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -266,14 +281,19 @@ class MobileSettingsButton extends StatelessWidget {
 /// Back button for pushed phone screens: pops, or goes Home when there is
 /// nothing to pop (never throws on an empty stack).
 class MobileBackButton extends StatelessWidget {
-  const MobileBackButton({super.key});
+  const MobileBackButton({super.key, this.onTap});
+
+  /// What to do instead.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return MobileRoundButton(
-      icon: Icons.chevron_left_rounded,
-      tooltip: context.l10n.back,
-      onTap: () => popOrGoHome(context),
+    return ClickTarget.back(
+      child: MobileRoundButton(
+        icon: Icons.chevron_left_rounded,
+        tooltip: context.l10n.back,
+        onTap: onTap ?? () => popOrGoHome(context),
+      ),
     );
   }
 }
@@ -362,40 +382,27 @@ class MobileHeroArt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Own layer: scrolling moves the masked art instead of re-masking it.
+    const nothing = PhoenixMeltingArt(image: null, shown: 0);
+    // Own layer: scrolling moves the art instead of painting it again. It loads
+    // and fades in like a [PhoenixNetworkImage].
     return RepaintBoundary(
-      child: ShaderMask(
-        blendMode: BlendMode.dstIn,
-        shaderCallback: (rect) => const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          stops: [0.0, 0.6, 0.86, 1.0],
-          colors: [Color(0xFF000000), Color(0xFF000000), Color(0x8C000000), Color(0x00000000)],
-        ).createShader(rect),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            PhoenixNetworkImage(
-              imageUrl: url,
-              memCacheWidth: memCacheWidth,
-              errorWidget: (_, _, _) => const SizedBox.shrink(),
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0.0, 0.35, 0.75, 1.0],
-                  colors: [
-                    Color(0x80070709),
-                    Color(0x00070709),
-                    Color(0x99070709),
-                    Color(0xCC070709),
-                  ],
-                ),
-              ),
-            ),
-          ],
+      child: Semantics(
+        image: true,
+        child: Image(
+          key: ValueKey((url, memCacheWidth)),
+          image: PhoenixNetworkImage.provider(url, memCacheWidth),
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => nothing,
+          frameBuilder: (_, art, frame, atOnce) {
+            if (frame == null || art is! RawImage) return nothing;
+            if (atOnce) return PhoenixMeltingArt(image: art.image, shown: 1);
+            return TweenAnimationBuilder<double>(
+              tween: Tween(begin: 0, end: 1),
+              duration: phoenixImageFadeIn,
+              curve: Curves.easeIn,
+              builder: (_, shown, _) => PhoenixMeltingArt(image: art.image, shown: shown),
+            );
+          },
         ),
       ),
     );

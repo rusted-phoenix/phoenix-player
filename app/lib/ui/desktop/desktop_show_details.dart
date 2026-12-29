@@ -5,10 +5,13 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/show_details_screen.dart' show showDetailProvider;
 import '../../features/player/presentation/player_screen.dart';
 import '../../src/rust/api/types.dart';
+import '../theme/phoenix_beside_or_below.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
 import '../theme/phoenix_glass.dart';
@@ -142,8 +145,12 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
   String? _qualityFilter;
   bool _filterTouched = false;
 
-  /// Set by double-clicking an episode: play it as soon as its sources are in.
-  bool _playWhenReady = false;
+  /// Set by double-clicking an episode: play this exact episode once its sources are in.
+  ({int season, int episode})? _playTarget;
+
+  /// Incremented on every episode or season change so a scheduled post-frame
+  /// play callback cannot fire for a superseded selection.
+  int _selectionGen = 0;
 
   @override
   void initState() {
@@ -154,6 +161,8 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
   }
 
   void _selectEpisode({int? season, int? episode}) => setState(() {
+        _selectionGen++;
+        _playTarget = null;
         if (season != null) _season = season;
         _episodeNum = episode;
         _manualSelection = null;
@@ -277,16 +286,31 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     void playSelected() {
       if (selected == null || activeEp == null) return;
       final ext = ref.read(selectedExternalPlayerProvider);
-      context.push('/player', extra: buildRequest(selected, castDevice: ext));
+      openPlayer(GoRouter.of(context), buildRequest(selected, castDevice: ext));
     }
 
     // Double-clicked episode: start it once its sources have loaded (or give
-    // up quietly if none were found; the sources section says why).
-    if (_playWhenReady && activeEp != null && !extraAsync.isLoading) {
-      _playWhenReady = false;
+    // up quietly if none were found; the sources section says why). Not when
+    // the user went on to another page or opened a window (the search) over this
+    // one: it would start over that, or when they come back.
+    if (!TickerMode.valuesOf(context).enabled || !(ModalRoute.isCurrentOf(context) ?? true)) {
+      _playTarget = null;
+    }
+    final target = _playTarget;
+    if (target != null &&
+        activeEp != null &&
+        activeEp.season == target.season &&
+        activeEp.episode == target.episode &&
+        !extraAsync.isLoading) {
+      _playTarget = null;
       if (selected != null) {
+        final gen = _selectionGen;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) playSelected();
+          if (!mounted || gen != _selectionGen) return;
+          if (!TickerMode.valuesOf(context).enabled || !(ModalRoute.isCurrentOf(context) ?? true)) {
+            return;
+          }
+          playSelected();
         });
       }
     }
@@ -294,7 +318,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
     final similar = similarAsync.value ?? const <ShowItem>[];
     final showRail = similar.isNotEmpty || similarAsync.isLoading;
     final l = context.l10n;
-    final playLabel = d == null || loadingSources
+    final playLabel = (d == null && !detail.hasError) || loadingSources
         ? l.findingStreams
         : code == null
             ? l.watchNow
@@ -346,9 +370,9 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                       label: playLabel,
                       onPlay: selected == null || activeEp == null
                           ? null
-                          : (externalPlayer) => context.push(
-                                '/player',
-                                extra: buildRequest(selected, castDevice: externalPlayer),
+                          : (externalPlayer) => openPlayer(
+                                GoRouter.of(context),
+                                buildRequest(selected, castDevice: externalPlayer),
                               ),
                     ),
                     if (selected != null && canResume)
@@ -357,9 +381,9 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                         label: l.startOver,
                         onTap: () {
                           final ext = ref.read(selectedExternalPlayerProvider);
-                          context.push(
-                            '/player',
-                            extra: buildRequest(selected, resume: false, castDevice: ext),
+                          openPlayer(
+                            GoRouter.of(context),
+                            buildRequest(selected, resume: false, castDevice: ext),
                           );
                         },
                       ),
@@ -370,7 +394,6 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                         onTap: () => unawaited(
                           queueTorrentDownload(
                             context,
-                            ref,
                             source: selected,
                             fallbackTitle: '${show.title} · $code',
                             season: activeEp.season,
@@ -378,36 +401,48 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                           ),
                         ),
                       ),
-                    PhoenixGlassButton(
-                      icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      iconColor: isFav ? PhoenixColors.favorite : null,
-                      label: isFav ? l.inFavorites : l.addToFavorites,
-                      onTap: () => ref
-                          .read(libraryProvider.notifier)
-                          .toggleFavorite(LibraryEntry.show(show)),
-                    ),
-                    PhoenixGlassButton(
-                      icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
-                      iconColor: isWatched ? PhoenixColors.accent : null,
-                      label: isWatched ? l.watched : l.markWatched,
-                      onTap: () => ref
-                          .read(libraryProvider.notifier)
-                          .toggleWatched(LibraryEntry.show(show)),
-                    ),
-                    PhoenixGlassButton(
-                      icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
-                      label: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
-                      onTap: () => unawaited(
-                        ref.read(recommendationFeedbackProvider.notifier).toggle(show.imdbId),
+                    ClickTarget(
+                      ('details-action', 'favorite'),
+                      child: PhoenixGlassButton(
+                        icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                        iconColor: isFav ? PhoenixColors.favorite : null,
+                        label: isFav ? l.inFavorites : l.addToFavorites,
+                        onTap: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleFavorite(LibraryEntry.show(show)),
                       ),
                     ),
-                    PhoenixGlassButton(
-                      icon: newEpisodesHidden
-                          ? Icons.notifications_active_outlined
-                          : Icons.notifications_off_outlined,
-                      label: newEpisodesHidden ? l.showNewEpisodes : l.hideNewEpisodes,
-                      onTap: () => unawaited(
-                        ref.read(newEpisodesHiddenProvider.notifier).toggle(show.imdbId),
+                    ClickTarget(
+                      ('details-action', 'watched'),
+                      child: PhoenixGlassButton(
+                        icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
+                        iconColor: isWatched ? PhoenixColors.accent : null,
+                        label: isWatched ? l.watched : l.markWatched,
+                        onTap: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleWatched(LibraryEntry.show(show)),
+                      ),
+                    ),
+                    ClickTarget(
+                      ('details-action', 'not-interested'),
+                      child: PhoenixGlassButton(
+                        icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
+                        label: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
+                        onTap: () => unawaited(
+                          ref.read(recommendationFeedbackProvider.notifier).toggle(show.imdbId),
+                        ),
+                      ),
+                    ),
+                    ClickTarget(
+                      ('details-action', 'new-episodes'),
+                      child: PhoenixGlassButton(
+                        icon: newEpisodesHidden
+                            ? Icons.notifications_active_outlined
+                            : Icons.notifications_off_outlined,
+                        label: newEpisodesHidden ? l.showNewEpisodes : l.hideNewEpisodes,
+                        onTap: () => unawaited(
+                          ref.read(newEpisodesHiddenProvider.notifier).toggle(show.imdbId),
+                        ),
                       ),
                     ),
                   ],
@@ -446,6 +481,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                             ),
                           )
                         : _EpisodesSection(
+                            showImdbId: show.imdbId,
                             seasons: seasons,
                             season: season,
                             episodes: episodes,
@@ -464,10 +500,10 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                             onSelectSeason: (s) => _selectEpisode(season: s),
                             onSelectEpisode: (ep) => _selectEpisode(episode: ep.episode),
                             onPlayEpisode: (ep) {
-                              if (ep.episode != activeEp?.episode) {
+                              if (ep.season != activeEp?.season || ep.episode != activeEp?.episode) {
                                 _selectEpisode(season: ep.season, episode: ep.episode);
                               }
-                              setState(() => _playWhenReady = true);
+                              setState(() => _playTarget = (season: ep.season, episode: ep.episode));
                             },
                             fallbackArt: show.fanart ?? show.poster,
                             onToggleEpisodeWatched: (ep) {
@@ -519,12 +555,11 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                       onDoubleTapPlay: (s) {
                         setState(() => _manualSelection = s);
                         final ext = ref.read(selectedExternalPlayerProvider);
-                        context.push('/player', extra: buildRequest(s, castDevice: ext));
+                        openPlayer(GoRouter.of(context), buildRequest(s, castDevice: ext));
                       },
                       onDownload: (s) => unawaited(
                         queueTorrentDownload(
                           context,
-                          ref,
                           source: s,
                           fallbackTitle: '${show.title} · $code',
                           season: activeEp.season,
@@ -548,6 +583,7 @@ class _DesktopShowDetailsScreenState extends ConsumerState<DesktopShowDetailsScr
                         for (final item in similar)
                           SimilarRailTitle(
                             imdbId: item.imdbId,
+                            isMovie: false,
                             title: item.title,
                             year: item.year,
                             poster: item.poster,
@@ -611,6 +647,7 @@ class _SectionPlaceholder extends StatelessWidget {
 
 class _EpisodesSection extends StatelessWidget {
   const _EpisodesSection({
+    required this.showImdbId,
     required this.seasons,
     required this.season,
     required this.episodes,
@@ -626,6 +663,7 @@ class _EpisodesSection extends StatelessWidget {
     this.fallbackArt,
   });
 
+  final String showImdbId;
   final List<int> seasons;
   final int season;
   final List<EpisodeItem> episodes;
@@ -719,6 +757,7 @@ class _EpisodesSection extends StatelessWidget {
                           final e = episodes[i];
                           final p = progressFor(e);
                           return _EpisodeRow(
+                            showImdbId: showImdbId,
                             episode: e,
                             active: e.episode == ep?.episode,
                             watched: isWatched(e),
@@ -747,23 +786,20 @@ class _EpisodesSection extends StatelessWidget {
                         details: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  [
-                                    episodeCode(ep.season, ep.episode),
-                                    if (aired != null) l.airedOn(aired).toUpperCase(),
-                                  ].join('  ·  '),
-                                  style: detailsEyebrowStyle,
-                                ),
-                              ),
-                              _WatchedStatusPill(
-                                watched: epWatched,
-                                showUnwatchedLabel: true,
-                                onTap: () => onToggleEpisodeWatched(ep),
-                              ),
-                            ],
+                          PhoenixBesideOrBelow(
+                            lines: null,
+                            name: Text(
+                              [
+                                episodeCode(ep.season, ep.episode),
+                                if (aired != null) l.airedOn(aired).toUpperCase(),
+                              ].join('  ·  '),
+                              style: detailsEyebrowStyle,
+                            ),
+                            actions: _WatchedStatusPill(
+                              watched: epWatched,
+                              showUnwatchedLabel: true,
+                              onTap: () => onToggleEpisodeWatched(ep),
+                            ),
                           ),
                           const SizedBox(height: 7),
                           Text(
@@ -852,8 +888,8 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 120),
-            height: 24,
-            padding: EdgeInsets.symmetric(horizontal: showPill ? 8.5 : 5),
+            constraints: const BoxConstraints(minHeight: 24),
+            padding: EdgeInsets.symmetric(horizontal: showPill ? 8.5 : 5, vertical: 2),
             decoration: BoxDecoration(
               color: watched
                   ? (_hovered ? const Color(0x3D34C759) : const Color(0x2834C759))
@@ -883,15 +919,17 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
                 ),
                 if (showPill) ...[
                   const SizedBox(width: 4),
-                  Text(
-                    watched ? context.l10n.watched : context.l10n.markWatched,
-                    style: TextStyle(
-                      color: watched
-                          ? PhoenixColors.healthyGreen
-                          : (_hovered ? PhoenixColors.textPrimary : PhoenixColors.textSecondary),
-                      fontSize: PhoenixType.caption,
-                      fontWeight: watched ? FontWeight.w700 : FontWeight.w500,
-                      letterSpacing: watched ? 0.15 : 0,
+                  Flexible(
+                    child: Text(
+                      watched ? context.l10n.watched : context.l10n.markWatched,
+                      style: TextStyle(
+                        color: watched
+                            ? PhoenixColors.healthyGreen
+                            : (_hovered ? PhoenixColors.textPrimary : PhoenixColors.textSecondary),
+                        fontSize: PhoenixType.caption,
+                        fontWeight: watched ? FontWeight.w700 : FontWeight.w500,
+                        letterSpacing: watched ? 0.15 : 0,
+                      ),
                     ),
                   ),
                 ],
@@ -909,6 +947,7 @@ class _WatchedStatusPillState extends State<_WatchedStatusPill> {
 /// "Watched" pill when seen, and amber/red resume badge when partially watched.
 class _EpisodeRow extends StatefulWidget {
   const _EpisodeRow({
+    required this.showImdbId,
     required this.episode,
     required this.active,
     required this.watched,
@@ -918,6 +957,7 @@ class _EpisodeRow extends StatefulWidget {
     required this.onToggleWatched,
   });
 
+  final String showImdbId;
   final EpisodeItem episode;
   final bool active;
   final bool watched;
@@ -932,19 +972,19 @@ class _EpisodeRow extends StatefulWidget {
 
 class _EpisodeRowState extends State<_EpisodeRow> {
   bool _hovered = false;
-  DateTime? _lastTap;
+  final _clicks = DoubleClicks();
 
-  /// Own double-click detection (like torrent rows): GestureDetector.onDoubleTap
-  /// would delay every single click by the double-tap timeout.
   void _handleTap() {
-    final now = DateTime.now();
-    if (_lastTap != null && now.difference(_lastTap!) < const Duration(milliseconds: 350)) {
-      _lastTap = null;
+    if (_clicks.isSecondOn((
+      'episode',
+      widget.showImdbId,
+      widget.episode.season,
+      widget.episode.episode,
+    ))) {
       widget.onDoubleTap();
-      return;
+    } else {
+      widget.onTap();
     }
-    _lastTap = now;
-    widget.onTap();
   }
 
   @override
@@ -1000,93 +1040,108 @@ class _EpisodeRowState extends State<_EpisodeRow> {
         onTap: _handleTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          height: 48,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          constraints: const BoxConstraints(minHeight: 48),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
           decoration: BoxDecoration(color: bgColor, border: leftBorder),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 26,
-                child: Text(
-                  e.episode.toString().padLeft(2, '0'),
-                  style: TextStyle(
-                    color: active
-                        ? PhoenixColors.accent
-                        : watched
+          // Large text puts date and mark under the title.
+          child: PhoenixBesideOrBelow(
+            nameWidth: 34 + MediaQuery.textScalerOf(context).scale(64),
+            gap: 10,
+            belowAtEnd: true,
+            name: Row(
+              children: [
+                SizedBox(
+                  width: 26,
+                  // Four digits or large text: smaller rather than on two lines.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      e.episode.toString().padLeft(2, '0'),
+                      style: TextStyle(
+                        color: active
+                            ? PhoenixColors.accent
+                            : watched
                             ? const Color(0xB834C759)
                             : PhoenixColors.textDim,
-                    fontSize: PhoenixType.small,
-                    fontWeight: FontWeight.w700,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  e.title.isEmpty ? context.l10n.episodeNumber(e.episode) : e.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: active
-                        ? (watched ? const Color(0xFFD2E5D8) : Colors.white)
-                        : watched
-                            ? const Color(0x99A1A6B2)
-                            : PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.body,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                    decoration: watched ? TextDecoration.lineThrough : null,
-                    decorationColor: const Color(0x8834C759),
-                    decorationThickness: 1.4,
-                  ),
-                ),
-              ),
-              if (widget.resumeSecs != null) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: PhoenixColors.accentTint,
-                    borderRadius: BorderRadius.circular(PhoenixRadius.lg),
-                    border: Border.all(color: PhoenixColors.accentDisabled),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.history_rounded, size: 11, color: PhoenixColors.accent),
-                      const SizedBox(width: 3),
-                      Text(
-                        formatTimestamp(widget.resumeSecs!),
-                        style: const TextStyle(
-                          color: PhoenixColors.accent,
-                          fontSize: PhoenixType.micro,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
+                        fontSize: PhoenixType.small,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                    ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    e.title.isEmpty ? context.l10n.episodeNumber(e.episode) : e.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: active
+                          ? (watched ? const Color(0xFFD2E5D8) : Colors.white)
+                          : watched
+                          ? const Color(0x99A1A6B2)
+                          : PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.body,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      decoration: watched ? TextDecoration.lineThrough : null,
+                      decorationColor: const Color(0x8834C759),
+                      decorationThickness: 1.4,
+                    ),
                   ),
                 ),
               ],
-              if (aired != null) ...[
-                const SizedBox(width: 10),
-                Text(
-                  aired,
-                  style: TextStyle(
-                    color: watched ? PhoenixColors.textDim : PhoenixColors.textMuted,
-                    fontSize: PhoenixType.caption,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+            actions: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 4,
+              children: [
+                if (widget.resumeSecs != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: PhoenixColors.accentTint,
+                      borderRadius: BorderRadius.circular(PhoenixRadius.lg),
+                      border: Border.all(color: PhoenixColors.accentDisabled),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.history_rounded, size: 11, color: PhoenixColors.accent),
+                        const SizedBox(width: 3),
+                        Text(
+                          formatTimestamp(widget.resumeSecs!),
+                          style: const TextStyle(
+                            color: PhoenixColors.accent,
+                            fontSize: PhoenixType.micro,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                if (aired != null)
+                  Text(
+                    aired,
+                    style: TextStyle(
+                      color: watched ? PhoenixColors.textDim : PhoenixColors.textMuted,
+                      fontSize: PhoenixType.caption,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                _WatchedStatusPill(
+                  watched: watched,
+                  parentHovered: _hovered,
+                  tvFocusable: false,
+                  onTap: widget.onToggleWatched,
                 ),
               ],
-              const SizedBox(width: 10),
-              _WatchedStatusPill(
-                watched: watched,
-                parentHovered: _hovered,
-                tvFocusable: false,
-                onTap: widget.onToggleWatched,
-              ),
-            ],
+            ),
           ),
         ),
       ),

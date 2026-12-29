@@ -752,11 +752,10 @@ fn each_signal_weight_moves_its_matching_candidate() {
             .find(|s| s.profile.imdb_id == id)
             .map_or(f32::NEG_INFINITY, |s| s.score)
         };
-        let (off, standard, most) = (score_at(0.0), score_at(1.0), score_at(2.0));
-        println!("{name}: off {off} standard {standard} most {most}");
+        let scores = [0.0, 0.5, 1.0, 1.5, 2.0].map(score_at);
         assert!(
-            off < standard && standard < most,
-            "{name}: {off} / {standard} / {most}"
+            scores.windows(2).all(|pair| pair[0] < pair[1]),
+            "{name}: {scores:?}"
         );
     }
 }

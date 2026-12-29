@@ -440,6 +440,7 @@ void main() {
               width: width,
               height: width * 1.5,
               child: DesktopMediaCard(
+                id: ('movie', 'tt1'),
                 title: 'Sintel',
                 subtitle: '2027',
                 poster: null,

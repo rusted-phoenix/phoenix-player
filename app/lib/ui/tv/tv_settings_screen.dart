@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/close_own_route.dart';
 import '../../features/accounts/application/accounts_providers.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/details/presentation/source_picker.dart' show formatBytes;
@@ -147,7 +148,7 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
     }
     // The current PopScope still sees the pre-discard dirty flag until the
     // next build. Rechecking it with maybePop would re-enter this handler.
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) closeOwnRoute(context);
   }
 
   /// Keeps the remote inside the pane: Up, Down and Left move only among the
@@ -203,14 +204,16 @@ class _TvSettingsScreenState extends ConsumerState<TvSettingsScreen> {
       confirm: l.clearCache,
     );
     if (!ok || !mounted) return;
+    // Settings may be closed before it is done, `ref` fails then.
+    final app = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _clearing = true;
       _clearNotice = null;
     });
     try {
       final freed = await (widget.clearCacheAction ?? store.clearTorrentCache)();
-      ref.invalidate(cacheStatsProvider);
-      ref.invalidate(cachedTorrentHashesProvider);
+      app.invalidate(cacheStatsProvider);
+      app.invalidate(cachedTorrentHashesProvider);
       if (mounted) {
         setState(() => _clearNotice = freed > 0 ? l.cacheCleared(formatBytes(freed.toDouble())) : l.cacheAlreadyEmpty);
       }
@@ -590,6 +593,7 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
   /// Result of the last Sync now, all of it below the Trakt row: the row has
   /// room for one line only.
   String? _traktNotice;
+  final _traktNoticeKey = GlobalKey();
   bool _syncing = false;
 
   Future<void> _sync() async {
@@ -608,6 +612,19 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
     setState(() {
       _syncing = false;
       _traktNotice = notice;
+    });
+    // A long note, or large text: its last line too, without a press on the remote.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final note = _traktNoticeKey.currentContext;
+      if (note == null || !note.mounted) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          note,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+        ),
+      );
     });
   }
 
@@ -659,13 +676,15 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
     required String confirm,
     required Future<void> Function() action,
   }) async {
-    if (!await confirmTv(context, title: title, body: body, confirm: confirm)) return;
+    if (!await confirmTv(context, title: title, body: body, confirm: confirm) || !mounted) return;
+    // Settings may be closed before it is done, `ref` fails then.
+    final app = ProviderScope.containerOf(context, listen: false);
     try {
       await action();
     } catch (_) {
       // Signed out locally either way; the status rows show the result.
     }
-    ref
+    app
       ..invalidate(traktStatusProvider)
       ..invalidate(openSubtitlesStatusProvider);
   }
@@ -697,14 +716,13 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
               final t when t.configured => l.phoneSetupClientIdSaved,
               _ => l.phoneSetupNotSetUp,
             },
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
           onPressed: () =>
               unawaited(traktConnected ? _traktConnected(trakt?.username ?? '') : showTvPhoneSetup(context, ref, card: PhoneSetupCard.trakt)),
         ),
         if (_traktNotice case final notice?)
           Padding(
+            key: _traktNoticeKey,
             padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
             child: Text(
               notice,
@@ -723,8 +741,6 @@ class _TvAccountRowsState extends ConsumerState<_TvAccountRows> {
               final o when o.configured => l.phoneSetupApiKeyReady,
               _ => l.phoneSetupNotSetUp,
             },
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
           ),
           onPressed: () => unawaited(
             osSignedIn
@@ -804,8 +820,8 @@ class _NavItemState extends State<_NavItem> {
           },
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
               color: _focused
                   ? Colors.white
@@ -831,8 +847,6 @@ class _NavItemState extends State<_NavItem> {
                 Expanded(
                   child: Text(
                     widget.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: fg,
                       fontSize: PhoenixType.lead,

@@ -36,7 +36,7 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
   Future<void> _confirmRestore(RecPreferences draft, RecPreferences defaults, RecommendationEditor editor) async {
     final l = context.l10n;
     final summary = restoreDefaultsSummary(draft, defaults);
-    if (summary.weightOverrides == 0 && summary.pins == 0 && summary.ignores == 0) {
+    if (summary.weightOverrides == 0 && summary.pins == 0 && summary.ignores == 0 && !summary.hideAnimeChanged) {
       editor.restoreDefaults();
       return;
     }
@@ -56,7 +56,7 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
           ),
           const SizedBox(height: 12),
           Text(
-            l.recRestoreConfirmBody(summary.weightOverrides, summary.pins, summary.ignores),
+            recRestoreConfirmMessage(l, summary),
             style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.4),
           ),
           const SizedBox(height: 20),
@@ -144,11 +144,17 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
           ),
           const SizedBox(height: 10),
         ],
+        TvToggleRow(
+          key: const ValueKey('tv-rec-hide-anime-toggle'),
+          title: l.recHideAnime,
+          subtitle: l.recHideAnimeDesc,
+          value: draft.hideAnime,
+          onChanged: enabled ? editor.setHideAnime : (_) {},
+        ),
+        const SizedBox(height: 10),
         TvChoiceRow<RecScope>(
           title: l.recScopeShared,
-          subtitle: s.scope == RecScope.shared
-              ? null
-              : (overridden ? l.recScopeOwn : l.recScopeFollowsShared),
+          subtitle: recScopeHint(l, draft, s.scope),
           value: s.scope,
           options: RecScope.values,
           label: (sc) => recScopeLabel(l, sc),
@@ -266,6 +272,7 @@ class _TvRecommendationsSectionState extends ConsumerState<TvRecommendationsSect
             style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.small),
           )
         else ...[
+          RecPreviewChanges(state: s, picks: picks),
           if (focusedFullReason != null && focusedFullReason.isNotEmpty) ...[
             Text(
               focusedFullReason,
@@ -394,6 +401,7 @@ class _TvPreviewPosterState extends State<_TvPreviewPoster> {
                         ? const SizedBox.expand()
                         : PhoenixCachedPoster(imageUrl: poster),
                   ),
+                  RecPreviewYear(pick: widget.pick),
                   if (deltaLabel != null)
                     Positioned(
                       top: 4,

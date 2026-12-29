@@ -39,20 +39,23 @@ void main() {
     expect(control.top, greaterThan(text.bottom));
   });
 
-  Future<void> pumpActionRow(WidgetTester tester, double width) => tester.pumpWidget(
-    Directionality(
-      textDirection: TextDirection.ltr,
-      child: Align(
-        alignment: Alignment.topLeft,
-        child: SizedBox(
-          width: width,
-          child: const SettingsActionRow(
-            // Fills the width it is offered, like wrapping text would.
-            text: SizedBox(key: Key('text'), width: double.infinity, height: 40),
-            actions: [
-              SizedBox(key: Key('a'), width: 110, height: 36),
-              SizedBox(key: Key('b'), width: 190, height: 36),
-            ],
+  Future<void> pumpActionRow(WidgetTester tester, double width, {double text = 1}) => tester.pumpWidget(
+    MediaQuery(
+      data: MediaQueryData(textScaler: TextScaler.linear(text)),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: width,
+            child: const SettingsActionRow(
+              // Fills the width it is offered, like wrapping text would.
+              text: SizedBox(key: Key('text'), width: double.infinity, height: 40),
+              actions: [
+                SizedBox(key: Key('a'), width: 110, height: 36),
+                SizedBox(key: Key('b'), width: 190, height: 36),
+              ],
+            ),
           ),
         ),
       ),
@@ -81,6 +84,15 @@ void main() {
     // Natural widths, side by side while they fit.
     expect(a.width, 110);
     expect(b.left, a.right + 8);
+  });
+
+  testWidgets('Settings buttons go under the text when large text makes them wide', (tester) async {
+    for (final (scale, below) in [(1.0, false), (1.25, false), (2.0, true)]) {
+      await pumpActionRow(tester, 600, text: scale);
+      final text = tester.getRect(find.byKey(const Key('text')));
+      final a = tester.getRect(find.byKey(const Key('a')));
+      expect(a.top > text.bottom, below, reason: 'text size $scale');
+    }
   });
 
   test('stacks only when the text would get less room than the control', () {

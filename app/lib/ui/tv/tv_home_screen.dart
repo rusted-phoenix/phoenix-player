@@ -14,6 +14,7 @@ import '../../src/rust/api/discover.dart' as discover;
 import '../../src/rust/api/types.dart';
 import '../desktop/desktop_browse_screen.dart' show openLibraryEntry;
 import '../desktop/desktop_home_screen.dart' show resumeWatchProgress;
+import '../theme/phoenix_fade.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_poster_marks.dart';
 import '../theme/phoenix_theme.dart';
@@ -287,7 +288,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
       [for (final p in continueWatchingCards(ref.watch(continueWatchingProvider))) _progressItem(l, p)],
     );
     add('newEpisodes', l.homeNewEpisodes, _CardShape.poster, [
-      for (final item in ref.watch(newEpisodesProvider).value ?? const <discover.NewEpisodeItem>[])
+      for (final item in ref.watch(shownNewEpisodesProvider).value ?? const <discover.NewEpisodeItem>[])
         _newEpisodeItem(l, item),
     ]);
     add('spotlight', l.homeSpotlight, _CardShape.landscape, [
@@ -296,7 +297,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     final hasHistory = ref.watch(hasTasteHistoryProvider);
     if (hasHistory) {
       add('picks', l.homeTopPicks, _CardShape.poster, [
-        for (final r in ref.watch(recommendedMoviesProvider).value ?? const <discover.RecommendedMovie>[])
+        for (final r in ref.watch(shownMoviePicksProvider).value ?? const <discover.RecommendedMovie>[])
           _movieItem(l, r.movie, pickReasonShort(l, r.reasonKind, r.reasonValues, r.reason)),
       ]);
     }
@@ -310,7 +311,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     ]);
     if (hasHistory) {
       add('showPicks', l.homeSeriesForYou, _CardShape.poster, [
-        for (final r in ref.watch(recommendedShowsProvider).value ?? const <discover.RecommendedShow>[])
+        for (final r in ref.watch(shownShowPicksProvider).value ?? const <discover.RecommendedShow>[])
           _showItem(l, r.show_, pickReasonShort(l, r.reasonKind, r.reasonValues, r.reason)),
       ]);
     }
@@ -319,7 +320,7 @@ class _TvHomeScreenState extends ConsumerState<TvHomeScreen> {
     ]);
     if (tmdb) {
       add('gems', l.homeHiddenGems, _CardShape.poster, [
-        for (final g in ref.watch(hiddenGemsProvider).value ?? const <discover.HiddenGemItem>[])
+        for (final g in ref.watch(shownHiddenGemsProvider).value ?? const <discover.HiddenGemItem>[])
           _movieItem(
             l,
             g.movie,
@@ -543,10 +544,7 @@ class _Hero extends StatelessWidget {
     ];
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 160),
-      layoutBuilder: (current, previous) => Stack(
-        alignment: Alignment.topLeft,
-        children: [...previous, ?current],
-      ),
+      layoutBuilder: (current, previous) => fadingLayers(current, previous, alignment: Alignment.topLeft),
       child: Column(
         key: ValueKey(item.id),
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -636,21 +634,25 @@ class _TvRow extends StatelessWidget {
         children: [
           SizedBox(
             height: _rowTitleHeight,
-            child: Padding(
-              padding: const EdgeInsets.only(left: TvMetrics.pageInset),
-              child: Row(
-                children: [
-                  Text(
-                    row.title,
-                    style: TextStyle(
-                      color: focusedRow ? PhoenixColors.textPrimary : TvColors.textSoft,
-                      fontSize: PhoenixType.lead,
-                      fontWeight: FontWeight.w700,
+            // Large text is higher than this: into the gap below instead of cut.
+            child: OverflowBox(
+              maxHeight: _rowTitleHeight + 2 * _rowTitleGap,
+              child: Padding(
+                padding: const EdgeInsets.only(left: TvMetrics.pageInset),
+                child: Row(
+                  children: [
+                    Text(
+                      row.title,
+                      style: TextStyle(
+                        color: focusedRow ? PhoenixColors.textPrimary : TvColors.textSoft,
+                        fontSize: PhoenixType.lead,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  if (row.id == 'picks')
-                    const Flexible(child: LibraryProgressLine(padding: EdgeInsets.only(left: 18))),
-                ],
+                    if (row.id == 'picks')
+                      const Flexible(child: LibraryProgressLine(padding: EdgeInsets.only(left: 18))),
+                  ],
+                ),
               ),
             ),
           ),
@@ -746,7 +748,9 @@ class _TvCardState extends State<_TvCard> {
               TvPosterMarks(id: item.entry.id, release: item.entry.stored.comesOut, hasArt: art != null)
             else
               TvTopUpcoming(release: item.entry.stored.comesOut),
-            if (landscape || art == null) ...[
+            if (art == null && !landscape && item.watch == null)
+              TvCardTitle(id: item.entry.id, title: item.title)
+            else if (landscape || art == null) ...[
               if (landscape)
                 const DecoratedBox(
                   decoration: BoxDecoration(

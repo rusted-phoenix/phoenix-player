@@ -25,9 +25,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, oneshot};
 
 /// Default Trakt API endpoint.
@@ -56,9 +57,19 @@ pub const USERNAME_KEY: &str = "trakt.username";
 const REFRESH_MARGIN_SECS: i64 = 24 * 3600;
 /// Movies / shows per `POST /sync/*` request: a first sync can send hundreds,
 /// and one huge request is slow and can hit the request timeout.
-const TITLES_PER_POST: usize = 100;
+pub const TITLES_PER_POST: usize = 100;
 /// Episodes per `POST /sync/history*` request.
-const EPISODES_PER_POST: usize = 500;
+pub const EPISODES_PER_POST: usize = 500;
+
+/// Trakt takes one write (`POST`) per second and account, and refuses the
+/// others with 429. A little more, as they don't all travel equally long.
+pub const WRITE_GAP: Duration = Duration::from_millis(1100);
+/// How often a write that Trakt refused with 429 is sent again.
+const WRITE_RETRIES: u32 = 3;
+/// A longer `Retry-After` is not waited for: the next sync sends it again.
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
+/// How long nothing is sent at most, whatever `Retry-After` says.
+const LONGEST_PAUSE: Duration = Duration::from_secs(3600);
 
 /// Errors from Trakt calls.
 #[derive(Debug, thiserror::Error)]
@@ -653,6 +664,9 @@ pub struct TraktConfig {
     pub api_base: String,
     /// OAuth authorize base URL (`https://auth.trakt.tv`; override for tests).
     pub auth_base: String,
+    /// The least time between the starts of two writes ([`WRITE_GAP`]; none in
+    /// tests).
+    pub write_gap: Duration,
 }
 
 impl TraktConfig {
@@ -663,6 +677,7 @@ impl TraktConfig {
             client_id: id.to_owned(),
             api_base: DEFAULT_API_BASE.to_owned(),
             auth_base: DEFAULT_AUTH_BASE.to_owned(),
+            write_gap: WRITE_GAP,
         })
     }
 }
@@ -672,6 +687,9 @@ impl TraktConfig {
 pub struct TraktClient {
     http: reqwest::Client,
     cfg: TraktConfig,
+    /// When the next write may start, shared by all copies of the client. Held
+    /// by the write that is on its way, until Trakt's last word on it.
+    writes: Arc<tokio::sync::Mutex<Instant>>,
 }
 
 impl TraktClient {
@@ -689,7 +707,11 @@ impl TraktClient {
             .tcp_nodelay(true)
             .gzip(true)
             .build()?;
-        Ok(Self { http, cfg })
+        Ok(Self {
+            http,
+            cfg,
+            writes: Arc::new(tokio::sync::Mutex::new(Instant::now())),
+        })
     }
 
     fn url(&self, path: &str) -> String {
@@ -740,6 +762,43 @@ impl TraktClient {
 
     async fn send_json(&self, rb: reqwest::RequestBuilder) -> Result<Value, TraktError> {
         Self::read_json(rb.send().await?).await
+    }
+
+    /// Sends a write when it is its turn, and again when Trakt says that it
+    /// came too early. Nothing else is sent twice: it may have arrived, and one
+    /// more add to the history is one more play.
+    ///
+    /// Writes go out one by one in the order they were asked for. One that is
+    /// refused for now keeps its place: the write behind it may take it back,
+    /// and Trakt would refuse that one as well.
+    async fn send_write(&self, token: &str, path: &str, body: &Value) -> Result<Value, TraktError> {
+        let mut next = self.writes.lock().await;
+        let mut retries = 0;
+        loop {
+            if next.saturating_duration_since(Instant::now()) > LONGEST_WAIT {
+                return Err(TraktError::Status {
+                    status: reqwest::StatusCode::TOO_MANY_REQUESTS.as_u16(),
+                    body: "not sent: Trakt wants no writes for now".into(),
+                });
+            }
+            tokio::time::sleep_until((*next).into()).await;
+            *next = Instant::now() + self.cfg.write_gap;
+            let request = self.request(reqwest::Method::POST, path, Some(token));
+            let resp = request.json(body).send().await?;
+            if resp.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
+                return Self::read_json(resp).await;
+            }
+            let wait = resp
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok()?.trim().parse().ok())
+                .map_or(self.cfg.write_gap, Duration::from_secs);
+            *next = (*next).max(Instant::now() + wait.min(LONGEST_PAUSE));
+            if retries == WRITE_RETRIES || wait > LONGEST_WAIT {
+                return Self::read_json(resp).await;
+            }
+            retries += 1;
+        }
     }
 
     /// Every item of a paginated GET list, page after page. Trakt returns only a
@@ -941,13 +1000,7 @@ impl TraktClient {
         progress: f64,
     ) -> Result<(), TraktError> {
         let body = scrobble_body(target, progress);
-        match self
-            .send_json(
-                self.request(reqwest::Method::POST, action.path(), Some(token))
-                    .json(&body),
-            )
-            .await
-        {
+        match self.send_write(token, action.path(), &body).await {
             // 409: Trakt already recorded this scrobble moments ago; not an error.
             Err(TraktError::Status { status: 409, .. }) => Ok(()),
             other => other.map(|_| ()),
@@ -1075,10 +1128,10 @@ impl TraktClient {
     ) -> Result<TraktAdded, TraktError> {
         let mut total = TraktAdded::default();
         for chunk in items.chunks(EPISODES_PER_POST) {
-            let rb = self
-                .request(reqwest::Method::POST, "/sync/history", Some(token))
-                .json(&episodes_body(chunk));
-            total = total.plus(parse_added(&self.send_json(rb).await?));
+            let answer = self
+                .send_write(token, "/sync/history", &episodes_body(chunk))
+                .await?;
+            total = total.plus(parse_added(&answer));
         }
         Ok(total)
     }
@@ -1103,7 +1156,8 @@ impl TraktClient {
 
     /// Marks a whole show watched: adds only its aired episodes that are not
     /// watched yet. Adding the show itself would add another play to every
-    /// episode already watched.
+    /// episode already watched. An answer that [`TraktAdded::is_nothing`] may
+    /// also mean that Trakt's lists don't show yet that they were removed.
     pub async fn add_show_to_history(
         &self,
         token: &str,
@@ -1123,10 +1177,8 @@ impl TraktClient {
         items: &[TraktEpisode],
     ) -> Result<(), TraktError> {
         for chunk in items.chunks(EPISODES_PER_POST) {
-            let rb = self
-                .request(reqwest::Method::POST, "/sync/history/remove", Some(token))
-                .json(&episodes_body(chunk));
-            self.send_json(rb).await?;
+            self.send_write(token, "/sync/history/remove", &episodes_body(chunk))
+                .await?;
         }
         Ok(())
     }
@@ -1149,10 +1201,8 @@ impl TraktClient {
     ) -> Result<TraktAdded, TraktError> {
         let mut total = TraktAdded::default();
         for chunk in items.chunks(TITLES_PER_POST) {
-            let rb = self
-                .request(reqwest::Method::POST, path, Some(token))
-                .json(&items_body(chunk));
-            total = total.plus(parse_added(&self.send_json(rb).await?));
+            let answer = self.send_write(token, path, &items_body(chunk)).await?;
+            total = total.plus(parse_added(&answer));
         }
         Ok(total)
     }
@@ -1225,6 +1275,11 @@ pub struct TraktMissing {
 }
 
 impl TraktAdded {
+    /// Whether Trakt neither added nor refused anything.
+    pub fn is_nothing(&self) -> bool {
+        self.movies == 0 && self.shows == 0 && self.episodes == 0 && self.missing.is_empty()
+    }
+
     /// Both counts added together (results of several requests).
     #[must_use]
     pub fn plus(mut self, other: Self) -> Self {
@@ -1781,6 +1836,22 @@ pub struct TraktAccount {
     /// Held for a whole two-way sync, so two syncs never send the same items
     /// twice (each send adds another play on Trakt).
     sync_lock: tokio::sync::Mutex<()>,
+    /// Whose turn it is to change something on Trakt ([`Self::place_in_line`]).
+    line: Arc<tokio::sync::Mutex<()>>,
+}
+
+/// A place in the line of changes ([`TraktAccount::place_in_line`]). Dropping
+/// it leaves the line.
+pub struct PlaceInLine(Pin<Box<dyn Future<Output = Turn> + Send>>);
+
+/// The turn to change something on Trakt, until it is dropped.
+pub struct Turn(#[allow(dead_code)] tokio::sync::OwnedMutexGuard<()>);
+
+impl PlaceInLine {
+    /// Waits until everything before it is done.
+    pub async fn turn(self) -> Turn {
+        self.0.await
+    }
 }
 
 impl TraktAccount {
@@ -1794,7 +1865,28 @@ impl TraktAccount {
             secrets,
             tokens: tokio::sync::Mutex::new(saved),
             sync_lock: tokio::sync::Mutex::new(()),
+            line: Arc::default(),
         })
+    }
+
+    /// Takes the next place in the line of changes. Trakt is told of changes in
+    /// the order they were made, one after the other: a change can take several
+    /// requests, and the one behind it may take it back. The place is taken by
+    /// the call itself, not when the turn is waited for, so call it where the
+    /// change is made and not in the task that sends it.
+    pub fn place_in_line(&self) -> PlaceInLine {
+        let line = Arc::clone(&self.line);
+        // `unconstrained`: a poll that only gives way to other tasks would not
+        // take the place.
+        let mut turn = Box::pin(tokio::task::unconstrained(async move {
+            Turn(line.lock_owned().await)
+        }));
+        // The lock is fair and counts from the first poll on.
+        let mut poll = std::task::Context::from_waker(std::task::Waker::noop());
+        match turn.as_mut().poll(&mut poll) {
+            std::task::Poll::Ready(turn) => PlaceInLine(Box::pin(std::future::ready(turn))),
+            std::task::Poll::Pending => PlaceInLine(turn),
+        }
     }
 
     /// The underlying API client.

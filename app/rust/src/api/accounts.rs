@@ -5,76 +5,40 @@
 
 use super::app::{run, state};
 use super::discover::now_unix;
+use crate::trakt_changes as changes;
 use anyhow::{anyhow, Context, Result};
 use phoenix_secrets::SecretStore;
 use phoenix_store::{
-    episode_watched_key, parse_episode_watched_key, AppStore, MediaKind, StoredMedia, SyncedSets,
+    change_key, episode_watched_key, parse_episode_watched_key, AppStore, LocalChange, MediaKind,
+    StoredMedia, SyncedSets, HISTORY, WATCHLIST,
 };
 use phoenix_subtitles::{OpenSubtitlesComProvider, OsComQuota, OsComUserInfo};
 use phoenix_trakt::{
     next_synced, plan_list, plan_watched_shows, DeviceAuth, ListPlan, LoopbackAuthServer,
-    LoopbackCancel, PkceAuthRequest, ScrobbleAction, ScrobbleTarget, TraktAccount, TraktAdded,
-    TraktConfig, TraktEpisode, TraktError, TraktKind, TraktMedia, TraktWatchedShow,
-    TraktWatchedShows, DESKTOP_LOOPBACK_PORT, MOBILE_REDIRECT_URI,
+    LoopbackCancel, PkceAuthRequest, PlaceInLine, ScrobbleAction, ScrobbleTarget, TraktAccount,
+    TraktAdded, TraktClient, TraktConfig, TraktEpisode, TraktError, TraktKind, TraktMedia,
+    TraktWatchedShow, TraktWatchedShows, DESKTOP_LOOPBACK_PORT, EPISODES_PER_POST,
+    MOBILE_REDIRECT_URI, TITLES_PER_POST,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::{Arc, LazyLock, Mutex as StdMutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 pub(crate) const TRAKT_APP_KEYS_KEY: &str = "trakt.app_keys";
 pub(crate) const OS_API_KEY: &str = "opensubtitles.api_key";
 pub(crate) const OS_LOGIN_KEY: &str = "opensubtitles.login";
 const DESKTOP_AUTH_TIMEOUT: Duration = Duration::from_secs(300);
-/// How long a change sent to Trakt right away (a toggle, a finished scrobble)
-/// keeps a sync from sending or importing that item again. Trakt's watched lists
-/// can lag behind its history by tens of minutes; without this a sync in that
-/// window sends the item again (another play on Trakt) or brings back one that
-/// was just removed.
-const RECENT_CHANGE_WINDOW: Duration = Duration::from_secs(3 * 3600);
+/// How far this device's clock and Trakt's may be apart when a change here is
+/// compared with a date there.
+const CLOCKS_APART_SECS: i64 = 120;
 
 /// How long a sync leaves out what Trakt refused before it tries again: Trakt
 /// may know the title or episode by then.
 const REFUSED_WINDOW_SECS: i64 = 7 * 24 * 3600;
 
-/// Items changed on Trakt by this app run, keyed by [`change_key`] (see
-/// [`RECENT_CHANGE_WINDOW`]).
-static RECENT_CHANGES: LazyLock<StdMutex<HashMap<String, Instant>>> =
-    LazyLock::new(|| StdMutex::new(HashMap::new()));
-
-/// Key of one synced item: watchlist entry, watched movie or show, or episode.
-fn change_key(list: &str, imdb_id: &str, ep: Option<(u32, u32)>) -> String {
-    match ep {
-        Some((s, e)) => format!("{list}:{}:S{s:02}E{e:02}", imdb_id.trim()),
-        None => format!("{list}:{}", imdb_id.trim()),
-    }
-}
-
 fn episode_change_key(e: &TraktEpisode) -> String {
-    change_key("history", &e.show_imdb_id, Some((e.season, e.episode)))
-}
-
-/// Notes items just sent to Trakt.
-fn note_changes(keys: impl IntoIterator<Item = String>) {
-    if let Ok(mut map) = RECENT_CHANGES.lock() {
-        let now = Instant::now();
-        map.retain(|_, at| now.duration_since(*at) < RECENT_CHANGE_WINDOW);
-        for k in keys {
-            map.insert(k, now);
-        }
-    }
-}
-
-/// Keys sent to Trakt within [`RECENT_CHANGE_WINDOW`].
-fn recent_changes() -> std::collections::HashSet<String> {
-    RECENT_CHANGES
-        .lock()
-        .map(|map| {
-            map.iter()
-                .filter(|(_, at)| at.elapsed() < RECENT_CHANGE_WINDOW)
-                .map(|(k, _)| k.clone())
-                .collect()
-        })
-        .unwrap_or_default()
+    change_key(HISTORY, &e.show_imdb_id, Some((e.season, e.episode)))
 }
 
 /// Pending Trakt OAuth PKCE session held in [`super::app::AppState`].
@@ -723,8 +687,8 @@ fn episode_key(e: &TraktEpisode) -> String {
     episode_watched_key(&e.show_imdb_id, e.season, e.episode)
 }
 
-fn imdb_ids(items: &[TraktMedia]) -> Vec<String> {
-    items.iter().map(media_key).collect()
+fn imdb_ids<'a>(items: impl IntoIterator<Item = &'a TraktMedia>) -> Vec<String> {
+    items.into_iter().map(media_key).collect()
 }
 
 /// `(imdb_id, at)` for the titles in `remote` whose Trakt date differs from the
@@ -738,6 +702,285 @@ fn changed_dates<'a>(
         .into_iter()
         .filter_map(|(id, at)| Some((id.trim(), at?)))
         .filter(|(id, at)| local.get(*id).is_some_and(|l| l != at) && !skip(id))
+        .map(|(id, at)| (id.to_owned(), at))
+        .collect()
+}
+
+/// What is known about a favorite that is gone from Trakt's watchlist. Trakt
+/// takes a title off it by itself once it is watched (a show after one episode).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Watch {
+    /// Watched, here or on Trakt.
+    Seen,
+    /// Watched here until this sync, which follows Trakt in forgetting it.
+    Gone,
+    /// Unmarked here, and this sync takes the watch back on Trakt.
+    TakenBack,
+    /// Trakt could not say this time.
+    Unknown,
+    /// Not watched on either side.
+    Unseen,
+}
+
+struct FavoritesPlan {
+    list: ListPlan<TraktMedia>,
+    /// Gone from the watchlist for a reason nobody could tell: a later sync
+    /// decides, so these stay remembered as synced.
+    undecided: Vec<String>,
+}
+
+/// [`plan_list`] for the favorites. One that is gone from the watchlist was only
+/// removed by the user when it was not watched; a watched one stays here and is
+/// not sent back for as long as it is watched ([`SyncedSets::watchlisted`]).
+fn favorites_plan(
+    local: &[StoredMedia],
+    remote: &[TraktMedia],
+    synced: Option<&SyncedSets>,
+    watch: impl Fn(&TraktMedia) -> Watch,
+) -> FavoritesPlan {
+    let items: Vec<TraktMedia> = local.iter().map(to_trakt).collect();
+    let known = synced.map(known_favorites);
+    let mut list = plan_list(&items, remote, known.as_ref(), media_key);
+    let mut undecided = Vec::new();
+    let Some(synced) = synced else {
+        return FavoritesPlan { list, undecided };
+    };
+    let dates: HashMap<&str, i64> = local
+        .iter()
+        .map(|m| (m.imdb_id.trim(), m.added_at))
+        .collect();
+    for m in std::mem::take(&mut list.remove_local) {
+        let id = media_key(&m);
+        let listed = synced.watchlisted.get(&id);
+        if listed.is_some_and(|at| dates.get(id.as_str()) != Some(at)) {
+            // Removed here and added again since: a new favorite.
+            list.push.push(m);
+            continue;
+        }
+        // Whether the last sync still found it on the watchlist.
+        let was_there = synced.favorites.contains(&id);
+        match watch(&m) {
+            Watch::Seen => {}
+            Watch::TakenBack => list.push.push(m),
+            Watch::Unknown if was_there => undecided.push(id),
+            Watch::Gone | Watch::Unseen if was_there => list.remove_local.push(m),
+            // It had left before. Unwatched again it belongs back there, but not
+            // on the word of a history that may only have come back empty.
+            Watch::Unknown | Watch::Gone => {}
+            Watch::Unseen => list.push.push(m),
+        }
+    }
+    FavoritesPlan { list, undecided }
+}
+
+/// What is in the library, by the keys Trakt's lists are compared with.
+struct LocalKeys<'a> {
+    favorites: HashSet<&'a str>,
+    movies: HashSet<&'a str>,
+    episodes: HashSet<&'a TraktEpisode>,
+}
+
+/// Takes out of `synced` what isn't here and has a date on Trakt that is newer
+/// than everything the last sync saw there. It was removed here and has been
+/// added again since, on another device or on Trakt's site: it is new, not a
+/// removal Trakt still has to hear about.
+fn forget_added_again(
+    synced: &mut SyncedSets,
+    here: &LocalKeys<'_>,
+    watchlist: &[TraktMedia],
+    movies: &[TraktMedia],
+    shows: &TraktWatchedShows,
+) {
+    let Some(newest) = synced.newest else { return };
+    let is_new = |at: Option<i64>| at.is_some_and(|at| at > newest);
+    for m in watchlist.iter().filter(|m| is_new(m.at)) {
+        let id = m.imdb_id.trim();
+        if !here.favorites.contains(id) {
+            synced.favorites.remove(id);
+            synced.watchlisted.remove(id);
+        }
+    }
+    for m in movies.iter().filter(|m| is_new(m.at)) {
+        let id = m.imdb_id.trim();
+        if !here.movies.contains(id) {
+            synced.movies.remove(id);
+        }
+    }
+    for (e, _) in shows
+        .episode_dates
+        .iter()
+        .filter(|(_, at)| is_new(Some(**at)))
+    {
+        if !here.episodes.contains(e) {
+            synced.episodes.remove(&episode_key(e));
+        }
+    }
+}
+
+/// What the user's changes since the last sync mean for the next plan.
+#[flutter_rust_bridge::frb(ignore)]
+#[derive(Default)]
+struct ChangesHere {
+    /// Trakt was told, but its lists may not show it yet: left alone.
+    told: HashSet<String>,
+    /// Removed here, and Trakt wasn't told or didn't answer: it is told now.
+    removed: HashSet<String>,
+    /// Removed here and there, and added again elsewhere since.
+    added_again: HashSet<String>,
+}
+
+/// Works [`SyncedSets::changed`] into the sets it belongs to. They alone can't
+/// tell what was removed and added again here from what was removed on Trakt,
+/// nor what Trakt got from here since from what another device added. Leaves
+/// out what is being told right now (`recent`).
+fn apply_changes(
+    synced: &mut SyncedSets,
+    recent: &HashSet<String>,
+    dates: &HashMap<String, Option<i64>>,
+    now: i64,
+) -> ChangesHere {
+    let mut here = ChangesHere::default();
+    let changed = synced.changed.clone();
+    for (key, change) in &changed {
+        let before = |at: &Option<i64>| {
+            at.is_none_or(|at| at <= change.at.saturating_add(CLOCKS_APART_SECS))
+        };
+        let listed = dates.get(key);
+        if !change.added && listed.is_some_and(|at| !before(at)) {
+            forget_synced(synced, key);
+            here.added_again.insert(key.clone());
+        } else if told_lately(change, now) {
+            // Once Trakt lists what was added, there is nothing to wait for.
+            if !(change.added && listed.is_some()) {
+                here.told.insert(key.clone());
+            }
+        } else if change.told.is_some() || leaves_alone(recent, key) {
+            // Its own request is on the way, or did all there was to do.
+        } else if change.added {
+            forget_synced(synced, key);
+        } else {
+            // With a show go all episodes Trakt had of it then, also those
+            // that never were here.
+            let of_show = format!("{key}:");
+            let episodes = dates.iter().filter(|(episode, at)| {
+                episode.starts_with(&of_show) && before(at) && !changed.contains_key(*episode)
+            });
+            here.removed.extend(episodes.map(|(key, _)| key.clone()));
+            here.removed.extend(listed.map(|_| key.clone()));
+        }
+    }
+    here
+}
+
+/// Whether `keys` has this item, or the show of this episode.
+fn leaves_alone(keys: &HashSet<String>, key: &str) -> bool {
+    keys.contains(key) || keys.contains(changes::title_of(key))
+}
+
+/// Whether Trakt was told of this so lately that its lists may not show it yet.
+fn told_lately(change: &LocalChange, now: i64) -> bool {
+    change.told.is_some_and(|at| is_lately(at, now))
+}
+
+/// Whether Trakt still has to be told of this once its lists show what it was
+/// told before.
+fn lists_may_be_older(change: &LocalChange, now: i64) -> bool {
+    change.told.is_none() && change.told_before.is_some_and(|at| is_lately(at, now))
+}
+
+fn is_lately(at: i64, now: i64) -> bool {
+    let window = i64::try_from(changes::TOLD_WINDOW.as_secs()).unwrap_or(i64::MAX);
+    (0..window).contains(&now.saturating_sub(at))
+}
+
+/// Takes what [`change_key`] `key` stands for out of the synced sets.
+fn forget_synced(synced: &mut SyncedSets, key: &str) {
+    match key.split_once(':') {
+        Some((WATCHLIST, id)) => {
+            synced.favorites.remove(id);
+            synced.watchlisted.remove(id);
+        }
+        Some((_, id)) if id.contains(':') => {
+            synced.episodes.remove(id);
+        }
+        Some((_, id)) => {
+            synced.movies.remove(id);
+            synced.shows.remove(id);
+        }
+        None => {}
+    }
+}
+
+/// Everything in Trakt's lists with its date, by [`change_key`].
+fn dates_on_trakt(
+    watchlist: &[TraktMedia],
+    movies: &[TraktMedia],
+    shows: &TraktWatchedShows,
+) -> HashMap<String, Option<i64>> {
+    let title =
+        |list: &'static str| move |m: &TraktMedia| (change_key(list, &m.imdb_id, None), m.at);
+    let episode = |e: &TraktEpisode| {
+        let at = shows.episode_dates.get(e).copied();
+        (episode_change_key(e), at)
+    };
+    watchlist
+        .iter()
+        .map(title(WATCHLIST))
+        .chain(movies.iter().map(title(HISTORY)))
+        .chain(shows.episodes.iter().map(episode))
+        .collect()
+}
+
+/// Has what the user `removed` here taken off Trakt. [`plan_list`] imports it
+/// when Trakt got it from here after the last sync, or when nothing is left
+/// here: that could be a library lost by accident, but not a title that was
+/// removed by hand.
+fn take_off<T>(plan: &mut ListPlan<T>, removed: &HashSet<String>, key: impl Fn(&T) -> String) {
+    let import = std::mem::take(&mut plan.import).into_iter();
+    let (gone, import) = import.partition(|item| removed.contains(&key(item)));
+    plan.import = import;
+    plan.remove_remote.extend::<Vec<T>>(gone);
+}
+
+/// The newest date in Trakt's lists ([`SyncedSets::newest`]). One in the future
+/// was typed in by hand and would hide everything that is added until then.
+fn newest_date(
+    watchlist: &[TraktMedia],
+    movies: &[TraktMedia],
+    shows: &TraktWatchedShows,
+    now: i64,
+) -> Option<i64> {
+    let titles = watchlist.iter().chain(movies).filter_map(|m| m.at);
+    titles
+        .chain(shows.episode_dates.values().copied())
+        .filter(|at| *at <= now.saturating_add(86_400))
+        .max()
+}
+
+/// Every favorite the watchlist is known to have had.
+fn known_favorites(synced: &SyncedSets) -> HashSet<String> {
+    let listed = synced.watchlisted.keys();
+    synced.favorites.iter().chain(listed).cloned().collect()
+}
+
+/// [`SyncedSets::watchlisted`] after a sync: the favorites here (`local`) that
+/// are in `on_trakt` (listed there or accepted just now) or were remembered
+/// before and are still the same.
+fn next_watchlisted(
+    local: &[StoredMedia],
+    on_trakt: &HashSet<String>,
+    before: Option<&SyncedSets>,
+) -> BTreeMap<String, i64> {
+    let remembered = |id: &str, at: i64| {
+        before.is_some_and(|s| match s.watchlisted.get(id) {
+            Some(&listed) => listed == at,
+            None => s.favorites.contains(id),
+        })
+    };
+    local
+        .iter()
+        .map(|m| (m.imdb_id.trim(), m.added_at))
+        .filter(|&(id, at)| on_trakt.contains(id) || remembered(id, at))
         .map(|(id, at)| (id.to_owned(), at))
         .collect()
 }
@@ -758,10 +1001,12 @@ fn series_plan(
     prior_shows: Option<&HashSet<String>>,
     prior_eps: Option<&HashSet<String>>,
     recent: &HashSet<String>,
+    removed: &HashSet<String>,
 ) -> SeriesPlan {
     let mut episodes = plan_list(local_eps, &remote.episodes, prior_eps, episode_key);
+    take_off(&mut episodes, removed, episode_change_key);
     let eligible = |id: &str| {
-        !remote.unresolved.contains(id) && !recent.contains(&change_key("history", id, None))
+        !remote.unresolved.contains(id) && !recent.contains(&change_key(HISTORY, id, None))
     };
     episodes.retain(|e| eligible(&e.show_imdb_id) && !recent.contains(&episode_change_key(e)));
     let detailed: HashSet<_> = local_eps
@@ -917,12 +1162,188 @@ fn not_found_items(
     items
 }
 
+/// What a sync tells Trakt, part by part. Each part waits for its turn, so what
+/// the user changes meanwhile goes out in between, and is checked then: the
+/// user may have changed it since the sync read the library.
+struct Outgoing<'a> {
+    acct: &'a TraktAccount,
+    store: &'a dyn AppStore,
+    started: Instant,
+    /// What was added to the history.
+    sent: StdMutex<Vec<String>>,
+}
+
+impl Outgoing<'_> {
+    async fn add<T, F, Fut>(
+        &self,
+        items: &[T],
+        per_turn: usize,
+        key: impl Fn(&T) -> String,
+        send: F,
+    ) -> Result<TraktAdded, TraktError>
+    where
+        T: Clone,
+        F: Fn(Vec<T>) -> Fut,
+        Fut: std::future::Future<Output = Result<TraktAdded, TraktError>>,
+    {
+        let mut total = TraktAdded::default();
+        for part in items.chunks(per_turn) {
+            let _turn = self.acct.place_in_line().turn().await;
+            let mut told = changes::Told::by_sync(part.iter().map(&key).collect());
+            let part = self.unchanged(part, &key);
+            if part.is_empty() {
+                continue;
+            }
+            told.keys = part.iter().map(&key).collect();
+            let added = send(part).await?;
+            told.keys.retain(|key| !is_missing(key, &added));
+            // A show Trakt seems to have already, so nothing was sent.
+            if added.is_nothing() {
+                told.keys.retain(|key| !key.starts_with(HISTORY));
+            }
+            note_told(self.store, &told, true);
+            told.keys.retain(|key| key.starts_with(HISTORY));
+            changes::sent_by_sync(told.keys.iter().cloned());
+            if let Ok(mut sent) = self.sent.lock() {
+                sent.extend(told.keys);
+            }
+            total = total.plus(added);
+        }
+        Ok(total)
+    }
+
+    async fn remove<T, F, Fut>(
+        &self,
+        items: &[T],
+        per_turn: usize,
+        key: impl Fn(&T) -> String,
+        send: F,
+    ) -> Result<usize, TraktError>
+    where
+        T: Clone,
+        F: Fn(Vec<T>) -> Fut,
+        Fut: std::future::Future<Output = Result<(), TraktError>>,
+    {
+        let mut removed = 0;
+        for part in items.chunks(per_turn) {
+            let _turn = self.acct.place_in_line().turn().await;
+            let mut told = changes::Told::by_sync(part.iter().map(&key).collect());
+            let part = self.unchanged(part, &key);
+            if part.is_empty() {
+                continue;
+            }
+            told.keys = part.iter().map(&key).collect();
+            send(part).await?;
+            removed += told.keys.len();
+            note_told(self.store, &told, false);
+        }
+        Ok(removed)
+    }
+
+    /// Only once it is the part's turn: what is changed from then on comes
+    /// behind it in the line.
+    fn unchanged<T: Clone>(&self, part: &[T], key: impl Fn(&T) -> String) -> Vec<T> {
+        let part = part.iter();
+        part.filter(|item| !changes::changed_since(&key(item), self.started))
+            .cloned()
+            .collect()
+    }
+}
+
+/// Whether Trakt answered that it doesn't have what `key` stands for: the
+/// episode, its season or the whole title.
+fn is_missing(key: &str, answer: &TraktAdded) -> bool {
+    let Some((_, item)) = key.split_once(':') else {
+        return false;
+    };
+    let (id, episode) = item.split_once(':').unwrap_or((item, ""));
+    answer.missing.iter().any(|m| {
+        m.imdb_id == id
+            && match (m.season, m.episode) {
+                (Some(s), Some(e)) => episode == format!("S{s:02}E{e:02}"),
+                (Some(s), None) => episode.starts_with(&format!("S{s:02}E")),
+                (None, _) => true,
+            }
+    })
+}
+
+/// Writes down that Trakt was told of these changes, for a sync after a restart
+/// ([`SyncedSets::changed`]). A show takes its episodes along.
+fn note_told(store: &dyn AppStore, told: &changes::Told, added: bool) {
+    let now = now_unix();
+    let keys: HashSet<&str> = told.keys.iter().map(String::as_str).collect();
+    let noted = store.update_synced_sets(&mut |sets| {
+        let mut sets = sets?;
+        // Its lists may not show yet what a sync told it either.
+        for key in &told.keys {
+            sets.changed.entry(key.clone()).or_insert(LocalChange {
+                added,
+                at: now,
+                told: None,
+                told_before: None,
+            });
+        }
+        for (key, change) in &mut sets.changed {
+            if !keys.contains(key.as_str()) && !keys.contains(changes::title_of(key)) {
+                continue;
+            }
+            if change.added == added && !told.is_outdated(key) {
+                change.told = Some(now);
+            } else {
+                // Its own request comes later, or the next sync.
+                (change.told, change.told_before) = (None, Some(now));
+            }
+        }
+        Some(sets)
+    });
+    if noted.is_err() {
+        tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed");
+    }
+}
+
+/// [`SyncedSets::changed`] after the first sync, before which nothing was
+/// written down: what it `sent` to the history and what the user changed
+/// meanwhile, going by the library.
+fn first_changes(
+    store: &dyn AppStore,
+    started: Instant,
+    sent: &[String],
+    now: i64,
+) -> BTreeMap<String, LocalChange> {
+    let change = |added, told| LocalChange {
+        added,
+        at: now,
+        told,
+        told_before: None,
+    };
+    let sent = sent
+        .iter()
+        .map(|key| (key.clone(), change(true, Some(now))));
+    let mut changed: BTreeMap<_, _> = sent.collect();
+    for (key, told) in changes::all_since(started) {
+        let Some((list, id)) = key.split_once(':') else {
+            continue;
+        };
+        let is_it = |m: &StoredMedia| m.imdb_id.trim() == id;
+        let is_here = if list == WATCHLIST {
+            store.list_favorites().iter().any(is_it)
+        } else if id.contains(':') {
+            store.list_watched_episodes(None).iter().any(|e| e == id)
+        } else {
+            store.list_watched().iter().any(is_it)
+        };
+        changed.insert(key, change(is_here, told.then_some(now)));
+    }
+    changed
+}
+
 async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<TraktSyncReportItem> {
     // One sync at a time: two at once would both send the same items.
     let _sync = acct.sync_guard().await;
+    // What the user changes from here on isn't in the lists read below.
+    let started = Instant::now();
 
     let local_favs_all = store.list_favorites();
-    let local_favs: Vec<TraktMedia> = local_favs_all.iter().map(to_trakt).collect();
     let local_watched_all = store.list_watched();
     let local_watched: Vec<TraktMedia> = local_watched_all
         .iter()
@@ -948,14 +1369,11 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
 
     // What the last sync with this account saw on both sides.
     let account = acct.username().unwrap_or_default();
-    let synced = store
+    changes::of_account(&account);
+    let mut synced = store
         .synced_sets()
         .filter(|s| !account.is_empty() && s.account == account);
-    let as_set = |keys: &BTreeSet<String>| keys.iter().cloned().collect::<HashSet<String>>();
-    let synced_favs = synced.as_ref().map(|s| as_set(&s.favorites));
-    let synced_movies = synced.as_ref().map(|s| as_set(&s.movies));
-    let synced_shows = synced.as_ref().map(|s| as_set(&s.shows));
-    let synced_eps = synced.as_ref().map(|s| as_set(&s.episodes));
+    let changed_before = synced.as_ref().map(|s| s.changed.clone());
 
     // Shows known here, so Trakt can match them by its own id.
     let mut local_shows: Vec<String> = local_eps.iter().map(|e| e.show_imdb_id.clone()).collect();
@@ -973,7 +1391,7 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
     }
     // Fetch all remote Trakt lists concurrently (retried once with a fresh
     // token if Trakt rejects the current one).
-    let ((remote_watchlist, remote_watched, remote_shows), token) = acct
+    let ((remote_watchlist, remote_watched, mut remote_shows), token) = acct
         .with_token(|token| {
             let local_shows = &local_shows;
             async move {
@@ -988,32 +1406,92 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
         })
         .await?;
     let client = acct.client();
+    let listed: HashSet<String> = remote_watchlist.iter().map(media_key).collect();
+
+    // A favorite show that left the watchlist and has no history under its IMDb
+    // id: Trakt may only list its history without that id. Ask before taking it
+    // for removed.
+    let unexplained: Vec<String> = {
+        let asked: HashSet<&str> = local_shows
+            .iter()
+            .map(String::as_str)
+            .chain(remote_shows.shows.iter().map(|s| s.media.imdb_id.as_str()))
+            .collect();
+        let was_listed = |id: &str| synced.as_ref().is_some_and(|s| s.favorites.contains(id));
+        local_favs_all
+            .iter()
+            .filter(|m| m.kind == MediaKind::Show)
+            .map(|m| m.imdb_id.trim())
+            .filter(|id| was_listed(id) && !listed.contains(*id) && !asked.contains(id))
+            .map(str::to_owned)
+            .collect()
+    };
+    if !unexplained.is_empty() {
+        local_shows.extend(unexplained);
+        remote_shows = client.watched_shows_for(&token, &local_shows).await?;
+    }
 
     // Shows whose Trakt history could not be checked this time.
     let unresolved = &remote_shows.unresolved;
 
-    let mut favs = plan_list(
-        &local_favs,
+    // Leave out what the user has just changed: Trakt is told, but its lists may
+    // not show it yet.
+    let mut recent = changes::recent();
+    let mut newest = None;
+    let mut here_since = ChangesHere::default();
+    if let Some(synced) = &mut synced {
+        let here = LocalKeys {
+            favorites: local_favs_all.iter().map(|m| m.imdb_id.trim()).collect(),
+            movies: local_watched.iter().map(|m| m.imdb_id.trim()).collect(),
+            episodes: local_eps.iter().collect(),
+        };
+        forget_added_again(
+            synced,
+            &here,
+            &remote_watchlist,
+            &remote_watched,
+            &remote_shows,
+        );
+        newest = synced.newest;
+        let dates = dates_on_trakt(&remote_watchlist, &remote_watched, &remote_shows);
+        here_since = apply_changes(synced, &recent, &dates, now_unix());
+        recent.retain(|key| changes::on_its_way(key) || !here_since.added_again.contains(key));
+    }
+    let (synced, recent) = (synced, recent);
+    let ChangesHere { told, removed, .. } = here_since;
+    // Nor what it was told before the app was last closed, or by a sync.
+    let left_alone: HashSet<String> = recent
+        .iter()
+        .cloned()
+        .chain(told)
+        .chain(changes::recently_sent_by_sync())
+        .collect();
+    let newest = newest_date(
         &remote_watchlist,
-        synced_favs.as_ref(),
-        media_key,
-    );
+        &remote_watched,
+        &remote_shows,
+        now_unix(),
+    )
+    .max(newest);
+    let as_set = |keys: &BTreeSet<String>| keys.iter().cloned().collect::<HashSet<String>>();
+    let synced_favs = synced.as_ref().map(known_favorites);
+    let synced_movies = synced.as_ref().map(|s| as_set(&s.movies));
+    let synced_shows = synced.as_ref().map(|s| as_set(&s.shows));
+    let synced_eps = synced.as_ref().map(|s| as_set(&s.episodes));
+
     let mut movies = plan_list(
         &local_watched,
         &remote_watched,
         synced_movies.as_ref(),
         media_key,
     );
-    // Leave out what this app run just changed on Trakt itself: Trakt's lists
-    // may not show it yet.
-    let recent = recent_changes();
+    let title_key = |list: &'static str| move |m: &TraktMedia| change_key(list, &m.imdb_id, None);
+    take_off(&mut movies, &removed, title_key(HISTORY));
     let fresh = |list: &'static str| {
-        let recent = &recent;
-        move |m: &TraktMedia| !recent.contains(&change_key(list, &m.imdb_id, None))
+        let left_alone = &left_alone;
+        move |m: &TraktMedia| !left_alone.contains(&change_key(list, &m.imdb_id, None))
     };
-    let fresh_id = |id: &str| !recent.contains(&change_key("history", id, None));
-    favs.retain(fresh("watchlist"));
-    movies.retain(fresh("history"));
+    movies.retain(fresh(HISTORY));
     let SeriesPlan {
         episodes: mut eps,
         import: import_shows,
@@ -1025,30 +1503,70 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
         &remote_shows,
         synced_shows.as_ref(),
         synced_eps.as_ref(),
-        &recent,
+        &left_alone,
+        &removed,
     );
+
+    let watch = {
+        let ids = |items: &[TraktMedia]| items.iter().map(media_key).collect::<HashSet<_>>();
+        let shows = |eps: &[TraktEpisode], without: &[TraktEpisode]| {
+            let without: HashSet<&TraktEpisode> = without.iter().collect();
+            eps.iter()
+                .filter(|e| !without.contains(e))
+                .map(|e| e.show_imdb_id.trim().to_owned())
+                .collect::<HashSet<_>>()
+        };
+        let mut gone = ids(&movies.remove_local);
+        let mut taken_back = ids(&movies.remove_remote);
+        // Every title with a watch that stays, on either side.
+        let mut seen: HashSet<String> = &ids(&local_watched) - &gone;
+        seen.extend(&ids(&remote_watched) - &taken_back);
+        seen.extend(shows(&local_eps, &eps.remove_local));
+        seen.extend(shows(&remote_shows.episodes, &eps.remove_remote));
+        let marked = local_shows_watched.iter().map(|(m, _)| media_key(m));
+        seen.extend(marked.filter(|id| !remove_shows.contains(id)));
+        // Trakt's history may not show yet what this run told it.
+        let told = left_alone
+            .iter()
+            .filter_map(|key| key.strip_prefix("history:"));
+        seen.extend(told.map(|key| key.split(':').next().unwrap_or(key).to_owned()));
+        gone.extend(shows(&eps.remove_local, &[]));
+        gone.extend(remove_shows.iter().cloned());
+        taken_back.extend(shows(&eps.remove_remote, &[]));
+        move |m: &TraktMedia| match media_key(m) {
+            id if seen.contains(&id) => Watch::Seen,
+            id if taken_back.contains(&id) => Watch::TakenBack,
+            id if unresolved.contains(&id) => Watch::Unknown,
+            id if gone.contains(&id) => Watch::Gone,
+            _ => Watch::Unseen,
+        }
+    };
+    let FavoritesPlan {
+        list: mut favs,
+        undecided,
+    } = favorites_plan(&local_favs_all, &remote_watchlist, synced.as_ref(), watch);
+    take_off(&mut favs, &removed, title_key(WATCHLIST));
+    favs.retain(fresh(WATCHLIST));
 
     // Nor what Trakt refused lately: it would only refuse it again.
     let now = now_unix();
     let refused_before = synced.as_ref().map(|s| &s.refused);
     let mut refused = BTreeMap::new();
     if let Some(before) = refused_before {
-        let title = |list: &'static str| move |m: &TraktMedia| change_key(list, &m.imdb_id, None);
-        refused.extend(hold_refused(
-            &mut favs.push,
-            before,
-            now,
-            title("watchlist"),
-        ));
-        refused.extend(hold_refused(
-            &mut movies.push,
-            before,
-            now,
-            title("history"),
-        ));
-        refused.extend(hold_refused(&mut push_shows, before, now, title("history")));
+        let (listed, seen) = (title_key(WATCHLIST), title_key(HISTORY));
+        refused.extend(hold_refused(&mut favs.push, before, now, listed));
+        refused.extend(hold_refused(&mut movies.push, before, now, seen));
+        refused.extend(hold_refused(&mut push_shows, before, now, seen));
         refused.extend(hold_refused(&mut eps.push, before, now, episode_change_key));
     }
+
+    // From here on the library changes. Whatever the user changed since the sync
+    // began stays as it is now.
+    let untouched = |key: String| !changes::changed_since(&key, started);
+    let untouched_title = |list: &'static str| {
+        move |m: &TraktMedia| !changes::changed_since(&change_key(list, &m.imdb_id, None), started)
+    };
+    let untouched_episode = |e: &TraktEpisode| untouched(episode_change_key(e));
 
     // Titles both sides have take Trakt's date: when it last saw them watched
     // (whole shows: only those it has watched to the end) or bookmarked.
@@ -1063,7 +1581,7 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
     let fav_dates = changed_dates(
         remote_watchlist.iter().map(|m| (m.imdb_id.as_str(), m.at)),
         &fav_dates_here,
-        |id| recent.contains(&change_key("watchlist", id, None)),
+        |id| recent.contains(&change_key(WATCHLIST, id, None)),
     );
     let watched_dates = changed_dates(
         remote_watched
@@ -1077,19 +1595,35 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
                     .map(|s| (s.media.imdb_id.as_str(), s.last_watched_at)),
             ),
         &watched_dates_here,
-        |id| !fresh_id(id),
+        |id| recent.contains(&change_key(HISTORY, id, None)),
     );
 
     let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     let mut report = TraktSyncReportItem {
         imported_bookmarks: count(
-            store.add_favorites(favs.import.iter().map(to_stored).collect())?,
+            store.add_favorites(
+                favs.import
+                    .iter()
+                    .filter(|m| untouched_title(WATCHLIST)(m))
+                    .map(to_stored)
+                    .collect(),
+            )?,
         ),
-        imported_watched: count(store.add_watched(movies.import.iter().map(to_stored).collect())?),
+        imported_watched: count(
+            store.add_watched(
+                movies
+                    .import
+                    .iter()
+                    .filter(|m| untouched_title(HISTORY)(m))
+                    .map(to_stored)
+                    .collect(),
+            )?,
+        ),
         imported_episodes: count(
             store.import_episodes(
                 eps.import
                     .iter()
+                    .filter(|e| untouched_episode(e))
                     .map(|e| (episode_key(e), remote_shows.episode_dates.get(e).copied()))
                     .collect(),
             )?,
@@ -1100,6 +1634,7 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
             store.add_watched(
                 import_shows
                     .iter()
+                    .filter(|s| untouched_title(HISTORY)(&s.media))
                     .map(|s| StoredMedia {
                         added_at: s.last_watched_at.unwrap_or(0),
                         ..to_stored(&s.media)
@@ -1108,21 +1643,43 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
             )?,
         ),
         removed_here: count(
-            store.remove_favorites(&imdb_ids(&favs.remove_local))?
-                + store.remove_watched(&imdb_ids(&movies.remove_local))?
-                + store.remove_watched(&remove_shows)?
-                + store.remove_watched_episodes(
-                    &eps.remove_local.iter().map(episode_key).collect::<Vec<_>>(),
-                )?,
+            store.remove_favorites(&imdb_ids(
+                favs.remove_local
+                    .iter()
+                    .filter(|m| untouched_title(WATCHLIST)(m)),
+            ))? + store.remove_watched(&imdb_ids(
+                movies
+                    .remove_local
+                    .iter()
+                    .filter(|m| untouched_title(HISTORY)(m)),
+            ))? + store.remove_watched(
+                &remove_shows
+                    .iter()
+                    .filter(|id| untouched(change_key(HISTORY, id, None)))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            )? + store.remove_watched_episodes(
+                &eps.remove_local
+                    .iter()
+                    .filter(|e| untouched_episode(e))
+                    .map(episode_key)
+                    .collect::<Vec<_>>(),
+            )?,
         ),
         ..TraktSyncReportItem::default()
     };
-    store.redate_favorites(&fav_dates)?;
-    store.redate_watched(&watched_dates)?;
+    let untouched_dates = |list: &'static str, dates: Vec<(String, i64)>| -> Vec<_> {
+        dates
+            .into_iter()
+            .filter(|(id, _)| untouched(change_key(list, id, None)))
+            .collect()
+    };
+    store.redate_favorites(&untouched_dates(WATCHLIST, fav_dates))?;
+    store.redate_watched(&untouched_dates(HISTORY, watched_dates))?;
     let ep_redates: Vec<(String, i64)> = remote_shows
         .episode_dates
         .iter()
-        .filter(|(e, _)| !recent.contains(&episode_change_key(e)))
+        .filter(|(e, _)| !recent.contains(&episode_change_key(e)) && untouched_episode(e))
         .map(|(e, &ts)| (episode_key(e), ts))
         .collect();
     store.redate_watched_episodes(&ep_redates)?;
@@ -1162,11 +1719,27 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
     // half-sent list is simply completed next time); the first error is
     // reported after all of them ran. Count what Trakt says it added, not what
     // was sent: it doesn't have every title, and numbers some shows differently.
+    let out = Outgoing {
+        acct,
+        store,
+        started,
+        sent: StdMutex::default(),
+    };
+    let token = token.as_str();
     let shows_push = async {
         let mut total = TraktAdded::default();
         let mut sent = 0u32;
         for show in &push_shows {
-            let added = client.add_show_to_history(&token, show).await?;
+            let add = |show: Vec<TraktMedia>| async move {
+                let mut added = TraktAdded::default();
+                for show in &show {
+                    added = added.plus(client.add_show_to_history(token, show).await?);
+                }
+                Ok(added)
+            };
+            let added = out
+                .add(std::slice::from_ref(show), 1, title_key(HISTORY), add)
+                .await?;
             if added.episodes > 0 || added.shows > 0 {
                 sent = sent.saturating_add(1);
             }
@@ -1175,23 +1748,47 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
         Ok::<_, TraktError>((sent, total))
     };
     let removals = async {
-        client
-            .remove_from_watchlist(&token, &favs.remove_remote)
-            .await?;
-        client
-            .remove_from_history(&token, &movies.remove_remote)
-            .await?;
-        client
-            .remove_episodes_from_history(&token, &eps.remove_remote)
-            .await?;
-        Ok::<_, TraktError>(
-            favs.remove_remote.len() + movies.remove_remote.len() + eps.remove_remote.len(),
-        )
+        let favorites = out.remove(
+            &favs.remove_remote,
+            TITLES_PER_POST,
+            title_key(WATCHLIST),
+            |items| async move { client.remove_from_watchlist(token, &items).await },
+        );
+        let favorites = favorites.await?;
+        let watched = out.remove(
+            &movies.remove_remote,
+            TITLES_PER_POST,
+            title_key(HISTORY),
+            |items| async move { client.remove_from_history(token, &items).await },
+        );
+        let watched = watched.await?;
+        let episodes = out.remove(
+            &eps.remove_remote,
+            EPISODES_PER_POST,
+            episode_change_key,
+            |items| async move { client.remove_episodes_from_history(token, &items).await },
+        );
+        Ok::<_, TraktError>(favorites + watched + episodes.await?)
     };
     let (fav_res, watched_res, eps_res, shows_res, removed_res) = tokio::join!(
-        client.add_to_watchlist(&token, &favs.push),
-        client.add_to_history(&token, &movies.push),
-        client.add_episodes_to_history(&token, &eps.push),
+        out.add(
+            &favs.push,
+            TITLES_PER_POST,
+            title_key(WATCHLIST),
+            |items| async move { client.add_to_watchlist(token, &items).await }
+        ),
+        out.add(
+            &movies.push,
+            TITLES_PER_POST,
+            title_key(HISTORY),
+            |items| async move { client.add_to_history(token, &items).await }
+        ),
+        out.add(
+            &eps.push,
+            EPISODES_PER_POST,
+            episode_change_key,
+            |items| async move { client.add_episodes_to_history(token, &items).await }
+        ),
         shows_push,
         removals,
     );
@@ -1228,10 +1825,18 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
         return Err(e.into());
     }
 
+    let refused_favs = refused_titles(WATCHLIST, &favs.push, &fav_added);
+    let mut on_watchlist = listed.clone();
+    on_watchlist.extend(
+        favs.push
+            .iter()
+            .filter(|m| !refused_favs.contains(&change_key(WATCHLIST, &m.imdb_id, None)))
+            .map(media_key),
+    );
     let refused_now = [
-        refused_titles("watchlist", &favs.push, &fav_added),
-        refused_titles("history", &movies.push, &watched_added),
-        refused_titles("history", &push_shows, &shows_added),
+        refused_favs,
+        refused_titles(HISTORY, &movies.push, &watched_added),
+        refused_titles(HISTORY, &push_shows, &shows_added),
         refused_episodes(&eps.push, &eps_added),
     ];
     refused.extend(refused_now.into_iter().flatten().map(|key| (key, now)));
@@ -1252,8 +1857,8 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
     // Remember what both sides have now, for the next sync to tell additions
     // from removals.
     if !account.is_empty() {
-        let favs_here: HashSet<String> = store
-            .list_favorites()
+        let favorites_here = store.list_favorites();
+        let favs_here: HashSet<String> = favorites_here
             .iter()
             .map(|m| m.imdb_id.trim().to_owned())
             .collect();
@@ -1272,12 +1877,15 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
                     .into_iter()
                     .collect::<BTreeSet<String>>()
             };
-        store.set_synced_sets(Some(SyncedSets {
-            favorites: keep(
-                remote_watchlist.iter().map(media_key).collect(),
-                &favs_here,
-                synced_favs.as_ref(),
-            ),
+        let mut favorites = keep(
+            listed.into_iter().collect(),
+            &favs_here,
+            synced_favs.as_ref(),
+        );
+        favorites.extend(undecided.into_iter().filter(|id| favs_here.contains(id)));
+        let sets = SyncedSets {
+            favorites,
+            watchlisted: next_watchlisted(&favorites_here, &on_watchlist, synced.as_ref()),
             movies: keep(
                 remote_watched.iter().map(media_key).collect(),
                 &ids_of(MediaKind::Movie),
@@ -1307,15 +1915,51 @@ async fn sync_with_trakt(acct: &TraktAccount, store: &dyn AppStore) -> Result<Tr
             ),
             refused,
             account,
-        }))?;
+            newest,
+            changed: BTreeMap::new(),
+        };
+        let of_unresolved = |key: &str| {
+            let id = key.split(':').nth(1).unwrap_or_default();
+            unresolved.contains(id)
+        };
+        let sent = out.sent.into_inner().unwrap_or_default();
+        store.update_synced_sets(&mut |before| {
+            let mut sets = sets.clone();
+            sets.changed = match (&changed_before, before) {
+                (Some(settled), Some(before)) => {
+                    let mut changed = before.changed;
+                    // A show waits for its episodes.
+                    let older = changed
+                        .iter()
+                        .filter(|(_, c)| lists_may_be_older(c, now))
+                        .map(|(key, _)| changes::title_of(key).to_owned())
+                        .collect::<HashSet<String>>();
+                    changed.retain(|key, change| {
+                        settled.get(key) != Some(change)
+                            || told_lately(change, now)
+                            || lists_may_be_older(change, now)
+                            || (change.told.is_none() && older.contains(key))
+                            || leaves_alone(&left_alone, key)
+                            || of_unresolved(key)
+                            || changes::changed_since(key, started)
+                    });
+                    changed
+                }
+                // Nobody has written down yet what changed during the first sync.
+                _ => first_changes(store, started, &sent, now),
+            };
+            Some(sets)
+        })?;
     }
     Ok(report)
 }
 
 /// Reports player state to Trakt (`action`: `"start"`, `"pause"`, `"stop"`;
 /// `progress` 0–100). Movies: no season/episode. Episodes: show IMDb id + numbers.
-/// No-op when Trakt isn't connected.
-pub async fn trakt_scrobble(
+/// No-op when Trakt isn't connected. Returns at once: Trakt is told in the
+/// background, in the order of the calls and of the changes to the library.
+#[flutter_rust_bridge::frb(sync)]
+pub fn trakt_scrobble(
     action: String,
     imdb_id: String,
     season: Option<u32>,
@@ -1325,6 +1969,8 @@ pub async fn trakt_scrobble(
     let Some(acct) = current_trakt() else {
         return Ok(());
     };
+    let st = state()?;
+    let store = st.store.clone();
     let action = match action.as_str() {
         "start" => ScrobbleAction::Start,
         "pause" => ScrobbleAction::Pause,
@@ -1339,81 +1985,305 @@ pub async fn trakt_scrobble(
         },
         _ => ScrobbleTarget::Movie { imdb_id },
     };
-    run(async move {
+    let report = PlayerReport::new(&acct, action, target, progress);
+    st.runtime.spawn(async move {
+        if report.send(&acct, store.as_ref()).await.is_err() {
+            tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed");
+        }
+    });
+    Ok(())
+}
+
+/// How far the player is, on its way to Trakt.
+struct PlayerReport {
+    action: ScrobbleAction,
+    target: ScrobbleTarget,
+    progress: f64,
+    place: PlaceInLine,
+    /// When Trakt will mark it watched.
+    watched: Option<changes::OnItsWay>,
+    number: u64,
+}
+
+/// Counts what the player reported.
+static REPORTS: AtomicU64 = AtomicU64::new(0);
+
+impl PlayerReport {
+    /// Call it when the player reports: that decides the order.
+    fn new(
+        acct: &TraktAccount,
+        action: ScrobbleAction,
+        target: ScrobbleTarget,
+        progress: f64,
+    ) -> Self {
+        let (id, episode) = Self::title(&target);
+        let key = change_key(HISTORY, id, episode);
+        // Trakt marks a stop at 80 % or more as watched.
+        let watched = if action != ScrobbleAction::Stop {
+            changes::playing(key);
+            None
+        } else if progress >= 80.0 {
+            Some(changes::OnItsWay::begin(vec![key]))
+        } else {
+            changes::stopped(&key);
+            None
+        };
+        Self {
+            action,
+            target,
+            progress,
+            place: acct.place_in_line(),
+            watched,
+            number: REPORTS.fetch_add(1, Ordering::Relaxed) + 1,
+        }
+    }
+
+    fn title(target: &ScrobbleTarget) -> (&str, Option<(u32, u32)>) {
+        match target {
+            ScrobbleTarget::Movie { imdb_id } => (imdb_id, None),
+            ScrobbleTarget::Episode {
+                show_imdb_id,
+                season,
+                episode,
+            } => (show_imdb_id, Some((*season, *episode))),
+        }
+    }
+
+    async fn send(self, acct: &TraktAccount, store: &dyn AppStore) -> Result<()> {
+        let turn = self.place.turn().await;
         if !acct.is_connected().await {
             return Ok(());
         }
-        let acct: &TraktAccount = &acct;
-        acct.with_token(|token| {
-            let target = &target;
-            async move {
-                acct.client()
-                    .scrobble(&token, action, target, progress)
-                    .await
-            }
+        // Playing or paused is only news until the next report. Trakt takes a
+        // write per second, and the stop must not wait behind old ones.
+        let outdated = self.number != REPORTS.load(Ordering::Relaxed);
+        if outdated && self.action != ScrobbleAction::Stop {
+            return Ok(());
+        }
+        let (action, target, progress) = (self.action, &self.target, self.progress);
+        acct.with_token(|token| async move {
+            acct.client()
+                .scrobble(&token, action, target, progress)
+                .await
         })
         .await?;
-        // Trakt marks a stop at 80 % or more as watched.
-        if action == ScrobbleAction::Stop && progress >= 80.0 {
-            note_changes([match &target {
-                ScrobbleTarget::Movie { imdb_id } => change_key("history", imdb_id, None),
-                ScrobbleTarget::Episode {
-                    show_imdb_id,
-                    season,
-                    episode,
-                } => change_key("history", show_imdb_id, Some((*season, *episode))),
-            }]);
+        let told = self.watched.map(changes::OnItsWay::told);
+        if let Some(told) = told {
+            note_told(store, &told, true);
+            drop(turn);
+            note_favorite(acct, store, Self::title(target).0, Told::Watch).await;
         }
         Ok(())
-    })
-    .await
+    }
+}
+
+/// What Trakt was just told about a favorite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Told {
+    /// It is one: Trakt accepted it for the watchlist.
+    Favorite,
+    /// Something about its history.
+    Watch,
+}
+
+/// Remembers a favorite Trakt was told something about outside a sync
+/// ([`SyncedSets::watchlisted`]). Trakt may have taken it off the watchlist
+/// by then, so a sync that doesn't find it there must not take it for removed;
+/// once one finds it there again, it counts as synced as before.
+async fn note_favorite(acct: &TraktAccount, store: &dyn AppStore, id: &str, told: Told) {
+    let id = id.trim();
+    let is_it = |m: &StoredMedia| m.imdb_id.trim() == id;
+    if !store.list_favorites().iter().any(is_it) {
+        return;
+    }
+    // A sync under way saves its own sets when it is done, and may give the
+    // favorite another date.
+    let _sync = acct.sync_guard().await;
+    let favorites = store.list_favorites();
+    let Some(at) = favorites.iter().find(|m| is_it(m)).map(|m| m.added_at) else {
+        return;
+    };
+    let account = acct.username().unwrap_or_default();
+    let Some(mut sets) = store
+        .synced_sets()
+        .filter(|s| !account.is_empty() && s.account == account)
+    else {
+        return; // The first sync only adds.
+    };
+    let was_synced = sets.favorites.remove(id);
+    if told == Told::Watch && !was_synced && !sets.watchlisted.contains_key(id) {
+        return; // Not sent yet: the next sync does that.
+    }
+    if told == Told::Favorite || was_synced {
+        sets.watchlisted.insert(id.to_owned(), at);
+    }
+    if store.set_synced_sets(Some(sets)).is_err() {
+        tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed");
+    }
+}
+
+/// Whether this title is a favorite with nothing of it watched here: it belongs
+/// on the watchlist, which Trakt took it off when it was watched. A show goes by
+/// its episodes, as Trakt's history does.
+fn is_unwatched_favorite(store: &dyn AppStore, id: &str) -> bool {
+    let id = id.trim();
+    let is_it = |m: &StoredMedia| m.imdb_id.trim() == id;
+    let is_watched_movie = |m: &StoredMedia| m.kind == MediaKind::Movie && is_it(m);
+    store.list_favorites().iter().any(is_it)
+        && !store.list_watched().iter().any(is_watched_movie)
+        && store.list_watched_episodes(Some(id)).is_empty()
+}
+
+/// Takes watches back on Trakt with `remove` and puts the title back on the
+/// watchlist if it is a favorite nobody has watched any more. The favorite comes
+/// first, so no other device sees it on neither list, but never stands in the way.
+async fn take_watch_back<F>(
+    client: &TraktClient,
+    token: &str,
+    favorite: Option<&TraktMedia>,
+    remove: F,
+) -> Result<(), TraktError>
+where
+    F: std::future::Future<Output = Result<(), TraktError>>,
+{
+    if let Some(media) = favorite {
+        let items = std::slice::from_ref(media);
+        if client.add_to_watchlist(token, items).await.is_err() {
+            tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed");
+        }
+    }
+    remove.await
+}
+
+/// A change the user makes, before it is made: a sync leaves it alone from here
+/// on, and Trakt will be told in the order in which these were taken.
+pub(crate) struct Telling {
+    change: changes::OnItsWay,
+    place: PlaceInLine,
+}
+
+impl Telling {
+    fn new(acct: &TraktAccount, keys: Vec<String>) -> Self {
+        // In this order: a sync that has its turn before this one, but doesn't
+        // know of the change, is put right by it.
+        let change = changes::OnItsWay::begin(keys);
+        let place = acct.place_in_line();
+        Self { change, place }
+    }
+
+    /// For a title's button. `None` when Trakt isn't set up.
+    pub(crate) fn of_title(imdb_id: &str, list: TraktList) -> Option<Self> {
+        let key = change_key(list.key(), imdb_id, None);
+        Some(Self::new(current_trakt()?.as_ref(), vec![key]))
+    }
+
+    /// For the marks of a show's episodes. `None` when Trakt isn't set up.
+    pub(crate) fn of_episodes(show_imdb_id: &str, episodes: &[(u32, u32)]) -> Option<Self> {
+        let keys = episode_keys(show_imdb_id, episodes);
+        Some(Self::new(current_trakt()?.as_ref(), keys))
+    }
+}
+
+fn episode_keys(show_imdb_id: &str, episodes: &[(u32, u32)]) -> Vec<String> {
+    let episodes = episodes.iter();
+    episodes
+        .map(|&ep| change_key(HISTORY, show_imdb_id, Some(ep)))
+        .collect()
 }
 
 /// Pushes one local Bookmark / Watched change to Trakt in the background.
 /// Called by the store API after a toggle; failures are logged only.
-pub(crate) fn push_toggle_in_background(item: StoredMedia, list: TraktList, added: bool) {
+pub(crate) fn push_toggle_in_background(
+    telling: Option<Telling>,
+    item: StoredMedia,
+    list: TraktList,
+    added: bool,
+) {
+    let (Some(telling), Some(acct)) = (telling, current_trakt()) else {
+        return;
+    };
     let Ok(st) = state() else { return };
-    let Some(acct) = current_trakt() else { return };
+    let store = st.store.clone();
     st.runtime.spawn(async move {
-        if !acct.is_connected().await {
-            return;
-        }
-        let media = to_trakt(&item);
-        let acct: &TraktAccount = &acct;
-        let media = &media;
-        let result = acct
-            .with_token(|token| {
-                let items = std::slice::from_ref(media);
-                async move {
-                    let c = acct.client();
-                    match (list, added) {
-                        (TraktList::Watchlist, true) => {
-                            c.add_to_watchlist(&token, items).await.map(|_| ())
-                        }
-                        (TraktList::Watchlist, false) => {
-                            c.remove_from_watchlist(&token, items).await
-                        }
-                        // A whole show: only its aired episodes not watched yet.
-                        (TraktList::History, true) if media.kind == TraktKind::Show => {
-                            c.add_show_to_history(&token, media).await.map(|_| ())
-                        }
-                        (TraktList::History, true) => {
-                            c.add_to_history(&token, items).await.map(|_| ())
-                        }
-                        (TraktList::History, false) => c.remove_from_history(&token, items).await,
+        push_toggle(&acct, store.as_ref(), telling, &item, list, added).await
+    });
+}
+
+async fn push_toggle(
+    acct: &TraktAccount,
+    store: &dyn AppStore,
+    telling: Telling,
+    item: &StoredMedia,
+    list: TraktList,
+    added: bool,
+) {
+    let turn = telling.place.turn().await;
+    if !acct.is_connected().await {
+        return;
+    }
+    let media = to_trakt(item);
+    let media = &media;
+    let unmarked = matches!((list, added), (TraktList::History, false));
+    let back = (unmarked && is_unwatched_favorite(store, &item.imdb_id)).then_some(media);
+    let result = acct
+        .with_token(|token| {
+            let items = std::slice::from_ref(media);
+            async move {
+                let c = acct.client();
+                match (list, added) {
+                    (TraktList::Watchlist, true) => {
+                        c.add_to_watchlist(&token, items).await.map(Some)
+                    }
+                    (TraktList::Watchlist, false) => {
+                        c.remove_from_watchlist(&token, items).await.map(|()| None)
+                    }
+                    // A whole show: only its aired episodes not watched yet.
+                    (TraktList::History, true) if media.kind == TraktKind::Show => {
+                        c.add_show_to_history(&token, media).await.map(Some)
+                    }
+                    (TraktList::History, true) => c.add_to_history(&token, items).await.map(Some),
+                    (TraktList::History, false) => {
+                        let remove = c.remove_from_history(&token, items);
+                        take_watch_back(c, &token, back, remove)
+                            .await
+                            .map(|()| None)
                     }
                 }
-            })
-            .await;
-        match result {
-            Ok(()) => note_changes([change_key(list.key(), &item.imdb_id, None)]),
-            Err(_) => tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed"),
+            }
+        })
+        .await;
+    match result {
+        Ok(answer) => {
+            // Nothing was sent for a show Trakt seems to have already. If that is
+            // only because its lists still show what was removed just now, the
+            // next sync adds it.
+            let nothing = |a: &TraktAdded| list == TraktList::History && a.is_nothing();
+            if answer.as_ref().is_some_and(nothing) {
+                drop(telling.change);
+            } else {
+                note_told(store, &telling.change.told(), added);
+            }
+            if back.is_some() {
+                changes::told_too(change_key(WATCHLIST, &item.imdb_id, None));
+            }
+            // Below it may have to wait for a sync, and that for its turn.
+            drop(turn);
+            let refused = answer.is_some_and(|a| !a.missing.is_empty());
+            let told = match list {
+                TraktList::History => Some(Told::Watch),
+                TraktList::Watchlist => (added && !refused).then_some(Told::Favorite),
+            };
+            if let Some(told) = told {
+                note_favorite(acct, store, &item.imdb_id, told).await;
+            }
         }
-    });
+        Err(_) => tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed"),
+    }
 }
 
 /// Pushes individual episode watched toggles to Trakt in the background.
 pub(crate) fn push_episodes_in_background(
+    telling: Option<Telling>,
     show_imdb_id: String,
     episodes: Vec<(u32, u32)>,
     added: bool,
@@ -1421,43 +2291,75 @@ pub(crate) fn push_episodes_in_background(
     if episodes.is_empty() {
         return;
     }
+    let (Some(telling), Some(acct)) = (telling, current_trakt()) else {
+        return;
+    };
     let Ok(st) = state() else { return };
-    let Some(acct) = current_trakt() else { return };
+    let store = st.store.clone();
     st.runtime.spawn(async move {
-        if !acct.is_connected().await {
-            return;
-        }
-        let items: Vec<TraktEpisode> = episodes
-            .into_iter()
-            .map(|(season, episode)| TraktEpisode {
-                show_imdb_id: show_imdb_id.clone(),
-                season,
-                episode,
-            })
-            .collect();
-        let acct: &TraktAccount = &acct;
-        let result = acct
-            .with_token(|token| {
-                let items = &items;
-                async move {
-                    let c = acct.client();
-                    if added {
-                        c.add_episodes_to_history(&token, items).await.map(|_| ())
-                    } else {
-                        c.remove_episodes_from_history(&token, items).await
-                    }
-                }
-            })
-            .await;
-        match result {
-            Ok(()) => note_changes(items.iter().map(episode_change_key)),
-            Err(_) => tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed"),
-        }
+        let (acct, store) = (acct.as_ref(), store.as_ref());
+        push_episodes(acct, store, telling, &show_imdb_id, &episodes, added).await;
     });
 }
 
+async fn push_episodes(
+    acct: &TraktAccount,
+    store: &dyn AppStore,
+    telling: Telling,
+    show_imdb_id: &str,
+    episodes: &[(u32, u32)],
+    added: bool,
+) {
+    let turn = telling.place.turn().await;
+    if !acct.is_connected().await {
+        return;
+    }
+    let items: Vec<TraktEpisode> = episodes
+        .iter()
+        .map(|&(season, episode)| TraktEpisode {
+            show_imdb_id: show_imdb_id.to_owned(),
+            season,
+            episode,
+        })
+        .collect();
+    let show = TraktMedia {
+        kind: TraktKind::Show,
+        imdb_id: show_imdb_id.to_owned(),
+        title: String::new(),
+        year: None,
+        at: None,
+        plays: None,
+    };
+    let back = (!added && is_unwatched_favorite(store, show_imdb_id)).then_some(&show);
+    let result = acct
+        .with_token(|token| {
+            let items = &items;
+            async move {
+                let c = acct.client();
+                if added {
+                    c.add_episodes_to_history(&token, items).await.map(|_| ())
+                } else {
+                    let remove = c.remove_episodes_from_history(&token, items);
+                    take_watch_back(c, &token, back, remove).await
+                }
+            }
+        })
+        .await;
+    match result {
+        Ok(()) => {
+            note_told(store, &telling.change.told(), added);
+            if back.is_some() {
+                changes::told_too(change_key(WATCHLIST, show_imdb_id, None));
+            }
+            drop(turn);
+            note_favorite(acct, store, show_imdb_id, Told::Watch).await;
+        }
+        Err(_) => tracing::warn!(target: "phoenix_diag::accounts.sync::failed", "sync failed"),
+    }
+}
+
 /// Which Trakt list a local toggle maps to.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TraktList {
     /// Bookmarks ↔ watchlist.
     Watchlist,
@@ -1468,8 +2370,8 @@ pub(crate) enum TraktList {
 impl TraktList {
     fn key(self) -> &'static str {
         match self {
-            Self::Watchlist => "watchlist",
-            Self::History => "history",
+            Self::Watchlist => WATCHLIST,
+            Self::History => HISTORY,
         }
     }
 }
@@ -1748,6 +2650,11 @@ pub async fn opensubtitles_clear_api_key() -> Result<OpenSubtitlesStatusItem> {
 }
 
 #[cfg(test)]
+mod favorites_tests;
+#[cfg(test)]
+mod order_tests;
+
+#[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
@@ -1794,13 +2701,21 @@ mod tests {
         });
         let mut remote = TraktWatchedShows::default();
         let empty = HashSet::new();
-        let first = series_plan(&local, &eps, &remote, None, None, &empty);
+        let first = series_plan(&local, &eps, &remote, None, None, &empty, &empty);
         assert_eq!(first.episodes.push.len(), 2);
         assert!(first.push.is_empty());
         let prior = HashSet::from(eps.clone().map(|e| episode_key(&e)));
         let shows = HashSet::from([id.to_owned()]);
         remote.unresolved.insert(id.into());
-        let unknown = series_plan(&local, &eps, &remote, Some(&shows), Some(&prior), &empty);
+        let unknown = series_plan(
+            &local,
+            &eps,
+            &remote,
+            Some(&shows),
+            Some(&prior),
+            &empty,
+            &empty,
+        );
         assert!(unknown.push.is_empty() && unknown.remove.is_empty());
         assert!(unknown.episodes.push.is_empty() && unknown.episodes.remove_local.is_empty());
         let saved: HashSet<_> = remember_series(BTreeSet::new(), Some(&prior), &remote.unresolved)
@@ -1814,13 +2729,29 @@ mod tests {
             last_watched_at: Some(10_000),
         });
         remote.episodes.push(eps[0].clone());
-        let plan = series_plan(&local, &eps, &remote, Some(&shows), Some(&saved), &empty);
+        let plan = series_plan(
+            &local,
+            &eps,
+            &remote,
+            Some(&shows),
+            Some(&saved),
+            &empty,
+            &empty,
+        );
         assert_eq!(plan.remove, [id]);
         assert_eq!(plan.episodes.remove_local, [eps[1].clone()]);
         assert!(plan.push.is_empty() && plan.episodes.push.is_empty());
         remote.shows[0].fully_watched = true;
         remote.episodes.push(eps[1].clone());
-        let reversed = series_plan(&[], &eps[..1], &remote, Some(&shows), Some(&saved), &empty);
+        let reversed = series_plan(
+            &[],
+            &eps[..1],
+            &remote,
+            Some(&shows),
+            Some(&saved),
+            &empty,
+            &empty,
+        );
         assert_eq!(reversed.episodes.remove_remote, [eps[1].clone()]);
         assert!(reversed.import.is_empty());
     }
@@ -1908,7 +2839,7 @@ mod tests {
         (format!("http://{addr}"), writes)
     }
 
-    fn trakt_account(base: &str) -> TraktAccount {
+    pub(super) fn trakt_account(base: &str) -> TraktAccount {
         let secrets = MemorySecretStore::default();
         let tokens = serde_json::json!({
             "access_token": "tok", "refresh_token": "ref", "expires_at": i64::MAX
@@ -1921,6 +2852,7 @@ mod tests {
             client_id: "cid".into(),
             api_base: base.into(),
             auth_base: base.into(),
+            write_gap: std::time::Duration::ZERO,
         };
         TraktAccount::new(cfg, Arc::new(secrets)).unwrap()
     }

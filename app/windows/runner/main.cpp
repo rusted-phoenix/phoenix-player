@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "flutter_window.h"
+#include "one_copy.h"
 #include "utils.h"
 
 namespace {
@@ -38,31 +39,38 @@ void ConfigureDiagnosticOutput() {
 
 // Set by the Dart render watchdog when it restarts the app after the GPU
 // context was lost: the new instance waits for the old one to be gone (it
-// still holds ports and files) and never passes the flag on to Dart.
-constexpr char kWaitForPidFlag[] = "--wait-for-pid=";
-
-std::vector<std::string> TakeWaitForPid(std::vector<std::string> args) {
+// still holds ports and files) and never passes the flag on to Dart. Returns
+// the process id, or 0 without the flag.
+DWORD TakeWaitForPid(std::vector<std::string>& args) {
+  DWORD pid = 0;
   std::vector<std::string> rest;
-  for (const std::string& arg : args) {
-    if (arg.rfind(kWaitForPidFlag, 0) != 0) {
-      rest.push_back(arg);
-      continue;
-    }
-    const DWORD pid = std::strtoul(arg.c_str() + sizeof(kWaitForPidFlag) - 1,
-                                   nullptr, 10);
-    HANDLE old = pid != 0 ? ::OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
-    if (old != nullptr) {
-      ::WaitForSingleObject(old, 15000);
-      ::CloseHandle(old);
+  for (std::string& arg : args) {
+    if (arg.rfind(kWaitForPidFlag, 0) == 0) {
+      pid = std::strtoul(arg.c_str() + sizeof(kWaitForPidFlag) - 1, nullptr, 10);
+    } else {
+      rest.push_back(std::move(arg));
     }
   }
-  return rest;
+  args = std::move(rest);
+  HANDLE old = pid != 0 ? ::OpenProcess(SYNCHRONIZE, FALSE, pid) : nullptr;
+  if (old != nullptr) {
+    ::WaitForSingleObject(old, 15000);
+    ::CloseHandle(old);
+  }
+  return pid;
 }
 
 }  // namespace
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  std::vector<std::string> command_line_arguments = GetCommandLineArguments();
+  const DWORD leaving = TakeWaitForPid(command_line_arguments);
+  OneCopy one_copy;
+  if (!one_copy.Claim(leaving)) {
+    return EXIT_SUCCESS;
+  }
+
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
@@ -88,9 +96,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // must render there too or the video texture can't be shared (black video).
   project.set_gpu_preference(flutter::GpuPreference::HighPerformancePreference);
 
-  std::vector<std::string> command_line_arguments =
-      TakeWaitForPid(GetCommandLineArguments());
-
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
@@ -100,6 +105,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
+  one_copy.Show(window.GetHandle());
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {

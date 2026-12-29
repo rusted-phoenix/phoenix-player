@@ -40,35 +40,29 @@ void saveSettings({required StoredSettingsItem settings}) =>
 List<StoredMediaItem> listFavorites() =>
     RustLib.instance.api.crateApiStoreListFavorites();
 
-/// Toggles a favorite entry; returns `true` if now favorited.
-bool toggleFavorite({required StoredMediaItem item}) =>
-    RustLib.instance.api.crateApiStoreToggleFavorite(item: item);
+/// Makes a title a favorite or takes it off the list, and tells Trakt when that
+/// changed anything: a sync may have done the same a moment before.
+void setFavorite({required StoredMediaItem item, required bool favorite}) =>
+    RustLib.instance.api.crateApiStoreSetFavorite(
+      item: item,
+      favorite: favorite,
+    );
 
 /// Returns all watched movies & shows, newest first.
 List<StoredMediaItem> listWatched() =>
     RustLib.instance.api.crateApiStoreListWatched();
 
-/// Toggles a watched entry; returns `true` if now watched.
-bool toggleWatched({required StoredMediaItem item}) =>
-    RustLib.instance.api.crateApiStoreToggleWatched(item: item);
+/// Marks a title watched or un-marks it, and tells Trakt when that changed
+/// anything: a sync may have done the same a moment before.
+void setWatched({required StoredMediaItem item, required bool watched}) =>
+    RustLib.instance.api.crateApiStoreSetWatched(item: item, watched: watched);
 
 /// Returns sorted watched-episode keys (`"tt12345:S01E02"`), optionally filtered
 /// to a single show IMDb id.
 List<String> listWatchedEpisodes({String? showImdbId}) => RustLib.instance.api
     .crateApiStoreListWatchedEpisodes(showImdbId: showImdbId);
 
-/// Toggles watched status for a single episode; returns `true` if now watched.
-bool toggleEpisodeWatched({
-  required String showImdbId,
-  required int season,
-  required int episode,
-}) => RustLib.instance.api.crateApiStoreToggleEpisodeWatched(
-  showImdbId: showImdbId,
-  season: season,
-  episode: episode,
-);
-
-/// Marks or unmarks all listed episodes in a season as watched.
+/// Marks or unmarks the listed episodes of a season as watched.
 void setSeasonWatched({
   required String showImdbId,
   required int season,

@@ -197,6 +197,45 @@ pub fn engagement(s: &Signals, now_unix: i64) -> f32 {
     engagement_with_recency(s, now_unix, 0.0)
 }
 
+/// Combined signal strength before decay. Only dated picks infer abandonment
+/// from the age of an unfinished sample.
+fn base_engagement(s: &Signals, old_sample: bool) -> f32 {
+    if s.seen_only {
+        return 0.0;
+    }
+    let mut w = 0.0_f32;
+    if s.favorite {
+        w += 3.0;
+    }
+    let mut watch_w = 0.0_f32;
+    if s.watched {
+        watch_w = watch_w.max(2.0);
+    }
+    if s.episodes_watched > 0 {
+        #[allow(clippy::cast_precision_loss)]
+        let eps = s.episodes_watched as f32;
+        watch_w = watch_w.max((1.0 + 0.6 * eps.ln_1p()).min(3.5));
+    }
+    if let Some(f) = s.progress.filter(|f| f.is_finite()) {
+        let f = f.clamp(0.0, 1.0);
+        let nothing_else = !s.favorite && !s.watched && s.episodes_watched == 0;
+        if f >= 0.9 {
+            watch_w = watch_w.max(2.0);
+        } else if f < MIN_POSITIVE_PROGRESS {
+            if old_sample && nothing_else {
+                w -= 0.8;
+            }
+        } else {
+            watch_w = watch_w.max(0.6 + 1.4 * f);
+        }
+    }
+    if s.watched || s.episodes_watched > 0 {
+        w += replay_boost(s.replays);
+    }
+    w += watch_w;
+    w
+}
+
 /// [`engagement`] parameterized once by `recency_shift` (`-1` long-term … `+1` recent).
 /// Per-signal dates keep a recent abandoned sample from refreshing an older
 /// favorite or completion.
@@ -210,37 +249,7 @@ pub fn engagement_with_recency(s: &Signals, now_unix: i64, recency_shift: f32) -
         || s.progress_at.is_some();
     if !has_per_signal_dates {
         let age_days = age_days_of(s.last_activity, now_unix);
-        let mut w = 0.0_f32;
-        if s.favorite {
-            w += 3.0;
-        }
-        let mut watch_w = 0.0_f32;
-        if s.watched {
-            watch_w = watch_w.max(2.0);
-        }
-        if s.episodes_watched > 0 {
-            #[allow(clippy::cast_precision_loss)]
-            let eps = s.episodes_watched as f32;
-            watch_w = watch_w.max((1.0 + 0.6 * eps.ln_1p()).min(3.5));
-        }
-        if let Some(f) = s.progress.filter(|f| f.is_finite()) {
-            let f = f.clamp(0.0, 1.0);
-            let nothing_else = !s.favorite && !s.watched && s.episodes_watched == 0;
-            if f >= 0.9 {
-                watch_w = watch_w.max(2.0);
-            } else if f < MIN_POSITIVE_PROGRESS {
-                if age_days >= 14.0 && nothing_else {
-                    w -= 0.8;
-                }
-            } else {
-                watch_w = watch_w.max(0.6 + 1.4 * f);
-            }
-        }
-        if s.watched || s.episodes_watched > 0 {
-            w += replay_boost(s.replays);
-        }
-        w += watch_w;
-        return w * recency_decay(age_days, recency_shift);
+        return base_engagement(s, age_days >= 14.0) * recency_decay(age_days, recency_shift);
     }
 
     let ts = |opt: Option<i64>| opt.unwrap_or(s.last_activity);
@@ -689,6 +698,12 @@ pub struct TasteProfile {
     pub weights: SignalWeights,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum HistoryWeighting {
+    Personal { now: i64, cross_kind: f32 },
+    Similar,
+}
+
 impl TasteProfile {
     /// Learns a profile for recommending `target` titles from `history`
     /// (each entry paired with its catalog metadata).
@@ -732,12 +747,14 @@ impl TasteProfile {
         Self::learn_weighted(
             history,
             target,
-            now_unix,
+            HistoryWeighting::Personal {
+                now: now_unix,
+                cross_kind,
+            },
             SignalWeights {
                 recency: recency_shift,
                 ..Default::default()
             },
-            cross_kind,
             pinned,
         )
     }
@@ -746,12 +763,14 @@ impl TasteProfile {
     pub(crate) fn learn_weighted(
         history: &[(HistoryEntry, TitleProfile)],
         target: ContentKind,
-        now_unix: i64,
+        weighting: HistoryWeighting,
         signals: SignalWeights,
-        cross_kind: f32,
         pinned: &HashSet<String>,
     ) -> Self {
-        let recency_shift = signals.recency;
+        let (now_unix, cross_kind, recency_shift) = match weighting {
+            HistoryWeighting::Personal { now, cross_kind } => (now, cross_kind, signals.recency),
+            HistoryWeighting::Similar => (0, 0.0, 0.0),
+        };
         let mut t = Self {
             weights: signals,
             day: now_unix.div_euclid(86_400),
@@ -778,7 +797,12 @@ impl TasteProfile {
         let weights: Vec<_> = history
             .iter()
             .map(|(e, _)| {
-                let w = target_weight_with(e, target, now_unix, recency_shift, ck);
+                let w = match weighting {
+                    HistoryWeighting::Personal { .. } => {
+                        target_weight_with(e, target, now_unix, recency_shift, ck)
+                    }
+                    HistoryWeighting::Similar => base_engagement(&e.signals, false),
+                };
                 if w > 0.0 && pinned.contains(&e.imdb_id) {
                     w * PIN_WEIGHT_BOOST
                 } else {
@@ -829,7 +853,12 @@ impl TasteProfile {
                 let per = w / genres.len() as f32;
                 let pos_ts = entry.signals.positive_activity_at();
                 let age = now_unix.saturating_sub(pos_ts).max(0);
-                let trend = if w > 0.0 && entry.kind == target && pos_ts > 0 && age < 14 * 86400 {
+                let trend = if matches!(weighting, HistoryWeighting::Personal { .. })
+                    && w > 0.0
+                    && entry.kind == target
+                    && pos_ts > 0
+                    && age < 14 * 86400
+                {
                     #[allow(clippy::cast_precision_loss)]
                     let strength = 1.0 - age as f32 / (14.0 * DAY);
                     recent_mass += strength;
@@ -1771,9 +1800,11 @@ mod tests {
             TasteProfile::learn_weighted(
                 history,
                 ContentKind::Movie,
-                NOW,
+                HistoryWeighting::Personal {
+                    now: NOW,
+                    cross_kind: 1.0,
+                },
                 signals,
-                1.0,
                 &HashSet::new(),
             )
             .extra_anchors
@@ -1997,6 +2028,35 @@ mod tests {
         assert_eq!(long_term.recent_share, 0.0);
         assert!(recent.recent_share > 0.0);
         assert!(long_term.genres["western"] > recent.genres["western"]);
+
+        // Check what each step does to the relative influence of a watch.
+        // A different order alone would not establish the direction.
+        let steps = [0.0, 0.5, 1.0, 1.5, 2.0];
+        for target in [ContentKind::Movie, ContentKind::Show] {
+            let mut entries = history.clone();
+            entries[0].0.kind = target;
+            entries[1].0.kind = target;
+            entries[2].0.kind = if target == ContentKind::Movie {
+                ContentKind::Show
+            } else {
+                ContentKind::Movie
+            };
+            let ratios = |recency, cross_kind| {
+                let t = TasteProfile::learn_with(&entries, target, NOW, recency, cross_kind);
+                let weight = |id: &str| {
+                    t.liked
+                        .iter()
+                        .find(|l| l.profile.imdb_id == id)
+                        .map_or(0.0, |l| l.weight)
+                };
+                let current = weight("new_movie");
+                (current / weight("old_movie"), weight("show") / current)
+            };
+            let recent = steps.map(|v| ratios(v - 1.0, 1.0).0);
+            let other = steps.map(|v| ratios(0.0, v).1);
+            assert!(recent.windows(2).all(|p| p[0] < p[1]), "{recent:?}");
+            assert!(other.windows(2).all(|p| p[0] < p[1]), "{other:?}");
+        }
 
         // Cross-kind Off drops other-kind taste influence while keeping it seen.
         let no_cross = TasteProfile::learn_with(&history, ContentKind::Movie, NOW, 0.0, 0.0);

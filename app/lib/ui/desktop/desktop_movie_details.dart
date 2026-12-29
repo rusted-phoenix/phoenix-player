@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
+import '../../app/top_route.dart';
 import '../../features/browse/application/library_providers.dart';
 import '../../features/browse/application/release.dart';
 import '../../features/player/presentation/player_screen.dart';
@@ -153,9 +155,9 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                               : context.l10n.watchNow,
                       onPlay: selected == null
                           ? null
-                          : (externalPlayer) => context.push(
-                                '/player',
-                                extra: buildRequest(selected, castDevice: externalPlayer),
+                          : (externalPlayer) => openPlayer(
+                                GoRouter.of(context),
+                                buildRequest(selected, castDevice: externalPlayer),
                               ),
                     ),
                     if (selected != null && resumeSecs != null && resumeSecs >= kMinResumeSecs)
@@ -164,9 +166,9 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                         label: context.l10n.startOver,
                         onTap: () {
                           final ext = ref.read(selectedExternalPlayerProvider);
-                          context.push(
-                            '/player',
-                            extra: buildRequest(selected, resume: false, castDevice: ext),
+                          openPlayer(
+                            GoRouter.of(context),
+                            buildRequest(selected, resume: false, castDevice: ext),
                           );
                         },
                       ),
@@ -177,7 +179,6 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                         onTap: () => unawaited(
                           queueTorrentDownload(
                             context,
-                            ref,
                             source: selected,
                             fallbackTitle: m.title,
                           ),
@@ -189,27 +190,36 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                         label: context.l10n.trailer,
                         onTap: () => unawaited(openExternalLink(m.trailer!)),
                       ),
-                    PhoenixGlassButton(
-                      icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      iconColor: isFav ? PhoenixColors.favorite : null,
-                      label: isFav ? context.l10n.inFavorites : context.l10n.addToFavorites,
-                      onTap: () => ref
-                          .read(libraryProvider.notifier)
-                          .toggleFavorite(LibraryEntry.movie(m)),
+                    ClickTarget(
+                      ('details-action', 'favorite'),
+                      child: PhoenixGlassButton(
+                        icon: isFav ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                        iconColor: isFav ? PhoenixColors.favorite : null,
+                        label: isFav ? context.l10n.inFavorites : context.l10n.addToFavorites,
+                        onTap: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleFavorite(LibraryEntry.movie(m)),
+                      ),
                     ),
-                    PhoenixGlassButton(
-                      icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
-                      iconColor: isWatched ? PhoenixColors.accent : null,
-                      label: isWatched ? context.l10n.watched : context.l10n.markWatched,
-                      onTap: () => ref
-                          .read(libraryProvider.notifier)
-                          .toggleWatched(LibraryEntry.movie(m)),
+                    ClickTarget(
+                      ('details-action', 'watched'),
+                      child: PhoenixGlassButton(
+                        icon: isWatched ? Icons.check_rounded : Icons.visibility_outlined,
+                        iconColor: isWatched ? PhoenixColors.accent : null,
+                        label: isWatched ? context.l10n.watched : context.l10n.markWatched,
+                        onTap: () => ref
+                            .read(libraryProvider.notifier)
+                            .toggleWatched(LibraryEntry.movie(m)),
+                      ),
                     ),
-                    PhoenixGlassButton(
-                      icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
-                      label: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
-                      onTap: () => unawaited(
-                        ref.read(recommendationFeedbackProvider.notifier).toggle(m.imdbId),
+                    ClickTarget(
+                      ('details-action', 'not-interested'),
+                      child: PhoenixGlassButton(
+                        icon: hidden ? Icons.undo_rounded : Icons.thumb_down_outlined,
+                        label: hidden ? context.l10n.showInRecommendations : context.l10n.notInterested,
+                        onTap: () => unawaited(
+                          ref.read(recommendationFeedbackProvider.notifier).toggle(m.imdbId),
+                        ),
                       ),
                     ),
                   ],
@@ -238,12 +248,11 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                     onDoubleTapPlay: (s) {
                       setState(() => _manualSelection = s);
                       final ext = ref.read(selectedExternalPlayerProvider);
-                      context.push('/player', extra: buildRequest(s, castDevice: ext));
+                      openPlayer(GoRouter.of(context), buildRequest(s, castDevice: ext));
                     },
                     onDownload: (s) => unawaited(
                       queueTorrentDownload(
                         context,
-                        ref,
                         source: s,
                         fallbackTitle: m.title,
                       ),
@@ -265,6 +274,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                         for (final item in collectionMovies)
                           SimilarRailTitle(
                             imdbId: item.imdbId,
+                            isMovie: true,
                             title: item.title,
                             year: item.year,
                             poster: item.poster,
@@ -294,6 +304,7 @@ class _DesktopMovieDetailsScreenState extends ConsumerState<DesktopMovieDetailsS
                         for (final item in similar)
                           SimilarRailTitle(
                             imdbId: item.imdbId,
+                            isMovie: true,
                             title: item.title,
                             year: item.year,
                             poster: item.poster,

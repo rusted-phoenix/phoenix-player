@@ -7,7 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../src/rust/api/recommendations.dart';
 import '../../../src/rust/frb_generated.dart' show RustLib;
 import '../../browse/application/library_providers.dart'
-    show libraryLearnedProvider, recommendationFeedbackProvider, recommendedMoviesProvider, recommendedShowsProvider;
+    show
+        libraryLearnedProvider,
+        recommendationFeedbackProvider,
+        recommendedMoviesProvider,
+        recommendedShowsProvider,
+        similarMoviesProvider,
+        similarShowsProvider;
 import '../../browse/application/metadata_source.dart' show usesTmdbProvider;
 import '../../browse/application/pick_activity.dart';
 import '../../browse/application/release.dart';
@@ -24,6 +30,19 @@ class RecommendationPreferencesRevision extends Notifier<int> {
 
 final recommendationPreferencesRevisionProvider = NotifierProvider<RecommendationPreferencesRevision, int>(
   RecommendationPreferencesRevision.new,
+);
+
+/// Bumped after an Apply that changes series discovery filtering (`hideAnime`),
+/// so open Series browse grids and Home Trending Series reload.
+class SeriesFilterRevision extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state = state + 1;
+}
+
+final seriesFilterRevisionProvider = NotifierProvider<SeriesFilterRevision, int>(
+  SeriesFilterRevision.new,
 );
 
 /// Tracks whether an open Recommendations editor currently has unsaved draft
@@ -107,6 +126,7 @@ RecPreferences _withPrefs(
   int? intoShows,
   List<String>? pinned,
   List<String>? ignored,
+  bool? hideAnime,
 }) => RecPreferences(
   revision: revision ?? p.revision,
   shared: shared ?? p.shared,
@@ -116,10 +136,19 @@ RecPreferences _withPrefs(
   intoShows: intoShows ?? p.intoShows,
   pinned: pinned ?? p.pinned,
   ignored: ignored ?? p.ignored,
+  hideAnime: hideAnime ?? p.hideAnime,
 );
 
 /// Counts of what Restore defaults would clear when staged from [draft].
-typedef RestoreDefaultsSummary = ({int weightOverrides, int pins, int ignores});
+///
+/// [hideAnimeChanged] is tracked separately from [weightOverrides] because
+/// Hide anime is a visibility preference rather than a recommendation weight.
+typedef RestoreDefaultsSummary = ({
+  int weightOverrides,
+  int pins,
+  int ignores,
+  bool hideAnimeChanged,
+});
 
 RestoreDefaultsSummary restoreDefaultsSummary(RecPreferences draft, RecPreferences defaults) {
   var weightOverrides = 0;
@@ -128,7 +157,12 @@ RestoreDefaultsSummary restoreDefaultsSummary(RecPreferences draft, RecPreferenc
   if (draft.shows != null) weightOverrides++;
   if (draft.intoMovies != defaults.intoMovies) weightOverrides++;
   if (draft.intoShows != defaults.intoShows) weightOverrides++;
-  return (weightOverrides: weightOverrides, pins: draft.pinned.length, ignores: draft.ignored.length);
+  return (
+    weightOverrides: weightOverrides,
+    pins: draft.pinned.length,
+    ignores: draft.ignored.length,
+    hideAnimeChanged: draft.hideAnime != defaults.hideAnime,
+  );
 }
 
 String previewPickId(RecPreviewPick p) => p.movie?.imdbId ?? p.show_?.imdbId ?? '';
@@ -141,6 +175,7 @@ bool samePreferences(RecPreferences a, RecPreferences b) =>
     a.shows == b.shows &&
     a.intoMovies == b.intoMovies &&
     a.intoShows == b.intoShows &&
+    a.hideAnime == b.hideAnime &&
     listEquals(a.pinned, b.pinned) &&
     listEquals(a.ignored, b.ignored);
 
@@ -151,6 +186,20 @@ RecWeights scopeWeights(RecPreferences p, RecScope scope) => switch (scope) {
   RecScope.movies => p.movies ?? p.shared,
   RecScope.shows => p.shows ?? p.shared,
 };
+
+// More Like This only uses rating emphasis above Standard and four content
+// signals. Saving unrelated Home settings should leave an open row in place.
+bool _similarityChanged(RecPreferences before, RecPreferences after, RecScope scope) {
+  final a = scopeWeights(before, scope);
+  final b = scopeWeights(after, scope);
+  return a.themes != b.themes ||
+      a.genres != b.genres ||
+      a.makers != b.makers ||
+      a.cast != b.cast ||
+      a.rating.clamp(2, 4) != b.rating.clamp(2, 4) ||
+      !listEquals(before.pinned, after.pinned) ||
+      !listEquals(before.ignored, after.ignored);
+}
 
 bool scopeOverridden(RecPreferences p, RecScope scope) => switch (scope) {
   RecScope.shared => false,
@@ -214,12 +263,27 @@ class RecEditorState {
     return !samePreferences(d, i.saved);
   }
 
+  /// Compare all ranked picks, including the ones below the six visible posters.
+  ({int added, int moved})? previewChanges(List<RecPreviewPick> picks) {
+    if (!dirty || previewBusy || preview == null || preview!.request == 0 || picks.isEmpty) return null;
+    var added = 0, moved = 0;
+    for (var i = 0; i < picks.length; i++) {
+      final old = baselineIds.indexOf(previewPickId(picks[i]));
+      if (old < 0) {
+        added++;
+      } else if (old != i) {
+        moved++;
+      }
+    }
+    return (added: added, moved: moved);
+  }
+
   /// Delta of [imdbId] relative to [baselineIds] when dirty (`null` if unchanged
-  /// or clean; `0` means new in top 6; positive = moved up; negative = moved down).
+  /// or clean; `0` means new in the full list; positive = moved up; negative = moved down).
   int? rankDelta(String imdbId, int currentIndex) {
-    if (!dirty || baselineIds.isEmpty || imdbId.isEmpty) return null;
+    if (!dirty || imdbId.isEmpty) return null;
     final oldIdx = baselineIds.indexOf(imdbId);
-    if (oldIdx < 0 || oldIdx >= 6) return 0; // newly entered top 6
+    if (oldIdx < 0) return 0;
     final diff = oldIdx - currentIndex;
     return diff == 0 ? null : diff;
   }
@@ -334,7 +398,7 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       final info = _api.settings();
       Future.microtask(() {
         if (_disposed) return;
-        unawaited(_openPreview(false, allowNetwork: false));
+        if (_openEpoch == 0) unawaited(_openPreview(state.previewShows, allowNetwork: false));
         unawaited(_loadHistorySummary(info.saved));
       });
       return RecEditorState(info: info, draft: info.saved);
@@ -354,7 +418,12 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     if (d != null) unawaited(_loadHistorySummary(d));
   }
 
-  void setScope(RecScope scope) => state = state.copyWith(scope: scope);
+  void setScope(RecScope scope) {
+    state = state.copyWith(scope: scope);
+    if (scope != RecScope.shared && state.previewShows != (scope == RecScope.shows)) {
+      unawaited(setPreviewShows(scope == RecScope.shows));
+    }
+  }
 
   /// Sets [signal] to [level] in the current scope (a movies / series scope
   /// starts its own override from the shared values).
@@ -374,6 +443,12 @@ class RecommendationEditor extends Notifier<RecEditorState> {
     final d = state.draft;
     if (d == null || state.applying) return;
     _setDraft(_withPrefs(d, intoShows: level));
+  }
+
+  void setHideAnime(bool value) {
+    final d = state.draft;
+    if (d == null || state.applying || d.hideAnime == value) return;
+    _setDraft(_withPrefs(d, hideAnime: value));
   }
 
   /// Sets one title's history choice in the unsaved draft (`normal`, `pin`, or `ignore`).
@@ -463,7 +538,9 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   void _editScope(RecWeights Function(RecWeights) edit) {
     final d = state.draft;
     if (d == null || state.applying) return;
-    final next = edit(scopeWeights(d, state.scope));
+    final current = scopeWeights(d, state.scope);
+    final next = edit(current);
+    if (next == current) return; // Don't create an override for an unchanged level.
     _setDraft(switch (state.scope) {
       RecScope.shared => _withPrefs(d, shared: next),
       RecScope.movies => _withPrefs(d, movies: () => next),
@@ -502,11 +579,23 @@ class RecommendationEditor extends Notifier<RecEditorState> {
   }
 
   void _setDraft(RecPreferences draft, {String? notice}) {
+    // Follow the row that actually changed, including shared edits when
+    // the other row has its own settings. Keep the selected tab for both.
+    final old = state.draft!;
+    final moviesChanged = old.intoMovies != draft.intoMovies ||
+        (old.movies ?? old.shared) != (draft.movies ?? draft.shared);
+    final showsChanged = old.intoShows != draft.intoShows ||
+        old.hideAnime != draft.hideAnime ||
+        (old.shows ?? old.shared) != (draft.shows ?? draft.shared);
     _request++;
     _retryingExpired = false;
     state = state.copyWith(draft: draft, notice: () => notice);
     _syncLifecycleFlags(dirty: state.dirty, applying: state.applying);
-    _schedulePreview();
+    if (moviesChanged != showsChanged && state.previewShows != showsChanged) {
+      unawaited(setPreviewShows(showsChanged));
+    } else {
+      _schedulePreview();
+    }
   }
 
   /// Shows series (or movie) picks in the preview (cache-only, zero requests).
@@ -647,9 +736,19 @@ class RecommendationEditor extends Notifier<RecEditorState> {
       final info = _withInfo(i, out.current);
       switch (out.status) {
         case 'saved':
+          final seriesFilterChanged = i.saved.hideAnime != out.current.hideAnime;
           state = state.copyWith(info: info, draft: out.current, applying: false, notice: () => 'saved');
           _syncLifecycleFlags(dirty: false, applying: false);
           ref.read(recommendationPreferencesRevisionProvider.notifier).bump();
+          if (_similarityChanged(i.saved, out.current, RecScope.movies)) {
+            ref.invalidate(similarMoviesProvider);
+          }
+          if (seriesFilterChanged || _similarityChanged(i.saved, out.current, RecScope.shows)) {
+            ref.invalidate(similarShowsProvider);
+          }
+          if (seriesFilterChanged) {
+            ref.read(seriesFilterRevisionProvider.notifier).bump();
+          }
           unawaited(_loadHistorySummary(out.current));
           // Re-open strictly from local cache so the saved settings become the
           // new baseline without firing extra network requests.

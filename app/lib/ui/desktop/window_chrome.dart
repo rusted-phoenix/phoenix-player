@@ -1,16 +1,19 @@
 import 'dart:io' show Platform;
 
 import 'dart:async';
+import 'dart:ui' show AppExitType;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:nativeapi/nativeapi.dart' as na show DisplayManager;
 import 'package:window_manager/window_manager.dart';
 
+import '../../app/stray_clicks.dart';
 import '../../src/rust/api/store.dart' as store;
 import '../mobile/mobile_glass_header.dart';
 import '../mobile/mobile_widgets.dart'
-    show MobilePageTitle, MobileRoundButton, kMobilePagePadding, kMobileTopBarHeight;
+    show MobileBackButton, MobilePageTitle, MobileRoundButton, kMobilePagePadding, kMobileTopBarHeight;
 import '../theme/phoenix_glass.dart';
 import '../theme/phoenix_controls.dart';
 import '../theme/phoenix_focus.dart';
@@ -107,6 +110,22 @@ void setDesktopFullScreen(bool enabled) {
   } catch (_) {}
 }
 
+/// Between the app and its Windows window (`windows/runner/flutter_window.cpp`).
+/// The window hands over what a later start of the app was asked to `open`, its
+/// arguments, and has the app `close` itself when the window is closed from outside,
+/// as with Alt+F4. The app tells the window that it is `closing`.
+const kOpenChannel = MethodChannel('phoenix/open');
+
+/// Leaves the app, like Alt+F4. Not with [Window.close]: on Windows it
+/// destroys the window, and the engine with it, while that call is still
+/// running, and Flutter aborts the process.
+void closeDesktopApp() {
+  // From here on a start of the app waits for this one to end instead of handing
+  // over to it. Only Windows listens.
+  unawaited(kOpenChannel.invokeMethod<void>('closing').catchError((_) {}));
+  unawaited(ServicesBinding.instance.exitApplication(AppExitType.cancelable));
+}
+
 /// Configures the native desktop window for a seamless hidden-titlebar frame
 /// on Windows, macOS, and Linux. Safe no-op on mobile and inside widget tests.
 Future<void> configureDesktopWindow() async {
@@ -140,8 +159,11 @@ Future<void> configureDesktopWindow() async {
   }
 }
 
-/// Wraps a desktop header region so dragging empty space moves the native
-/// window and double-clicking toggles maximize/restore.
+/// Wraps a desktop header region so dragging it moves the native window and
+/// double-clicking its empty space toggles maximize/restore.
+///
+/// The double click is only heard behind [child]: around it, every click on
+/// one of its buttons would wait 300 ms for a second one.
 class DesktopWindowDragArea extends StatelessWidget {
   const DesktopWindowDragArea({super.key, required this.child});
 
@@ -150,7 +172,19 @@ class DesktopWindowDragArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!isDesktopHost) return child;
-    return DragToMoveArea(child: child);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onPanStart: (_) => WindowManager.instance.getCurrent()?.startDragging(),
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          // Not const: the compiler refuses this constructor there.
+          // ignore: prefer_const_constructors, prefer_const_literals_to_create_immutables
+          Positioned.fill(child: DragToMoveArea(child: const SizedBox.expand())),
+          child,
+        ],
+      ),
+    );
   }
 }
 
@@ -249,18 +283,20 @@ class _PhoenixBackButtonState extends State<PhoenixBackButton> {
   @override
   Widget build(BuildContext context) {
     // The whole island is the button, not only the label inside it.
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      child: PhoenixIsland(
-        children: [
-          PhoenixTextButton(
-            icon: Icons.chevron_left_rounded,
-            label: widget.label ?? context.l10n.back,
-            tooltip: widget.tooltip,
-            onTap: widget.onTap,
-          ),
-        ],
+    return ClickTarget.back(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: PhoenixIsland(
+          children: [
+            PhoenixTextButton(
+              icon: Icons.chevron_left_rounded,
+              label: widget.label ?? context.l10n.back,
+              tooltip: widget.tooltip,
+              onTap: widget.onTap,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -289,6 +325,7 @@ class DesktopDetailTopBar extends StatelessWidget {
     super.key,
     required this.onBack,
     this.title,
+    this.wholeTitle = false,
     this.backLabel,
     this.backTooltip,
     this.trailing = const [],
@@ -297,6 +334,10 @@ class DesktopDetailTopBar extends StatelessWidget {
 
   final VoidCallback onBack;
   final String? title;
+
+  /// Without enough room the [title] gets smaller (the name of a page of the app) instead of ending
+  /// in dots (the title of a film, of any length).
+  final bool wholeTitle;
 
   /// Back control label (defaults to the translated "Back").
   final String? backLabel;
@@ -309,6 +350,9 @@ class DesktopDetailTopBar extends StatelessWidget {
 
   /// Off where the window buttons would be in the way (fullscreen player).
   final bool showWindowButtons;
+
+  Widget _wholeOrDots(Text title) =>
+      wholeTitle ? FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: title) : title;
 
   @override
   Widget build(BuildContext context) {
@@ -328,10 +372,12 @@ class DesktopDetailTopBar extends StatelessWidget {
             // TV: the remote's Back key does this, and a button up here would
             // only be one more stop for the D-pad.
             if (!isTvUi)
-              MobileRoundButton(
-                icon: Icons.chevron_left_rounded,
-                tooltip: backLabel,
-                onTap: onBack,
+              ClickTarget.back(
+                child: MobileRoundButton(
+                  icon: Icons.chevron_left_rounded,
+                  tooltip: backLabel,
+                  onTap: onBack,
+                ),
               ),
             if (title != null) ...[
               if (!isTvUi) const SizedBox(width: 14),
@@ -341,41 +387,55 @@ class DesktopDetailTopBar extends StatelessWidget {
         ),
       );
     }
-    return SizedBox(
-      height: PhoenixMetrics.shellBarExtent,
-      child: DesktopWindowDragArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            PhoenixMetrics.pageGutter,
-            PhoenixMetrics.shellBarTop,
-            PhoenixMetrics.pageGutter,
-            0,
-          ),
-          child: Row(
-            children: [
-              MacTrafficLightIsland(visible: showWindowButtons),
-              PhoenixBackButton(onTap: onBack, label: backLabel, tooltip: backTooltip),
-              const SizedBox(width: 16),
-              Expanded(
-                child: title == null
-                    ? const SizedBox.shrink()
-                    : Text(
-                        title!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: PhoenixColors.textPrimary,
-                          fontSize: PhoenixType.title,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.3,
-                          // Readable over artwork and video too.
-                          shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+    // One blur of the screen for all islands, not one for each.
+    return BackdropGroup(
+      child: SizedBox(
+        height: PhoenixMetrics.shellBarExtent,
+        child: DesktopWindowDragArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              PhoenixMetrics.pageGutter,
+              PhoenixMetrics.shellBarTop,
+              PhoenixMetrics.pageGutter,
+              0,
+            ),
+            child: Row(
+              children: [
+                MacTrafficLightIsland(visible: showWindowButtons),
+                PhoenixBackButton(onTap: onBack, label: backLabel, tooltip: backTooltip),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: title == null
+                      ? const SizedBox.shrink()
+                      // Part of the title bar: a double click goes through it.
+                      : IgnorePointer(
+                          // Large text is higher than the bar: over its edge instead of cut there.
+                          child: OverflowBox(
+                            maxHeight: double.infinity,
+                            alignment: Alignment.centerLeft,
+                            child: _wholeOrDots(
+                              Text(
+                                title!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: PhoenixColors.textPrimary,
+                                  fontSize: PhoenixType.title,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.3,
+                                  // Readable over artwork and video too.
+                                  shadows: [Shadow(color: Color(0x99000000), blurRadius: 10)],
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-              ),
-              for (final t in trailing) ...[t, const SizedBox(width: 10)],
-              if (showWindowButtons) const DesktopWindowIsland(),
-            ],
+                ),
+                if (title != null) const SizedBox(width: 16),
+                for (final t in trailing) ...[t, const SizedBox(width: 10)],
+                if (showWindowButtons) const DesktopWindowIsland(),
+              ],
+            ),
           ),
         ),
       ),
@@ -410,7 +470,7 @@ class DesktopSubpage extends StatelessWidget {
     if (isDesktopHost) {
       page = Column(
         children: [
-          DesktopDetailTopBar(title: title, onBack: onBack),
+          DesktopDetailTopBar(title: title, wholeTitle: true, onBack: onBack),
           Expanded(child: child),
         ],
       );
@@ -423,7 +483,7 @@ class DesktopSubpage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(kMobilePagePadding, 12, kMobilePagePadding, 4),
             child: Row(
               children: [
-                MobileRoundButton(icon: Icons.chevron_left_rounded, tooltip: context.l10n.back, onTap: onBack),
+                MobileBackButton(onTap: onBack),
                 const SizedBox(width: 14),
                 Expanded(child: MobilePageTitle(title)),
               ],
@@ -605,7 +665,7 @@ class _DesktopWindowButtonsState extends State<DesktopWindowButtons> {
           tooltip: context.l10n.close,
           isClose: true,
           compact: widget.compact,
-          onTap: () => _window?.close(),
+          onTap: closeDesktopApp,
         ),
       ],
       ),

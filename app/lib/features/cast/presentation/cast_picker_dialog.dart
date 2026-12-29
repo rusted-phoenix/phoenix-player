@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/close_own_route.dart';
 import '../application/cast_error.dart';
 import '../data/system_chromecast_discovery.dart';
 import '../../../src/rust/api/types.dart';
@@ -104,7 +105,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
         const SizedBox(width: 2),
       ],
       child: _scanning && _devices.isEmpty
-          ? Padding(
+          ? SingleChildScrollView(
               padding: EdgeInsets.symmetric(vertical: 44, horizontal: 24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -130,12 +131,12 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
               ),
             )
           : _error != null
-          ? Padding(
+          ? SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: PhoenixErrorText(_error!),
             )
           : _devices.isEmpty
-          ? Padding(
+          ? SingleChildScrollView(
               padding: EdgeInsets.symmetric(vertical: 38, horizontal: 24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -234,7 +235,7 @@ class _CastPickerDialogState extends State<_CastPickerDialog> {
                       size: 18,
                       color: PhoenixColors.textDim,
                     ),
-                    onTap: () => Navigator.of(context).pop(d),
+                    onTap: () => closeOwnRoute(context, d),
                   ),
                 );
               },

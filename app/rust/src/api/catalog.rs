@@ -195,6 +195,7 @@ fn query(
     genre: Option<String>,
     year: Option<String>,
     studio: Option<String>,
+    theme: Option<String>,
 ) -> ListQuery {
     ListQuery {
         page,
@@ -203,6 +204,7 @@ fn query(
         genre,
         year,
         studio,
+        theme,
         ..ListQuery::default()
     }
 }
@@ -220,9 +222,10 @@ pub async fn list_movies(
     genre: Option<String>,
     year: Option<String>,
     studio: Option<String>,
+    theme: Option<String>,
 ) -> Result<MoviePage> {
     let catalog = state()?.catalog.clone();
-    let q = query(page, sort, keywords, genre, year, studio);
+    let q = query(page, sort, keywords, genre, year, studio, theme);
     run(async move {
         let movies = catalog.movies(&q).await?;
         Ok(MoviePage {
@@ -234,6 +237,7 @@ pub async fn list_movies(
 }
 
 /// One page of shows. Pass 1 first, then the returned `next_page`.
+#[allow(clippy::too_many_arguments)]
 pub async fn list_shows(
     page: u32,
     sort: SortBy,
@@ -241,14 +245,27 @@ pub async fn list_shows(
     genre: Option<String>,
     year: Option<String>,
     studio: Option<String>,
+    theme: Option<String>,
+    max_scan_pages: Option<u32>,
 ) -> Result<ShowPage> {
-    let catalog = state()?.catalog.clone();
-    let q = query(page, sort, keywords, genre, year, studio);
+    let st = state()?;
+    let catalog = st.catalog.clone();
+    let hide_anime = st.store.recommendation_preferences().hide_anime;
+    let is_search = keywords.as_deref().is_some_and(|s| !s.trim().is_empty());
+    let mut q = query(page, sort, keywords, genre, year, studio, theme);
+    q.hide_anime = hide_anime && !is_search;
+    if let Some(budget) = max_scan_pages {
+        q.max_scan_pages = budget;
+    }
+    let track_raw = q.hide_anime;
     run(async move {
         let shows = catalog.shows(&q).await?;
         Ok(ShowPage {
             items: shows.items.into_iter().map(ShowItem::from).collect(),
             next_page: shows.next_page,
+            filtered_out: shows.filtered_out,
+            scanned_pages: shows.scanned_pages,
+            raw_ids: track_raw.then_some(shows.raw_ids),
         })
     })
     .await

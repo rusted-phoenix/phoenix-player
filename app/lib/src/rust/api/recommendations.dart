@@ -291,6 +291,9 @@ class RecPreferences {
   /// Ignored IMDb ids, sorted.
   final List<String> ignored;
 
+  /// Hide likely anime series from series browsing and recommendations.
+  final bool hideAnime;
+
   const RecPreferences({
     required this.revision,
     required this.shared,
@@ -300,6 +303,7 @@ class RecPreferences {
     required this.intoShows,
     required this.pinned,
     required this.ignored,
+    required this.hideAnime,
   });
 
   @override
@@ -311,7 +315,8 @@ class RecPreferences {
       intoMovies.hashCode ^
       intoShows.hashCode ^
       pinned.hashCode ^
-      ignored.hashCode;
+      ignored.hashCode ^
+      hideAnime.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -325,7 +330,8 @@ class RecPreferences {
           intoMovies == other.intoMovies &&
           intoShows == other.intoShows &&
           pinned == other.pinned &&
-          ignored == other.ignored;
+          ignored == other.ignored &&
+          hideAnime == other.hideAnime;
 }
 
 /// A preview ranking.

@@ -10,12 +10,18 @@ use phoenix_core::ContentKind::{self, Movie, Show};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const NOW: i64 = 1_790_000_000;
 type Asked = Arc<Mutex<Vec<String>>>;
+
+/// A `body` for [`serve`]: hangs up without an answer, as when the network is gone.
+fn no_answer() -> Value {
+    json!("no answer")
+}
 
 /// Answers every path with `body`; returns the base URL and what was asked.
 async fn serve(body: impl Fn(&str) -> Value + Send + Sync + 'static) -> (String, Asked) {
@@ -34,6 +40,9 @@ async fn serve(body: impl Fn(&str) -> Value + Send + Sync + 'static) -> (String,
                 let path = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
                 log.lock().unwrap().push(path.clone());
                 let body = body(&path);
+                if body == no_answer() {
+                    return;
+                }
                 let status = if body.is_null() { 404 } else { 200 };
                 let body = body.to_string();
                 let head = format!(
@@ -173,6 +182,42 @@ async fn picks_can_be_worked_out_on_any_thread() {
     let rec = started(&base, &dir.0);
     let found = tokio::spawn(async move { picks(&rec, &[watched(Movie, 1)]).await });
     assert_eq!(found.await.unwrap().len(), 1);
+}
+
+/// Home asks for its rows on every new day, often the moment a PC wakes up and its
+/// network isn't back yet.
+#[tokio::test]
+async fn rows_asked_for_without_a_network_are_there_once_it_is_back() {
+    let up = Arc::new(AtomicBool::new(true));
+    let network = Arc::clone(&up);
+    let (base, _) = serve(move |path| match network.load(Ordering::Relaxed) {
+        true => both_kinds(path),
+        false => no_answer(),
+    })
+    .await;
+    let history = [watched(Movie, 1)];
+    for known in [false, true] {
+        let dir = TempDir::new(if known { "wake-known" } else { "wake-new" });
+        if known {
+            assert_eq!(picks(&started(&base, &dir.0), &history).await.len(), 1);
+            library_saved(&dir, 1).await;
+        }
+        let rec = started(&base, &dir.0);
+
+        up.store(false, Ordering::Relaxed);
+        assert!(picks(&rec, &history).await.is_empty());
+        up.store(true, Ordering::Relaxed);
+
+        assert_eq!(picks(&rec, &history).await.len(), 1, "{known}");
+        // The last thing written: after it the folder stays removed.
+        for _ in 0..200 {
+            let saved = dir.saved();
+            if saved.is_some_and(|s| !s["subjects"].as_array().unwrap().is_empty()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
 }
 
 #[tokio::test]

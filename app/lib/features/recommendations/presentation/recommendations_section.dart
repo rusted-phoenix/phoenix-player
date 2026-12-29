@@ -4,10 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/close_own_route.dart';
+import '../../../app/stray_clicks.dart';
 import '../../../l10n/l10n.dart';
 import '../../../src/rust/api/recommendations.dart';
 import '../../../ui/desktop/desktop_settings_screen.dart' show SettingsActionRow, SettingsControlRow;
 import '../../../ui/mobile/mobile_widgets.dart' show MobileListSheet, MobileSectionTitle, kMobilePagePadding;
+import '../../../ui/theme/phoenix_beside_or_below.dart';
 import '../../../ui/theme/phoenix_glass.dart';
 import '../../../ui/theme/phoenix_image.dart';
 import '../../../ui/theme/phoenix_menu.dart';
@@ -21,6 +24,18 @@ String recScopeLabel(AppLocalizations l, RecScope s) => switch (s) {
   RecScope.movies => l.recScopeMovies,
   RecScope.shows => l.recScopeShows,
 };
+
+String? recScopeHint(AppLocalizations l, RecPreferences draft, RecScope scope) {
+  if (scope != RecScope.shared) {
+    return scopeOverridden(draft, scope) ? l.recScopeOwn : l.recScopeFollowsShared;
+  }
+  return switch ((draft.movies != null, draft.shows != null)) {
+    (true, true) => l.recSharedNeither,
+    (true, false) => l.recSharedSeriesOnly,
+    (false, true) => l.recSharedMoviesOnly,
+    (false, false) => null,
+  };
+}
 
 String recSignalLabel(AppLocalizations l, RecSignal s) => switch (s) {
   RecSignal.themes => l.recSignalThemes,
@@ -114,12 +129,12 @@ Future<bool> confirmDiscardRecommendationDraft(BuildContext context) async {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
+          onPressed: () => closeOwnRoute(ctx, false),
           style: phoenixTextButtonStyle(),
           child: Text(l.recKeepEditing),
         ),
         FilledButton(
-          onPressed: () => Navigator.of(ctx).pop(true),
+          onPressed: () => closeOwnRoute(ctx, true),
           style: phoenixAccentButtonStyle(),
           child: Text(l.recDiscardAction),
         ),
@@ -127,6 +142,19 @@ Future<bool> confirmDiscardRecommendationDraft(BuildContext context) async {
     ),
   );
   return discard ?? false;
+}
+
+/// Confirmation message for Restore defaults, keeping Hide anime separate from
+/// recommendation weight overrides.
+String recRestoreConfirmMessage(AppLocalizations l, RestoreDefaultsSummary summary) {
+  final hasWeightsOrHistory = summary.weightOverrides > 0 || summary.pins > 0 || summary.ignores > 0;
+  if (summary.hideAnimeChanged && !hasWeightsOrHistory) {
+    return l.recRestoreConfirmHideAnimeOnly;
+  }
+  if (summary.hideAnimeChanged) {
+    return l.recRestoreConfirmBodyWithHideAnime(summary.weightOverrides, summary.pins, summary.ignores);
+  }
+  return l.recRestoreConfirmBody(summary.weightOverrides, summary.pins, summary.ignores);
 }
 
 /// Settings → Recommendations: how much each signal counts for the personal
@@ -143,10 +171,11 @@ class RecommendationsSettingsSection extends ConsumerWidget {
   ) async {
     final l = context.l10n;
     final summary = restoreDefaultsSummary(draft, defaults);
-    if (summary.weightOverrides == 0 && summary.pins == 0 && summary.ignores == 0) {
+    if (summary.weightOverrides == 0 && summary.pins == 0 && summary.ignores == 0 && !summary.hideAnimeChanged) {
       editor.restoreDefaults();
       return;
     }
+    if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => PhoenixGlassAlert(
@@ -159,17 +188,17 @@ class RecommendationsSettingsSection extends ConsumerWidget {
           ),
         ),
         content: Text(
-          l.recRestoreConfirmBody(summary.weightOverrides, summary.pins, summary.ignores),
+          recRestoreConfirmMessage(l, summary),
           style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.body, height: 1.45),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
+            onPressed: () => closeOwnRoute(ctx, false),
             style: phoenixTextButtonStyle(),
             child: Text(l.cancel),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
+            onPressed: () => closeOwnRoute(ctx, true),
             style: phoenixAccentButtonStyle(),
             child: Text(l.recRestoreDefaults),
           ),
@@ -180,6 +209,7 @@ class RecommendationsSettingsSection extends ConsumerWidget {
   }
 
   Future<void> _openHistoryEditor(BuildContext context, bool enabled) async {
+    if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
     final narrow = MediaQuery.sizeOf(context).width < 680;
     if (narrow) {
       await showModalBottomSheet<void>(
@@ -231,6 +261,43 @@ class RecommendationsSettingsSection extends ConsumerWidget {
       children: [
         Container(
           decoration: phoenixPanelDecoration(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+            child: PhoenixBesideOrBelow(
+              lines: null,
+              gap: 12,
+              belowAtEnd: true,
+              name: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    l.recHideAnime,
+                    style: const TextStyle(
+                      color: PhoenixColors.textPrimary,
+                      fontSize: PhoenixType.body,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(l.recHideAnimeDesc, style: _mutedStyle),
+                ],
+              ),
+              actions: Semantics(
+                label: l.recHideAnime,
+                toggled: draft.hideAnime,
+                child: Switch(
+                  key: const ValueKey('rec-hide-anime-switch'),
+                  value: draft.hideAnime,
+                  onChanged: enabled ? editor.setHideAnime : null,
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          decoration: phoenixPanelDecoration(),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -250,12 +317,12 @@ class RecommendationsSettingsSection extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (s.scope != RecScope.shared)
+              if (recScopeHint(l, draft, s.scope) case final hint?)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
                   child: Row(
                     children: [
-                      Expanded(child: Text(overridden ? l.recScopeOwn : l.recScopeFollowsShared, style: _mutedStyle)),
+                      Expanded(child: Text(hint, style: _mutedStyle)),
                       if (overridden)
                         TextButton(
                           style: phoenixTextButtonStyle(foregroundColor: PhoenixColors.textMuted),
@@ -329,17 +396,11 @@ class RecommendationsSettingsSection extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                 child: SettingsActionRow(
+                  label: l.recHistoryTitle,
                   text: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        l.recHistoryTitle,
-                        style: const TextStyle(
-                          color: PhoenixColors.textPrimary,
-                          fontSize: PhoenixType.body,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                      Text(l.recHistoryTitle, style: SettingsActionRow.labelStyle),
                       const SizedBox(height: 2),
                       Text(l.recHistorySubtitle, style: _mutedStyle),
                       const SizedBox(height: 4),
@@ -367,17 +428,11 @@ class RecommendationsSettingsSection extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
                 child: SettingsActionRow(
+                  label: l.recSeenPicks,
                   text: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        l.recSeenPicks,
-                        style: const TextStyle(
-                          color: PhoenixColors.textPrimary,
-                          fontSize: PhoenixType.body,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                      Text(l.recSeenPicks, style: SettingsActionRow.labelStyle),
                       const SizedBox(height: 2),
                       Text(l.recSeenPicksDesc, style: _mutedStyle),
                       if (seenPicksNotice(l, s.seenPicks) case final notice?) ...[
@@ -510,8 +565,8 @@ class _ChoiceRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final field = Container(
-      height: PhoenixMetrics.controlHeight,
-      padding: const EdgeInsets.only(left: 12, right: 8),
+      constraints: const BoxConstraints(minHeight: PhoenixMetrics.controlHeight),
+      padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
       decoration: BoxDecoration(
         color: PhoenixColors.glassFill,
         borderRadius: BorderRadius.circular(PhoenixMetrics.controlRadius),
@@ -522,8 +577,6 @@ class _ChoiceRow extends StatelessWidget {
           Expanded(
             child: Text(
               itemLabel(value),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 color: enabled ? PhoenixColors.textPrimary : PhoenixColors.textMuted,
                 fontSize: PhoenixType.small,
@@ -574,6 +627,55 @@ class _ChoiceRow extends StatelessWidget {
 }
 
 /// Six picks re-ranked with the draft (Home's frozen candidates).
+/// Changes across the full Home row, even when the first six covers stay put.
+class RecPreviewChanges extends StatelessWidget {
+  const RecPreviewChanges({super.key, required this.state, required this.picks});
+
+  final RecEditorState state;
+  final List<RecPreviewPick> picks;
+
+  @override
+  Widget build(BuildContext context) {
+    final changes = state.previewChanges(picks);
+    if (changes == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Text(
+        context.l10n.recPreviewChanges(picks.length, changes.added, changes.moved),
+        style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.small),
+      ),
+    );
+  }
+}
+
+/// Release year on the poster, below the rank change and clear of long titles.
+class RecPreviewYear extends StatelessWidget {
+  const RecPreviewYear({super.key, required this.pick});
+
+  final RecPreviewPick pick;
+
+  @override
+  Widget build(BuildContext context) {
+    final year = pick.movie?.year ?? pick.show_?.year;
+    if (year == null || year <= 0) return const SizedBox.shrink();
+    return Positioned(
+      bottom: 4,
+      left: 4,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: PhoenixColors.bg.withValues(alpha: 0.85),
+          borderRadius: BorderRadius.circular(PhoenixRadius.xs),
+        ),
+        child: Text(
+          '$year',
+          style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.micro),
+        ),
+      ),
+    );
+  }
+}
+
 class _PreviewPanel extends ConsumerWidget {
   const _PreviewPanel({required this.state, this.compactColumns});
 
@@ -638,8 +740,9 @@ class _PreviewPanel extends ConsumerWidget {
                     ),
                 ],
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
+              Wrap(
+                spacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   IconButton(
                     onPressed: state.previewBusy ? null : () => unawaited(editor.refreshPreview()),
@@ -647,17 +750,21 @@ class _PreviewPanel extends ConsumerWidget {
                     tooltip: l.recPreviewRefresh,
                     visualDensity: VisualDensity.compact,
                   ),
-                  const SizedBox(width: 4),
-                  _ToggleButton(
-                    label: l.recScopeMovies,
-                    selected: !state.previewShows,
-                    onPressed: () => editor.setPreviewShows(false),
-                  ),
-                  const SizedBox(width: 8),
-                  _ToggleButton(
-                    label: l.recScopeShows,
-                    selected: state.previewShows,
-                    onPressed: () => editor.setPreviewShows(true),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      _ToggleButton(
+                        label: l.recScopeMovies,
+                        selected: !state.previewShows,
+                        onPressed: () => editor.setPreviewShows(false),
+                      ),
+                      _ToggleButton(
+                        label: l.recScopeShows,
+                        selected: state.previewShows,
+                        onPressed: () => editor.setPreviewShows(true),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -670,6 +777,7 @@ class _PreviewPanel extends ConsumerWidget {
             Text(coverageText, style: const TextStyle(color: PhoenixColors.textSecondary, fontSize: PhoenixType.caption)),
           ],
           const SizedBox(height: 12),
+          RecPreviewChanges(state: state, picks: picks),
           if (picks.isEmpty && !state.previewBusy)
             Wrap(
               spacing: 10,
@@ -741,7 +849,7 @@ class _PreviewTile extends StatelessWidget {
         ),
         actions: [
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(),
+            onPressed: () => closeOwnRoute(ctx),
             style: phoenixAccentButtonStyle(),
             child: Text(l.close),
           ),
@@ -788,6 +896,7 @@ class _PreviewTile extends StatelessWidget {
                             : PhoenixCachedPoster(imageUrl: poster),
                       ),
                     ),
+                    RecPreviewYear(pick: pick),
                     if (deltaLabel != null)
                       Positioned(
                         top: 6,
@@ -944,10 +1053,13 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
         const SizedBox(height: 12),
         TextField(
           controller: _searchCtrl,
+          autocorrect: false,
           onChanged: _scheduleSearch,
           style: const TextStyle(color: PhoenixColors.textPrimary, fontSize: PhoenixType.body),
           decoration: InputDecoration(
             hintText: l.recHistorySearchHint,
+            hintMaxLines: 3,
+            maintainHintSize: false,
             hintStyle: const TextStyle(color: PhoenixColors.textMuted, fontSize: PhoenixType.small),
             prefixIcon: const Icon(Icons.search_rounded, size: 18, color: PhoenixColors.textMuted),
             isDense: true,
@@ -1025,7 +1137,10 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
             itemCount: page.items.length + (page.nextCursor != null ? 1 : 0),
             separatorBuilder: (_, _) => const Divider(height: 1, color: PhoenixColors.borderSubtle),
             itemBuilder: (context, i) => i < page.items.length
-                ? _historyRow(l, page.items[i], editor, phone: phone)
+                ? ClickTarget(
+                    (page.items[i].isShow, page.items[i].imdbId),
+                    child: _historyRow(l, page.items[i], editor, phone: phone),
+                  )
                 : Center(
                     child: TextButton(
                       onPressed: () => _updateFilter(shown: _shown + _historyStep),
@@ -1050,7 +1165,7 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
             children: [
               Expanded(child: MobileSectionTitle(l.recHistoryTitle)),
               IconButton(
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: () => closeOwnRoute(context),
                 icon: const Icon(Icons.close_rounded, color: PhoenixColors.textSecondary),
                 tooltip: l.close,
               ),
@@ -1084,51 +1199,50 @@ class _HistoryEditorContentState extends ConsumerState<_HistoryEditorContent> {
     ].join(' · ');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  item.title.isNotEmpty ? item.title : item.imdbId,
-                  maxLines: phone ? 2 : 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: PhoenixColors.textPrimary,
-                    fontSize: PhoenixType.body,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(meta, style: _mutedStyle),
-              ],
+      child: PhoenixBesideOrBelow(
+        lines: null,
+        gap: phone ? 12 : 8,
+        name: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              item.title.isNotEmpty ? item.title : item.imdbId,
+              maxLines: phone ? 2 : 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: PhoenixColors.textPrimary,
+                fontSize: PhoenixType.body,
+                fontWeight: FontWeight.w500,
+              ),
             ),
-          ),
-          SizedBox(width: phone ? 12 : 8),
-          Wrap(
-            spacing: 6,
-            children: [
-              // A phone has no room for a third button beside the title: there,
-              // Pin and Ignore switch off again instead.
-              for (final (action, label) in [
-                if (!phone) ('normal', l.recHistoryActionNormal),
-                ('pin', l.recHistoryActionPin),
-                ('ignore', l.recHistoryActionIgnore),
-              ])
-                _ToggleButton(
-                  label: label,
-                  selected: item.action == action,
-                  onPressed: widget.enabled
-                      ? () => editor.setTitleAction(
-                          item.imdbId,
-                          phone && item.action == action ? 'normal' : action,
-                        )
-                      : () {},
-                ),
-            ],
-          ),
-        ],
+            const SizedBox(height: 2),
+            Text(meta, style: _mutedStyle),
+          ],
+        ),
+        actions: Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            // A phone has no room for a third button beside the title: there,
+            // Pin and Ignore switch off again instead.
+            for (final (action, label) in [
+              if (!phone) ('normal', l.recHistoryActionNormal),
+              ('pin', l.recHistoryActionPin),
+              ('ignore', l.recHistoryActionIgnore),
+            ])
+              _ToggleButton(
+                label: label,
+                selected: item.action == action,
+                onPressed: widget.enabled
+                    ? () => editor.setTitleAction(
+                        item.imdbId,
+                        phone && item.action == action ? 'normal' : action,
+                      )
+                    : () {},
+              ),
+          ],
+        ),
       ),
     );
   }

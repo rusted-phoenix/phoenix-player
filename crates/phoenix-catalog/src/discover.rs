@@ -57,6 +57,16 @@ impl Title {
     pub fn is_upcoming(&self, today: Day) -> bool {
         self.out_from().is_some_and(|day| day > today)
     }
+
+    /// Whether discovery and recommendation lists may show this title when
+    /// `hide_anime` is enabled (movies are always eligible).
+    #[must_use]
+    pub fn eligible_for_discovery(&self, hide_anime: bool) -> bool {
+        match self {
+            Self::Movie(_) => true,
+            Self::Show(s) => s.eligible_for_discovery(hide_anime),
+        }
+    }
 }
 
 /// What this device knows about a title beyond its details, without asking.

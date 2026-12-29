@@ -23,7 +23,7 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
   static List<(List<String>, String)> _navigation(AppLocalizations l) => [
         (['Esc'], l.shortcutBack),
         ([l.keyMouseBack], l.shortcutMouseBack),
-        (shortcutCaps(shortcutModifierLabel(l), ['F']), l.shortcutSearch),
+        (shortcutCaps(shortcutModifierLabel(l), ['S', '/', 'F']), l.shortcutSearch),
         (shortcutCaps(shortcutModifierLabel(l), [',']), l.shortcutSettings),
         (['?'], l.shortcutToggleHelp),
       ];
@@ -120,7 +120,7 @@ class _ShortcutGroup extends StatelessWidget {
                                 ),
                               )
                             else
-                              _KeyCap(label: k),
+                              PhoenixKeyCap(label: k),
                         ],
                       ),
                     ],
@@ -135,8 +135,9 @@ class _ShortcutGroup extends StatelessWidget {
   }
 }
 
-class _KeyCap extends StatelessWidget {
-  const _KeyCap({required this.label});
+/// A key as it looks on a keyboard.
+class PhoenixKeyCap extends StatelessWidget {
+  const PhoenixKeyCap({super.key, required this.label});
 
   final String label;
 

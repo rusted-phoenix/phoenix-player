@@ -12,6 +12,7 @@ import '../features/browse/application/library_providers.dart';
 import '../features/browse/application/release.dart';
 import '../features/downloads/application/drop_providers.dart';
 import '../features/player/presentation/player_screen.dart';
+import '../features/search/presentation/search_actions.dart' show kSearchRoute;
 import '../features/update/presentation/update_notice_host.dart';
 import '../l10n/l10n.dart';
 import '../src/rust/api/catalog.dart' as catalog;
@@ -22,15 +23,19 @@ import '../ui/desktop/desktop_downloads_screen.dart';
 import '../ui/desktop/desktop_drop_host.dart';
 import '../ui/desktop/desktop_home_screen.dart';
 import '../ui/desktop/desktop_movie_details.dart';
+import '../ui/desktop/desktop_search_screen.dart';
 import '../ui/desktop/desktop_settings_screen.dart';
 import '../ui/desktop/desktop_shell.dart';
 import '../ui/desktop/desktop_show_details.dart';
+import '../ui/desktop/mini_player_window.dart';
 import '../ui/mobile/mobile_browse_screen.dart';
 import '../ui/mobile/mobile_details_screens.dart';
 import '../ui/mobile/mobile_home_screen.dart';
+import '../ui/mobile/mobile_search_screen.dart';
 import '../ui/mobile/mobile_shell.dart';
 import '../ui/theme/phoenix_focus.dart';
 import '../ui/theme/phoenix_frost_backdrop.dart';
+import '../ui/theme/phoenix_redrawn_blur.dart' show PhoenixOpaquePage;
 import '../ui/theme/phoenix_theme.dart';
 import '../ui/tv/tv_browse_screen.dart';
 import '../ui/tv/tv_home_screen.dart';
@@ -41,6 +46,8 @@ import '../ui/tv/tv_settings_screen.dart';
 import '../ui/tv/tv_show_screen.dart';
 import '../ui/tv/tv_shell.dart';
 import '../ui/tv/tv_watch_next.dart';
+import 'stray_clicks.dart';
+import 'top_route.dart';
 
 export '../ui/theme/phoenix_theme.dart' show phoenixTheme;
 
@@ -78,8 +85,9 @@ GoRouter createPhoenixRouter(UiMode mode) {
   // with the drag from the left edge to go back. The player keeps the fade: an
   // edge drag there would close the video instead of seeking.
   final iosPages = mode == UiMode.mobile && defaultTargetPlatform == TargetPlatform.iOS;
-  Page<void> subpage(LocalKey key, Widget child) =>
-      iosPages ? MaterialPage<void>(key: key, child: child) : _cinemaTransition(key, child);
+  Page<void> subpage(LocalKey key, Widget child, {bool opaque = true}) => iosPages
+      ? MaterialPage<void>(key: key, child: opaque ? PhoenixOpaquePage(child: child) : child)
+      : _cinemaTransition(key, child, opaque: opaque);
 
   final branches = <StatefulShellBranch>[
     StatefulShellBranch(
@@ -94,19 +102,6 @@ GoRouter createPhoenixRouter(UiMode mode) {
                     ? const DesktopHomeScreen()
                     : const MobileHomeScreen(),
           ),
-          routes: [
-            // Header search from Home, Favorites or Watched (desktop):
-            // movies and series together.
-            GoRoute(
-              path: 'search',
-              pageBuilder: (_, state) => NoTransitionPage(
-                key: state.pageKey,
-                child: isTv
-                    ? TvSearchScreen(query: state.uri.queryParameters['q'] ?? '')
-                    : DesktopSearchScreen(query: state.uri.queryParameters['q'] ?? ''),
-              ),
-            ),
-          ],
         ),
       ],
     ),
@@ -152,6 +147,26 @@ GoRouter createPhoenixRouter(UiMode mode) {
         ),
       ],
     ),
+    // Phones: the Search tab, and the page with what it found.
+    if (!isDesktop)
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: kSearchRoute,
+            pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const MobileSearchScreen()),
+            routes: [
+              GoRoute(
+                path: 'results',
+                pageBuilder: (_, state) => subpage(
+                  state.pageKey,
+                  MobileSearchResultsScreen(query: state.uri.queryParameters['q'] ?? ''),
+                  opaque: false, // The shell's wallpaper is its background.
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     StatefulShellBranch(
       routes: [
         GoRoute(
@@ -182,9 +197,27 @@ GoRouter createPhoenixRouter(UiMode mode) {
         ),
       ],
     ),
+    // The search page of desktop and TV: movies and series together. Not below
+    // Home, which would then open on the last search. Last, as the header and
+    // the rail count the pages before it.
+    if (isDesktop)
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: kSearchRoute,
+            pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: isTv
+                  ? TvSearchScreen(query: state.uri.queryParameters['q'] ?? '')
+                  : DesktopSearchScreen(query: state.uri.queryParameters['q'] ?? ''),
+            ),
+          ),
+        ],
+      ),
   ];
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/home',
+    observers: [StrayClicks.instance.observer()],
     routes: [
       if (isTv)
         StatefulShellRoute(
@@ -249,15 +282,17 @@ GoRouter createPhoenixRouter(UiMode mode) {
       ),
     ],
   );
+  StrayClicks.instance.watch(router);
+  return router;
 }
 
 /// Crisp, restrained fade + subtle 14px glide (no heavy full-screen scale).
-CustomTransitionPage<void> _cinemaTransition(LocalKey key, Widget child) {
+CustomTransitionPage<void> _cinemaTransition(LocalKey key, Widget child, {bool opaque = true}) {
   return CustomTransitionPage<void>(
     key: key,
     transitionDuration: const Duration(milliseconds: 220),
     reverseTransitionDuration: const Duration(milliseconds: 160),
-    child: child,
+    child: opaque ? PhoenixOpaquePage(child: child) : child,
     transitionsBuilder: (_, animation, _, child) {
       final fade = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
       final slide = Tween<Offset>(
@@ -329,41 +364,59 @@ PlayRequest? parseLaunchPlayRequest(List<String> args) {
   );
 }
 
+/// Opens what a start of the app asked for: a film to [play], or the page of a movie or
+/// show.
+Future<void> _openRequested(
+  GoRouter router, {
+  PlayRequest? play,
+  String? movieId,
+  String? showId,
+}) async {
+  if (play != null) {
+    // One film at a time: a start may ask for one while another plays.
+    unawaited(
+      topRoutePath(router) == '/player'
+          ? router.pushReplacement<void>('/player', extra: play)
+          : router.push<void>('/player', extra: play),
+    );
+  }
+  try {
+    if (movieId != null) {
+      final movie = await catalog.movieDetail(imdbId: movieId);
+      unawaited(router.push('/movie', extra: movie));
+    }
+    if (showId != null) {
+      final detail = await catalog.showDetail(imdbId: showId);
+      unawaited(router.push('/show', extra: detail.show_));
+    }
+  } catch (_) {
+    debugPrint('A requested page failed to load');
+  }
+}
+
+/// The same for a later start of the app, which Windows hands over to this one.
+void _openArguments(GoRouter router, List<String> arguments) {
+  final play = parseLaunchPlayRequest(arguments);
+  final movieId = parseLaunchMovieId(arguments);
+  final showId = parseLaunchMovieId(arguments, flag: '--open-show');
+  if (play == null && movieId == null && showId == null) return;
+  MiniPlayerWindow.leaveForPage();
+  unawaited(_openRequested(router, play: play, movieId: movieId, showId: showId));
+}
+
 final _routerProvider = Provider<GoRouter>((ref) {
   final mode = ref.watch(uiModeProvider);
   final router = createPhoenixRouter(mode);
   ref.onDispose(router.dispose);
-  final launch = launchPlayRequest;
-  if (launch != null) {
-    launchPlayRequest = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(router.push('/player', extra: launch));
-    });
-  }
+  final play = launchPlayRequest;
   final movieId = launchMovieImdbId;
-  if (movieId != null) {
-    launchMovieImdbId = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        final movie = await catalog.movieDetail(imdbId: movieId);
-        unawaited(router.push('/movie', extra: movie));
-      } catch (_) {
-        debugPrint('--open-movie failed');
-      }
-    });
-  }
   final showId = launchShowImdbId;
-  if (showId != null) {
-    launchShowImdbId = null;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        final detail = await catalog.showDetail(imdbId: showId);
-        unawaited(router.push('/show', extra: detail.show_));
-      } catch (_) {
-        debugPrint('--open-show failed');
-      }
-    });
-  }
+  launchPlayRequest = null;
+  launchMovieImdbId = null;
+  launchShowImdbId = null;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    unawaited(_openRequested(router, play: play, movieId: movieId, showId: showId));
+  });
   final torrentPath = launchTorrentPath;
   if (torrentPath != null) {
     launchTorrentPath = null;
@@ -417,6 +470,7 @@ class PhoenixApp extends ConsumerWidget {
           router: router,
           child: DesktopDropHost(
             router: router,
+            open: (arguments) => _openArguments(router, arguments),
             // Android TV: the home screen's Watch Next row follows Continue Watching.
             child: isTvUi
                 ? TvWatchNextHost(router: router, child: child ?? const SizedBox.shrink())

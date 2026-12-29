@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/stray_clicks.dart';
 import '../../features/browse/application/release.dart';
 import '../theme/phoenix_focus.dart';
 import '../theme/phoenix_image.dart';
@@ -21,6 +22,7 @@ const kPosterDecodeWidth = 360;
 class DesktopMediaCard extends StatefulWidget {
   const DesktopMediaCard({
     super.key,
+    required this.id,
     required this.title,
     required this.subtitle,
     required this.poster,
@@ -35,6 +37,9 @@ class DesktopMediaCard extends StatefulWidget {
     this.subtitleTooltip,
   });
 
+  /// Stable media identity for stray-click protection (distinct even when
+  /// two titles share a name and have identical or missing artwork).
+  final Object id;
   final String title;
   final String subtitle;
 
@@ -92,7 +97,10 @@ class _DesktopMediaCardState extends State<DesktopMediaCard> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ClickTarget(widget.id, child: _card(context));
+
+  Widget _card(BuildContext context) {
     // The rim keeps its colour on hover: a bright 1 px line around a tilted
     // card aliased and crawled along the edge.
     final borderColor = widget.isWatched

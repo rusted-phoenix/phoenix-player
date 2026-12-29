@@ -188,6 +188,9 @@ personal and no addon details.
   up at the metadata source and keeps the details locally. With TMDB it also searches for
   subjects that recur in your library; those searches contain only subject IDs. Your settings,
   pins and ignored titles never leave the device.
+- **Search happens on your device first.** What you type goes to TMDB or Cinemeta only when you
+  press Enter, or when nothing on your device matches. For this the app downloads a list of
+  well-known titles. Nothing you searched for is saved.
 - **Wikidata** is asked about themes only in Cinemeta mode, by IMDb ID, for titles you open,
   More Like This candidates and public lists. Facts about the 33,000 best-known titles come
   with the app and need no request. Your watch history is never sent to Wikidata.

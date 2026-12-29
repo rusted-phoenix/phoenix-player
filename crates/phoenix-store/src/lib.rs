@@ -218,6 +218,12 @@ pub struct SyncedSets {
     pub account: String,
     /// Bookmarked titles (IMDb ids).
     pub favorites: BTreeSet<String>,
+    /// Bookmarked titles that were on the watchlist or accepted for it, with
+    /// the date (`added_at`) each had here. One that is here and not in
+    /// `favorites` has left the watchlist since, which Trakt does by itself once
+    /// a title is watched: it is not removed here, nor sent again while it is
+    /// watched.
+    pub watchlisted: BTreeMap<String, i64>,
     /// Watched movies (IMDb ids).
     pub movies: BTreeSet<String>,
     /// Shows marked watched as a whole (IMDb ids).
@@ -227,6 +233,46 @@ pub struct SyncedSets {
     /// What Trakt could not match when it was sent, and when that was (Unix
     /// seconds): list and title or episode (`history:tt…:S01E02`).
     pub refused: BTreeMap<String, i64>,
+    /// The newest date in Trakt's lists then (Unix seconds, Trakt's clock).
+    /// What has a newer one was added since, also when it is in one of the sets
+    /// above and no longer here.
+    pub newest: Option<i64>,
+    /// What the user changed here since, by [`change_key`]. The sets above
+    /// can't tell a title that was removed and added again from one that never
+    /// changed, nor one that Trakt got from this device meanwhile from one
+    /// another device added.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub changed: BTreeMap<String, LocalChange>,
+}
+
+/// The last change of a favorite or watch here ([`SyncedSets::changed`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalChange {
+    /// It was added; otherwise it was removed.
+    pub added: bool,
+    /// When (Unix seconds).
+    pub at: i64,
+    /// When the account's service said yes to it (Unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<i64>,
+    /// When it last said yes to a change before this one, which its lists may
+    /// not show yet either.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told_before: Option<i64>,
+}
+
+/// The list of favorites in a [`change_key`].
+pub const WATCHLIST: &str = "watchlist";
+/// The list of watched titles and episodes in a [`change_key`].
+pub const HISTORY: &str = "history";
+
+/// Key of one synced item in `list` ([`WATCHLIST`] or [`HISTORY`]): a title or
+/// an episode (`history:tt…:S01E02`).
+pub fn change_key(list: &str, imdb_id: &str, ep: Option<(u32, u32)>) -> String {
+    match ep {
+        Some((s, e)) => format!("{list}:{}", episode_watched_key(imdb_id, s, e)),
+        None => format!("{list}:{}", imdb_id.trim()),
+    }
 }
 
 /// Lightweight persisted snapshot of a movie or show for offline Library rendering.
@@ -474,11 +520,18 @@ pub trait AppStore: Send + Sync {
     fn list_favorites(&self) -> Vec<StoredMedia>;
     /// Toggles favorite status; returns `true` if now favorited.
     fn toggle_favorite(&self, item: StoredMedia) -> Result<bool, StoreError>;
+    /// Makes a title a favorite or takes it off the list. Unlike
+    /// [`Self::toggle_favorite`] it does what was meant also when a sync changed
+    /// the list a moment ago. Returns whether anything changed.
+    fn set_favorite(&self, item: StoredMedia, favorite: bool) -> Result<bool, StoreError>;
 
     /// Returns all watched titles, newest first.
     fn list_watched(&self) -> Vec<StoredMedia>;
     /// Toggles watched status; returns `true` if now watched.
     fn toggle_watched(&self, item: StoredMedia) -> Result<bool, StoreError>;
+    /// Marks a title watched or un-marks it (a show with all its episodes),
+    /// whatever it was before. Returns whether anything changed.
+    fn set_watched(&self, item: StoredMedia, watched: bool) -> Result<bool, StoreError>;
     /// Marks a title as watched (idempotent).
     fn mark_watched(&self, item: StoredMedia) -> Result<(), StoreError>;
     /// Adds favorites that are not present yet (e.g. a Trakt watchlist import);
@@ -597,7 +650,15 @@ pub trait AppStore: Send + Sync {
     /// What the last account sync saw on both sides, if one finished.
     fn synced_sets(&self) -> Option<SyncedSets>;
     /// Saves (or with `None` forgets) what an account sync saw on both sides.
-    fn set_synced_sets(&self, sets: Option<SyncedSets>) -> Result<(), StoreError>;
+    fn set_synced_sets(&self, sets: Option<SyncedSets>) -> Result<(), StoreError> {
+        self.update_synced_sets(&mut |_| sets.clone())
+    }
+    /// Puts what `update` makes of the present sets in their place. Nothing
+    /// changes the library meanwhile, so no [`SyncedSets::changed`] gets lost.
+    fn update_synced_sets(
+        &self,
+        update: &mut dyn FnMut(Option<SyncedSets>) -> Option<SyncedSets>,
+    ) -> Result<(), StoreError>;
 }
 
 /// Removes `ids` from `map`; returns how many were there.
@@ -690,6 +751,101 @@ struct StoreData {
 }
 
 impl StoreData {
+    /// Remembers a change by the user for the next account sync. There is
+    /// nothing to remember before the first one, which only adds.
+    fn note_change(&mut self, list: &str, id: &str, added: bool) {
+        let Some(sets) = &mut self.synced_sets else {
+            return;
+        };
+        let key = format!("{list}:{}", id.trim());
+        let last = sets.changed.get(&key);
+        // Told already: a film the player reported before it was saved here.
+        if added && last.is_some_and(|c| c.added) {
+            return;
+        }
+        let change = LocalChange {
+            added,
+            at: now_unix(),
+            told: None,
+            told_before: last.and_then(|c| c.told.or(c.told_before)),
+        };
+        sets.changed.insert(key, change);
+    }
+
+    /// The user makes a title a favorite or takes it off; whether that changed anything.
+    fn set_favorite(&mut self, mut item: StoredMedia, favorite: bool) -> bool {
+        let id = item.imdb_id.clone();
+        if self.favorites.contains_key(&id) == favorite {
+            return false;
+        }
+        if favorite {
+            if item.added_at == 0 {
+                item.added_at = now_unix();
+            }
+            self.favorites.insert(id.clone(), item);
+        } else {
+            self.favorites.remove(&id);
+        }
+        self.note_change(WATCHLIST, &id, favorite);
+        true
+    }
+
+    /// The user marks a title watched or un-marks it; whether that changed anything.
+    fn set_watched(&mut self, mut item: StoredMedia, watched: bool) -> bool {
+        let id = item.imdb_id.clone();
+        if watched {
+            if self.watched.contains_key(&id) {
+                return false;
+            }
+            if item.added_at == 0 {
+                item.added_at = now_unix();
+            }
+            self.watched.insert(id.clone(), item);
+        } else {
+            let old = self.watched.remove(&id);
+            let was_marked = old.is_some();
+            self.play_counts.remove(&id);
+            // Un-marking a whole show un-marks its episodes too, like Trakt
+            // (which removes the show's whole history); otherwise a sync would
+            // send those episodes back and mark the show watched again.
+            let mut gone = Vec::new();
+            if old.map_or(item.kind, |o| o.kind) == MediaKind::Show {
+                let prefix = format!("{}:", id.trim());
+                let of_show = |k: &&String| k.starts_with(&prefix);
+                gone = self
+                    .watched_episodes
+                    .iter()
+                    .filter(of_show)
+                    .cloned()
+                    .collect();
+                for key in &gone {
+                    self.note_change(HISTORY, key, false);
+                }
+                self.watched_episodes.retain(|k| !k.starts_with(&prefix));
+                self.watched_episode_dates
+                    .retain(|k, _| !k.starts_with(&prefix));
+                self.play_counts.retain(|k, _| !k.starts_with(&prefix));
+            }
+            if !was_marked && gone.is_empty() {
+                return false;
+            }
+        }
+        self.note_change(HISTORY, &id, watched);
+        true
+    }
+
+    /// Forgets that the user added what a sync has just removed here.
+    fn forget_added(&mut self, list: &str, ids: &[String]) {
+        if let Some(sets) = &mut self.synced_sets {
+            for id in ids {
+                let key = format!("{list}:{}", id.trim());
+                if sets.changed.get(&key).is_some_and(|c| c.added) {
+                    sets.changed.remove(&key);
+                }
+            }
+        }
+    }
+
     /// The kind of a title the library knows (favorites, watched, progress,
     /// watched episodes), if any.
     fn library_kind(&self, id: &str) -> Option<MediaKind> {
@@ -753,6 +909,20 @@ fn corrupt_backup_path(path: &Path, now: i64) -> PathBuf {
     path.with_file_name(format!("{stem}.corrupt-{now}.json"))
 }
 
+/// Writes a new file that is about to replace the library.
+fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(bytes)?;
+    // Without this a power cut just after the rename can leave the new name with nothing in
+    // it: NTFS only keeps its own records in order, not the contents. The file systems of the
+    // other platforms write the contents first, and a flush can stall a slow TV.
+    if cfg!(windows) {
+        file.sync_all()?;
+    }
+    Ok(())
+}
+
 impl JsonFileStore {
     /// Opens or creates the JSON store at `path`.
     ///
@@ -767,13 +937,13 @@ impl JsonFileStore {
         let data = if path.exists() {
             // A read error (file locked by another process, permissions) is returned instead
             // of starting empty: the next save would overwrite the user's real data.
-            let raw = std::fs::read_to_string(&path)?;
-            match serde_json::from_str::<StoreData>(&raw) {
+            let raw = std::fs::read(&path)?;
+            match serde_json::from_slice::<StoreData>(&raw) {
                 Ok(mut data) => {
                     // Migrate legacy `enable_stremio_subtitles: true` with empty `subtitle_addons`
                     // into the unified `subtitle_addons` list.
                     if data.settings.subtitle_addons.is_empty()
-                        && serde_json::from_str::<serde_json::Value>(&raw)
+                        && serde_json::from_slice::<serde_json::Value>(&raw)
                             .ok()
                             .and_then(|v| {
                                 v.get("settings")?
@@ -790,7 +960,7 @@ impl JsonFileStore {
                     // `true` was a choice; `false` was the old default and now means "not
                     // chosen", so Android TVs get their own default (on).
                     if data.settings.software_video_rendering.is_none()
-                        && serde_json::from_str::<serde_json::Value>(&raw)
+                        && serde_json::from_slice::<serde_json::Value>(&raw)
                             .ok()
                             .and_then(|v| {
                                 v.get("settings")?
@@ -840,12 +1010,12 @@ impl JsonFileStore {
         let tmp = self
             .path
             .with_file_name(format!("{stem}.{}.tmp", std::process::id()));
-        if let Err(e) = std::fs::write(&tmp, bytes) {
+        if let Err(e) = write_whole(&tmp, bytes) {
             if e.kind() == std::io::ErrorKind::NotFound
                 && let Some(parent) = self.path.parent()
             {
                 std::fs::create_dir_all(parent)?;
-                std::fs::write(&tmp, bytes)?;
+                write_whole(&tmp, bytes)?;
             } else {
                 return Err(e.into());
             }
@@ -1094,18 +1264,17 @@ impl AppStore for JsonFileStore {
         items
     }
 
-    fn toggle_favorite(&self, mut item: StoredMedia) -> Result<bool, StoreError> {
+    fn toggle_favorite(&self, item: StoredMedia) -> Result<bool, StoreError> {
         self.write_history(|g| {
-            let now_present = if g.favorites.remove(&item.imdb_id).is_some() {
-                false
-            } else {
-                if item.added_at == 0 {
-                    item.added_at = now_unix();
-                }
-                g.favorites.insert(item.imdb_id.clone(), item);
-                true
-            };
-            (now_present, true)
+            let favorite = !g.favorites.contains_key(&item.imdb_id);
+            (favorite, g.set_favorite(item, favorite))
+        })
+    }
+
+    fn set_favorite(&self, item: StoredMedia, favorite: bool) -> Result<bool, StoreError> {
+        self.write_history(|g| {
+            let changed = g.set_favorite(item, favorite);
+            (changed, changed)
         })
     }
 
@@ -1118,29 +1287,17 @@ impl AppStore for JsonFileStore {
         items
     }
 
-    fn toggle_watched(&self, mut item: StoredMedia) -> Result<bool, StoreError> {
+    fn toggle_watched(&self, item: StoredMedia) -> Result<bool, StoreError> {
         self.write_history(|g| {
-            let now_present = if let Some(old) = g.watched.remove(&item.imdb_id) {
-                g.play_counts.remove(&item.imdb_id);
-                // Un-marking a whole show un-marks its episodes too, like Trakt
-                // (which removes the show's whole history); otherwise a sync would
-                // send those episodes back and mark the show watched again.
-                if old.kind == MediaKind::Show {
-                    let prefix = format!("{}:", item.imdb_id.trim());
-                    g.watched_episodes.retain(|k| !k.starts_with(&prefix));
-                    g.watched_episode_dates
-                        .retain(|k, _| !k.starts_with(&prefix));
-                    g.play_counts.retain(|k, _| !k.starts_with(&prefix));
-                }
-                false
-            } else {
-                if item.added_at == 0 {
-                    item.added_at = now_unix();
-                }
-                g.watched.insert(item.imdb_id.clone(), item);
-                true
-            };
-            (now_present, true)
+            let watched = !g.watched.contains_key(&item.imdb_id);
+            (watched, g.set_watched(item, watched))
+        })
+    }
+
+    fn set_watched(&self, item: StoredMedia, watched: bool) -> Result<bool, StoreError> {
+        self.write_history(|g| {
+            let changed = g.set_watched(item, watched);
+            (changed, changed)
         })
     }
 
@@ -1149,7 +1306,10 @@ impl AppStore for JsonFileStore {
             if item.added_at == 0 {
                 item.added_at = now_unix();
             }
-            g.watched.insert(item.imdb_id.clone(), item);
+            let id = item.imdb_id.clone();
+            if g.watched.insert(id.clone(), item).is_none() {
+                g.note_change(HISTORY, &id, true);
+            }
             ((), true)
         })
     }
@@ -1212,9 +1372,10 @@ impl AppStore for JsonFileStore {
             } else {
                 let ts = now_unix();
                 g.watched_episodes.insert(key.clone());
-                g.watched_episode_dates.insert(key, ts);
+                g.watched_episode_dates.insert(key.clone(), ts);
                 true
             };
+            g.note_change(HISTORY, &key, now_watched);
             (now_watched, true)
         })
     }
@@ -1232,13 +1393,17 @@ impl AppStore for JsonFileStore {
                 let key = episode_watched_key(show_imdb_id, s, e);
                 if watched {
                     if g.watched_episodes.insert(key.clone()) {
+                        g.note_change(HISTORY, &key, true);
                         g.watched_episode_dates.insert(key, ts);
                         changed = true;
                     }
                 } else {
                     g.watched_episode_dates.remove(&key);
                     g.play_counts.remove(&key);
-                    changed |= g.watched_episodes.remove(&key);
+                    if g.watched_episodes.remove(&key) {
+                        g.note_change(HISTORY, &key, false);
+                        changed = true;
+                    }
                 }
             }
             ((), changed)
@@ -1286,6 +1451,7 @@ impl AppStore for JsonFileStore {
             for &(s, e) in aired {
                 let key = episode_watched_key(show_imdb_id, s, e);
                 if g.watched_episodes.insert(key.clone()) {
+                    g.note_change(HISTORY, &key, true);
                     g.watched_episode_dates.insert(key, ts);
                     added += 1;
                 }
@@ -1313,10 +1479,13 @@ impl AppStore for JsonFileStore {
                     show.kind = MediaKind::Show;
                     show.imdb_id.clone_from(&id);
                     show.added_at = now_unix();
+                    g.note_change(HISTORY, &id, true);
                     g.watched.insert(id, show);
                     (Some(true), true)
                 }
                 (false, true) => {
+                    // The user took back an episode, which is noted, not the show.
+                    g.forget_added(HISTORY, std::slice::from_ref(&id));
                     g.watched.remove(&id);
                     (Some(false), true)
                 }
@@ -1352,7 +1521,10 @@ impl AppStore for JsonFileStore {
                     if removed || !g.watched.contains_key(&progress.media.imdb_id) {
                         let mut m = progress.media;
                         m.added_at = progress.updated_at;
-                        g.watched.insert(m.imdb_id.clone(), m);
+                        let id = m.imdb_id.clone();
+                        if g.watched.insert(id.clone(), m).is_none() {
+                            g.note_change(HISTORY, &id, true);
+                        }
                         true
                     } else {
                         false
@@ -1360,6 +1532,9 @@ impl AppStore for JsonFileStore {
                 } else if let (Some(s), Some(e)) = (progress.season, progress.episode) {
                     let ep_key = episode_watched_key(&progress.media.imdb_id, s, e);
                     let newly = g.watched_episodes.insert(ep_key.clone());
+                    if newly {
+                        g.note_change(HISTORY, &ep_key, true);
+                    }
                     if newly || removed {
                         g.watched_episode_dates.insert(ep_key, progress.updated_at);
                     }
@@ -1597,6 +1772,7 @@ impl AppStore for JsonFileStore {
         }
         self.write_history(|g| {
             let n = remove_ids(&mut g.favorites, imdb_ids);
+            g.forget_added(WATCHLIST, imdb_ids);
             (n, n > 0)
         })
     }
@@ -1610,6 +1786,7 @@ impl AppStore for JsonFileStore {
             for id in imdb_ids {
                 g.play_counts.remove(id);
             }
+            g.forget_added(HISTORY, imdb_ids);
             (n, n > 0)
         })
     }
@@ -1627,6 +1804,7 @@ impl AppStore for JsonFileStore {
                     n += 1;
                 }
             }
+            g.forget_added(HISTORY, keys);
             (n, n > 0)
         })
     }
@@ -1701,8 +1879,12 @@ impl AppStore for JsonFileStore {
         self.state.read().ok()?.synced_sets.clone()
     }
 
-    fn set_synced_sets(&self, sets: Option<SyncedSets>) -> Result<(), StoreError> {
+    fn update_synced_sets(
+        &self,
+        update: &mut dyn FnMut(Option<SyncedSets>) -> Option<SyncedSets>,
+    ) -> Result<(), StoreError> {
         self.write_and_persist(|g| {
+            let sets = update(g.synced_sets.clone());
             if g.synced_sets == sets {
                 return ((), false);
             }
@@ -1890,6 +2072,31 @@ mod tests {
             release: Release::default(),
             release_from: ReleaseSource::default(),
         }
+    }
+
+    #[test]
+    fn a_file_that_is_no_text_is_backed_up_too_and_does_not_stop_the_app() {
+        let dir = temp_path("no-text");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        // Cut off in the middle of a letter, and other bytes that are no text.
+        for damaged in [
+            &b"{\"watched\":{\"tt1\":{\"title\":\"Am\xc3"[..],
+            b"\xff\xfe\x00\x81",
+        ] {
+            std::fs::write(&path, damaged).unwrap();
+            let store = JsonFileStore::open(&path).unwrap();
+            assert!(store.list_watched().is_empty());
+            let kept = std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| p.to_string_lossy().contains(".corrupt-"))
+                .unwrap();
+            assert_eq!(std::fs::read(&kept).unwrap(), damaged);
+            std::fs::remove_file(kept).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -2300,6 +2507,50 @@ mod tests {
     }
 
     #[test]
+    fn a_button_does_what_it_says_whatever_a_sync_did_before() {
+        let dir = temp_path("set-not-flip");
+        let store = JsonFileStore::open(dir.join("state.json")).unwrap();
+        store.set_synced_sets(Some(SyncedSets::default())).unwrap();
+        let film = sample_movie("tt1");
+        let mut show = sample_movie("tt2");
+        show.kind = MediaKind::Show;
+        let noted = || store.synced_sets().unwrap().changed.len();
+
+        // A sync has just brought them; the screen still shows them unmarked.
+        let brought = |mut m: StoredMedia| {
+            m.added_at = 700;
+            vec![m]
+        };
+        store.add_favorites(brought(film.clone())).unwrap();
+        store.add_watched(brought(film.clone())).unwrap();
+        store.add_watched(brought(show.clone())).unwrap();
+        assert!(!store.set_favorite(film.clone(), true).unwrap());
+        assert!(!store.set_watched(film.clone(), true).unwrap());
+        assert!(!store.set_watched(show.clone(), true).unwrap());
+        assert_eq!(store.list_favorites()[0].added_at, 700);
+        assert_eq!(store.list_watched().len(), 2);
+        assert!(store.list_watched().iter().all(|m| m.added_at == 700));
+        assert_eq!(noted(), 0, "no change by the user");
+
+        assert!(store.set_favorite(film.clone(), false).unwrap());
+        assert!(!store.set_favorite(film.clone(), false).unwrap());
+        assert!(store.set_watched(film.clone(), false).unwrap());
+        assert!(!store.set_watched(film, false).unwrap());
+        assert_eq!(noted(), 2);
+
+        // The mark of the show went with one episode; the others go now.
+        store
+            .set_episodes_watched("tt2", &[(1, 1), (1, 2)], true)
+            .unwrap();
+        store.remove_watched(&["tt2".into()]).unwrap();
+        store.set_episodes_watched("tt2", &[(1, 1)], true).unwrap();
+        assert!(store.set_watched(show.clone(), false).unwrap());
+        assert!(store.list_watched_episodes(Some("tt2")).is_empty());
+        assert!(!store.set_watched(show, false).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn unmarking_a_watched_show_unmarks_its_episodes_only() {
         let dir = temp_path("unwatch-show");
         let store = JsonFileStore::open(dir.join("state.json")).unwrap();
@@ -2446,6 +2697,47 @@ mod tests {
         let reopened = JsonFileStore::open(&file)?;
         assert_eq!(reopened.recommendation_preferences(), saved);
         assert_eq!(reopened.list_favorites().len(), 2);
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+
+    #[test]
+    fn hide_anime_upgrades_to_true_and_persists_false_across_restart()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let dir = temp_path("rec-hide-anime");
+        let file = dir.join("state.json");
+        // Upgraded library: existing state file with v1 recommendations block lacking hide_anime.
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(
+            &file,
+            r#"{"recommendations":{"schema":1,"revision":2,"shared":{"themes":3,"genres":2,"makers":2,"cast":2,"era":2,"rating":2,"familiarity":0,"recency":0}}}"#,
+        )?;
+        let store = JsonFileStore::open(&file)?;
+        let loaded = store.recommendation_preferences();
+        assert!(
+            loaded.hide_anime,
+            "upgraded library must default hide_anime on"
+        );
+        assert_eq!(loaded.revision, 2);
+
+        // Save explicit false and verify it survives restart.
+        let mut off = loaded;
+        off.hide_anime = false;
+        let saved = store.apply_recommendation_preferences(2, off)?;
+        assert!(!saved.hide_anime);
+        assert_eq!(saved.revision, 3);
+
+        let reopened = JsonFileStore::open(&file)?;
+        assert!(!reopened.recommendation_preferences().hide_anime);
+        assert_eq!(reopened.recommendation_preferences().revision, 3);
+
+        // Restore default true and verify restart again.
+        let restored =
+            reopened.apply_recommendation_preferences(3, RecommendationPreferences::default())?;
+        assert!(restored.hide_anime);
+        assert_eq!(restored.revision, 4);
+        let reopened2 = JsonFileStore::open(&file)?;
+        assert!(reopened2.recommendation_preferences().hide_anime);
         let _ = std::fs::remove_dir_all(dir);
         Ok(())
     }
@@ -2997,6 +3289,8 @@ mod tests {
 
         let sets = SyncedSets {
             account: "someone".into(),
+            watchlisted: [("tt3".to_owned(), 7)].into(),
+            newest: Some(70),
             movies: ["tt2".to_owned()].into(),
             episodes: ["tt9:S01E01".to_owned()].into(),
             refused: [("history:tt9:S02E01".to_owned(), 77)].into(),
@@ -3019,6 +3313,101 @@ mod tests {
         store.set_synced_sets(None).unwrap();
         assert_eq!(store.synced_sets(), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn changes_since_the_last_sync_are_kept() {
+        let dir = temp_path("sync-changes");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.json");
+        let store = JsonFileStore::open(&path).unwrap();
+        let changes = |store: &JsonFileStore| -> Vec<(String, bool)> {
+            let changed = store.synced_sets().unwrap_or_default().changed;
+            changed.into_iter().map(|(k, c)| (k, c.added)).collect()
+        };
+        let is = |key: &str, added: bool| (key.to_owned(), added);
+        store.toggle_favorite(sample_movie("tt1")).unwrap();
+        assert_eq!(changes(&store), [], "the first sync adds everything anyway");
+
+        store.set_synced_sets(Some(SyncedSets::default())).unwrap();
+        store.toggle_favorite(sample_movie("tt1")).unwrap();
+        store.toggle_watched(sample_movie("tt1")).unwrap();
+        store.mark_watched(sample_movie("tt2")).unwrap();
+        store.mark_watched(sample_movie("tt2")).unwrap();
+        store.toggle_episode_watched("tt9", 1, 1).unwrap();
+        store
+            .set_episodes_watched("tt9", &[(1, 1), (1, 2)], true)
+            .unwrap();
+        store
+            .set_episodes_watched("tt9", &[(1, 1), (1, 3)], false)
+            .unwrap();
+        let noted = [
+            is("history:tt1", true),
+            is("history:tt2", true),
+            is("history:tt9:S01E01", false),
+            is("history:tt9:S01E02", true),
+            is("watchlist:tt1", false),
+        ];
+        assert_eq!(changes(&store), noted);
+        drop(store);
+        let store = JsonFileStore::open(&path).unwrap();
+        assert_eq!(changes(&store), noted, "also after a restart");
+
+        // What a sync does here is no change by the user, and settles what was.
+        store.add_favorites(vec![sample_movie("tt5")]).unwrap();
+        store.remove_watched(&["tt1".into()]).unwrap();
+        store
+            .remove_watched_episodes(&["tt9:S01E02".into()])
+            .unwrap();
+        let left = [
+            is("history:tt2", true),
+            is("history:tt9:S01E01", false),
+            is("watchlist:tt1", false),
+        ];
+        assert_eq!(changes(&store), left);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_show_unmarked_as_a_whole_notes_its_episodes_too() {
+        let store = JsonFileStore::open(temp_path("sync-show").join("state.json")).unwrap();
+        store.set_synced_sets(Some(SyncedSets::default())).unwrap();
+        let mut show = sample_movie("tt9");
+        show.kind = MediaKind::Show;
+        store.toggle_watched(show.clone()).unwrap();
+        store
+            .fill_watched_show_episodes("tt9", &[(1, 1), (1, 2)])
+            .unwrap();
+        store.toggle_watched(show).unwrap();
+        let changed = store.synced_sets().unwrap().changed;
+        let removed: Vec<_> = changed.iter().filter(|(_, c)| !c.added).collect();
+        let keys: Vec<_> = removed.iter().map(|(key, _)| key.as_str()).collect();
+        let episodes = ["history:tt9:S01E01", "history:tt9:S01E02"];
+        assert_eq!(keys, [&["history:tt9"], &episodes[..]].concat());
+    }
+
+    #[test]
+    fn a_change_remembers_that_an_older_one_was_told() {
+        let store = JsonFileStore::open(temp_path("sync-told").join("state.json")).unwrap();
+        store.set_synced_sets(Some(SyncedSets::default())).unwrap();
+        let change = |store: &JsonFileStore| {
+            let sets = store.synced_sets().unwrap();
+            let change = sets.changed["watchlist:tt1"];
+            (change.added, change.told, change.told_before)
+        };
+        store.toggle_favorite(sample_movie("tt1")).unwrap();
+        assert_eq!(change(&store), (true, None, None));
+        store
+            .update_synced_sets(&mut |sets| {
+                let mut sets = sets?;
+                sets.changed.get_mut("watchlist:tt1")?.told = Some(70);
+                Some(sets)
+            })
+            .unwrap();
+        store.toggle_favorite(sample_movie("tt1")).unwrap();
+        assert_eq!(change(&store), (false, None, Some(70)));
+        store.toggle_favorite(sample_movie("tt1")).unwrap();
+        assert_eq!(change(&store), (true, None, Some(70)));
     }
 
     #[test]
